@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="팝콘 예매 대기실에서 Redis 대기 순번과 입장을 실습해 보세요.">
+  <title>예매 대기실 · POP-CON</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/waiting-room.js" type="module"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="/waiting-room" aria-label="POP-CON 예매 대기실"><span class="brand-mark">P</span> POP-CON<span class="brand-dot">.</span></a>
+      <a class="guide-link" href="#waiting-lesson">Redis 실습 가이드 <span aria-hidden="true">↘</span></a>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="event waiting-event" aria-labelledby="event-title">
+      <div class="event-copy">
+        <p class="event-context">POP-CON LIVE · 예매 대기실</p>
+        <h1 id="event-title">서울의 밤</h1>
+        <p class="event-detail">라이브 콘서트 <span aria-hidden="true">/</span> 팝콘 공연장</p>
+      </div>
+      <span class="event-art" aria-hidden="true"></span>
+      <span class="event-badge">가상 공연</span>
+    </section>
+
+    <div class="waiting-layout">
+      <section class="card waiting-card" aria-labelledby="waiting-title">
+        <div class="section-header">
+          <div>
+            <h2 id="waiting-title">예매 대기실</h2>
+            <p class="muted" id="admission-cadence">대기실 정보를 불러오는 중이에요.</p>
+          </div>
+          <span id="connection" class="connection">연결 중</span>
+        </div>
+
+        <div class="queue-display" id="queue-display" data-state="idle">
+          <p id="queue-label">내 앞에 기다리는 사람</p>
+          <div class="queue-count"><strong id="queue-count">—</strong><span id="queue-unit"></span></div>
+          <p id="queue-message" role="status">대기 등록을 눌러 순번을 받아보세요.</p>
+        </div>
+
+        <fieldset class="actor-picker waiting-actors">
+          <legend>실습 사용자</legend>
+          <label><input type="radio" name="actor" value="user-a" checked><span>사용자 A</span></label>
+          <label><input type="radio" name="actor" value="user-b"><span>사용자 B</span></label>
+        </fieldset>
+
+        <button id="join-button" class="primary waiting-action" disabled>대기 등록하기</button>
+        <a id="enter-link" class="primary waiting-action" href="/" hidden>좌석 선택하러 가기 <span aria-hidden="true">→</span></a>
+      </section>
+
+      <section class="card waiting-lesson" id="waiting-lesson" aria-labelledby="lesson-title">
+        <h2 id="lesson-title">두 사람으로 실습하기</h2>
+        <ol>
+          <li>사용자 A로 대기 등록을 눌러요.</li>
+          <li>사용자 B로 바꿔 곧바로 등록해요.</li>
+          <li>B를 선택한 채로 앞 사람 수가 줄어드는 걸 확인해요.</li>
+        </ol>
+        <div class="console" aria-label="이 화면에 쓰이는 Redis 명령">
+          <div class="console-heading"><span class="console-dot" aria-hidden="true"></span> Redis에서 하는 일</div>
+          <div class="console-lines">
+            <div><code>ZADD</code><span>대기실에 등록</span></div>
+            <div><code>ZRANK</code><span>앞 사람 수 조회</span></div>
+            <div><code>ZPOPMIN + SET</code><span>앞에서 꺼내 입장 허용</span></div>
+          </div>
+        </div>
+        <p class="muted waiting-note">사용자를 바꿔도 등록한 순번은 유지돼요.</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

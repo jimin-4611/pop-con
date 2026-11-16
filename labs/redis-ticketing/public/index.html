@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="좌석을 선택하고 Redis로 선점을 실습하는 팝콘 티켓팅 화면">
+  <title>좌석 예매 실습 · POP-CON</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="/" aria-label="POP-CON 예매 실습"><span class="brand-mark">P</span> POP-CON<span class="brand-dot">.</span></a>
+      <nav class="top-links" aria-label="예매 실습 메뉴">
+        <a class="guide-link" href="/waiting-room">예매 대기실</a>
+        <a class="guide-link" href="#redis-lesson">Redis 실습 가이드 <span aria-hidden="true">↘</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="event" aria-labelledby="event-title">
+      <div class="event-copy">
+        <p class="event-context">POP-CON LIVE · 예매 실습</p>
+        <h1 id="event-title">서울의 밤</h1>
+        <p class="event-detail">라이브 콘서트 <span aria-hidden="true">/</span> 팝콘 공연장</p>
+      </div>
+      <span class="event-art" aria-hidden="true"></span>
+      <span class="event-badge">가상 공연</span>
+    </section>
+
+    <div class="booking">
+      <section class="card seating" aria-labelledby="seating-title">
+        <div class="section-header">
+          <div>
+            <h2 id="seating-title">좌석 선택</h2>
+            <p class="muted">좌석을 고른 뒤 선점을 눌러보세요.</p>
+          </div>
+          <span id="connection" class="connection">연결 중</span>
+        </div>
+        <div class="map">
+          <div class="stage">무대 <span>STAGE</span></div>
+          <div id="seat-map" class="seat-map" aria-label="좌석 배치도" aria-busy="true"></div>
+        </div>
+        <ul class="legend" aria-label="좌석 상태 범례">
+          <li><span class="swatch"></span> 선택 가능</li>
+          <li><span class="swatch selected"></span> 선택 좌석</li>
+          <li><span class="swatch held"></span> 선점 중</li>
+        </ul>
+      </section>
+
+      <aside class="card summary" aria-labelledby="summary-title">
+        <h2 id="summary-title">예매 내역</h2>
+        <fieldset class="actor-picker">
+          <legend>실습 사용자</legend>
+          <label><input type="radio" name="actor" value="user-a" checked><span>사용자 A</span></label>
+          <label><input type="radio" name="actor" value="user-b"><span>사용자 B</span></label>
+        </fieldset>
+
+        <div class="ticket">
+          <span class="ticket-label">선택한 좌석</span>
+          <strong id="selected-seat">B4</strong>
+          <span id="selected-status" class="muted">좌석을 불러오는 중이에요.</span>
+        </div>
+        <button id="hold-button" class="primary" disabled>좌석 선점하기</button>
+        <p id="hold-feedback" class="feedback" role="status"></p>
+      </aside>
+    </div>
+
+    <section id="redis-lesson" class="card lesson" aria-labelledby="lesson-title">
+      <div class="lesson-copy">
+        <p class="lesson-context">REDIS 실습</p>
+        <h2 id="lesson-title">한 좌석을 두 사람이 누르면?</h2>
+        <ol>
+          <li><strong>사용자 A</strong>로 좌석을 선점합니다.</li>
+          <li><strong>사용자 B</strong>로 바꿔 같은 좌석을 다시 선점합니다.</li>
+          <li>시간이 지나면 <strong>GET</strong>과 <strong>TTL</strong> 값이 어떻게 바뀌는지 봅니다.</li>
+        </ol>
+      </div>
+      <div class="console" aria-label="Redis 명령과 조회 결과">
+        <div class="console-heading"><span class="console-dot" aria-hidden="true"></span> Redis 명령과 결과</div>
+        <div class="console-lines">
+          <div><code id="set-command">SET 호출 대기</code><output id="set-result">좌석을 선점하면 결과가 표시됩니다.</output></div>
+          <div><code id="get-command">GET</code><output id="get-result">—</output></div>
+          <div><code id="ttl-command">TTL</code><output id="ttl-result">—</output></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

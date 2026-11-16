@@ -103,10 +103,12 @@ $env:Path = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin;$env:Path"
 
 팀 MySQL 접속 주소는 `your-db-host:3306`입니다. 앱은 TLS로 연결하며 공유 DB의 스키마는 담당자가 관리합니다. Redis는 `127.0.0.1:6379`, Elasticsearch는 `http://127.0.0.1:9200`에서 접속할 수 있습니다. Elasticsearch는 로컬 개발용 단일 노드로 실행되며 `analysis-nori` 플러그인이 포함됩니다.
 
-IDE에서 디버깅하거나 호스트에서 직접 앱을 실행하려면 JDK 21을 사용합니다. Compose의 `app` 서비스를 중지하고 Redis와 Elasticsearch를 실행한 뒤 Gradle로 앱을 시작합니다. `local` 프로필은 저장소 루트의 `.env`에서 팀 MySQL 접속 설정을 읽습니다.
+Redis 서버 옵션은 [`docker/redis/redis.conf`](docker/redis/redis.conf)에서 수정합니다. 저장한 뒤 `docker compose restart redis`를 실행하면 새 설정을 읽습니다.
+
+IDE에서 디버깅하거나 호스트에서 직접 앱을 실행하려면 JDK 21을 사용합니다. Compose의 `spring` 서비스를 중지하고 Redis와 Elasticsearch를 실행한 뒤 Gradle로 앱을 시작합니다. `local` 프로필은 저장소 루트의 `.env`에서 팀 MySQL 접속 설정을 읽습니다.
 
 ```powershell
-docker compose stop app
+docker compose stop spring
 docker compose up --wait redis elasticsearch
 .\gradlew.bat bootRun --args="--spring.profiles.active=local"
 ```

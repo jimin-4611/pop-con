@@ -1,7 +1,7 @@
 name: popcon
 
 services:
-  app:
+  spring:
     build: .
     environment:
       SPRING_PROFILES_ACTIVE: local
@@ -30,6 +30,9 @@ services:
 
   redis:
     image: redis:7.4-alpine
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - ./docker/redis:/usr/local/etc/redis:ro
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
