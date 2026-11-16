@@ -1,3 +1,10 @@
 .env
 .gradle/
 build/
+
+# IDE (Eclipse / IntelliJ) 설정과 빌드 결과물
+bin/
+.classpath
+.project
+.settings/
+.idea/

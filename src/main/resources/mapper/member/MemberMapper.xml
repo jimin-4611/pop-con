@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.member.mapper.MemberMapper">
+
+    <sql id="columns">
+        member_id, login_id, password, name, nickname, email, email_verified, role, status,
+        fail_count, locked_until, waitlist_banned_until, last_login_at, withdrawn_at, created_at, updated_at
+    </sql>
+
+    <select id="findById" resultType="com.popcon.member.domain.Member">
+        SELECT <include refid="columns"/>
+          FROM member
+         WHERE member_id = #{memberId}
+    </select>
+
+    <select id="findByLoginId" resultType="com.popcon.member.domain.Member">
+        SELECT <include refid="columns"/>
+          FROM member
+         WHERE login_id = #{loginId}
+    </select>
+
+    <select id="existsByLoginId" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM member WHERE login_id = #{loginId})
+    </select>
+
+    <select id="existsByEmail" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM member WHERE email = #{email})
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="memberId">
+        INSERT INTO member (login_id, password, name, nickname, email, email_verified, role, status)
+        VALUES (#{loginId}, #{password}, #{name}, #{nickname}, #{email}, 0, 'ROLE_USER', 'ACTIVE')
+    </insert>
+
+    <update id="updateLoginSuccess">
+        UPDATE member
+           SET fail_count = 0,
+               locked_until = NULL,
+               last_login_at = #{now}
+         WHERE member_id = #{memberId}
+    </update>
+
+    <!--
+        MySQL은 SET을 왼쪽부터 적용하므로 locked_until 계산의 fail_count는 이미 +1 된 값이다.
+        잠금이 풀린 뒤 첫 실패는 1부터 다시 센다.
+    -->
+    <update id="updateLoginFailure">
+        UPDATE member
+           SET fail_count = CASE
+                                WHEN locked_until IS NOT NULL AND locked_until &lt;= #{now} THEN 1
+                                ELSE fail_count + 1
+                            END,
+               locked_until = CASE
+                                WHEN fail_count &gt;= #{maxFail} THEN #{lockUntil}
+                                ELSE NULL
+                              END
+         WHERE login_id = #{loginId}
+           AND (locked_until IS NULL OR locked_until &lt;= #{now})
+    </update>
+
+</mapper>

@@ -2,7 +2,7 @@ spring:
   config:
     import: "optional:file:./.env[.properties]"
   datasource:
-    url: "jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT}/${MYSQL_DATABASE}?sslMode=REQUIRED&connectionTimeZone=Asia/Seoul&forceConnectionTimeZoneToSession=true"
+    url: "jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT}/${MYSQL_DATABASE}?sslMode=REQUIRED&connectionTimeZone=%2B09:00&forceConnectionTimeZoneToSession=true"
     username: "${MYSQL_USER}"
     password: "${MYSQL_PASSWORD}"
   sql:
