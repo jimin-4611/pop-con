@@ -84,7 +84,7 @@ DB 접근 기술로 JPA 대신 MyBatis를 고른 이유는 `팝콘_DB기술선�
 
 ## 시작하기
 
-JDK 21과 Docker Desktop이 필요합니다. 빌드는 저장소에 포함된 Gradle Wrapper로 실행합니다. Docker Desktop을 실행하고, 처음 세팅할 때 저장소 루트에서 `.env.example`을 `.env`로 복사한 뒤 MySQL 관리자·애플리케이션 비밀번호를 각각 설정합니다.
+Docker Desktop을 실행합니다. 처음 세팅할 때 저장소 루트에서 `.env.example`을 `.env`로 복사하고 MySQL 관리자·애플리케이션 비밀번호를 각각 설정합니다.
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
@@ -92,6 +92,8 @@ notepad .env
 docker compose up --build --wait
 docker compose ps
 ```
+
+위 명령으로 Spring Boot, MySQL, Redis, Elasticsearch가 함께 실행됩니다. 브라우저에서 [로그인 화면](http://localhost:8080/login)을 열 수 있습니다. 앱 소스를 수정한 뒤에는 `docker compose up --build --wait`로 앱 이미지를 다시 빌드합니다.
 
 Windows 사용자별 설치에서 `docker` 명령을 찾을 수 없다면 Docker CLI 디렉터리를 현재 PowerShell의 `PATH`에 추가한 뒤 위 명령을 다시 실행합니다.
 
@@ -108,10 +110,11 @@ docker compose cp sql/popcorn_schema.sql mysql:/tmp/popcorn_schema.sql
 docker compose exec mysql mysql -uroot -p popcorn -e "source /tmp/popcorn_schema.sql"
 ```
 
-`local` 프로필은 저장소 루트의 `.env`에서 `MYSQL_PASSWORD`를 읽습니다. 저장소 루트에서 빌드하고 실행합니다.
+IDE에서 디버깅하거나 호스트에서 직접 앱을 실행하려면 JDK 21을 사용합니다. Compose의 `app` 서비스를 중지하고 DB·Redis·Elasticsearch만 실행한 뒤 Gradle로 앱을 시작합니다. `local` 프로필은 저장소 루트의 `.env`에서 `MYSQL_PASSWORD`를 읽습니다.
 
 ```powershell
-.\gradlew.bat build
+docker compose stop app
+docker compose up --wait mysql redis elasticsearch
 .\gradlew.bat bootRun --args="--spring.profiles.active=local"
 ```
 
