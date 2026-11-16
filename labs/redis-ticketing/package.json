@@ -2,6 +2,9 @@
   "name": "popcon-redis-ticketing-lab",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node server.js" },
+  "scripts": {
+    "start": "node server.js",
+    "load:visual": "node load-test-server.js"
+  },
   "dependencies": { "redis": "6.3.1" }
 }

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spring 대기실 테스트 · POP-CON</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" type="module"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="./index.html"><span aria-hidden="true">P</span> POP-CON</a>
+      <p class="account">로그인 계정 <strong id="account">확인 중</strong></p>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="hero" aria-labelledby="page-title">
+      <p class="hero-context">SPRING BOOT · 42번 회차</p>
+      <h1 id="page-title">예매 대기실 테스트</h1>
+      <p>대기 등록부터 입장 허용까지, Spring이 보낸 응답을 확인해 보세요.</p>
+    </section>
+
+    <div class="dashboard">
+      <section class="card queue" aria-labelledby="queue-heading">
+        <div class="card-heading">
+          <h2 id="queue-heading">내 대기 상태</h2>
+          <code id="state" class="pill">조회 중</code>
+        </div>
+        <div class="queue-status" id="queue-status">
+          <p id="rank-label">앞에 있는 사람</p>
+          <p class="rank"><strong id="rank">—</strong><span id="rank-unit" hidden>명</span></p>
+          <p class="message" id="message" role="status">Spring에 현재 상태를 물어보고 있어요.</p>
+        </div>
+        <dl class="timing">
+          <div><dt>서버가 정한 조회 간격</dt><dd id="interval">—</dd></div>
+          <div><dt>다음 조회까지</dt><dd id="countdown">—</dd></div>
+        </dl>
+        <div class="actions">
+          <button id="join" class="primary" disabled>대기 등록</button>
+          <button id="refresh" class="secondary" disabled>지금 조회</button>
+        </div>
+        <p class="error" id="error" role="alert" hidden></p>
+      </section>
+
+      <aside class="card diagnostics" aria-labelledby="diagnostics-heading">
+        <h2 id="diagnostics-heading">Spring 응답 확인</h2>
+        <div class="response">
+          <code>GET /42/status</code>
+          <pre id="response">응답 대기 중</pre>
+        </div>
+        <h3>요청 기록</h3>
+        <ol id="activity" class="activity" aria-label="최근 요청"></ol>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

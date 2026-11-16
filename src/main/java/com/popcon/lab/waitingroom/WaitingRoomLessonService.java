@@ -1,7 +1,6 @@
 package com.popcon.lab.waitingroom;
 
 import java.time.Duration;
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -28,26 +27,27 @@ public class WaitingRoomLessonService {
         redis.opsForZSet().addIfAbsent(queueKey, memberId, score); //등록된 회원이 없을떄만 등록
     }
 
-    public WaitingStatus getPeopleAhead(String memberId, long roomId) {
-    String queueKey = "study:waiting-room:" + roomId;
-    Long rank = redis.opsForZSet().rank(queueKey, memberId);
+    public WaitingStatus getPeopleAhead(String memberId, long roomId) { //브라우저가 주기적으로 조회
+
     if(hasadmit(memberId, roomId)){
         return new WaitingStatus("ADMITTED", null, null);
     }
 
+    String queueKey = "study:waiting-room:" + roomId;
+    Long rank = redis.opsForZSet().rank(queueKey, memberId);
+
     if (rank == null) {
-        return new WaitingStatus("Waiting", rank , 1); // 현재 줄에 없으면 빈 리스트
+        return new WaitingStatus("IDLE", null, null); // 현재 줄에 없으면 빈 리스트
     }
 
     if (rank < 10) {
-        return new WaitingStatus("Waiting", rank , 5); //앞 사람의 수와 폴링 주기 
+        return new WaitingStatus("WAITING", rank, 5);
     }
 
     if (rank < 100) {
-        return new WaitingStatus("Waiting", rank , 10);
+        return new WaitingStatus("WAITING", rank, 10);
     }
-
-    return  new WaitingStatus();
+    return new WaitingStatus("WAITING", rank, 20);
 }
     public String findmember(long roomId){
 
@@ -66,11 +66,11 @@ public class WaitingRoomLessonService {
         if (memberId == null) {
         return null;
     }
-        String entrykey = "study:entry" + roomId + ":" + memberId;
+        String entryKey = "study:entry:" + roomId + ":" + memberId;
 
         String token = UUID.randomUUID().toString();//토큰 랜덤발급 
 
-        Boolean saved = redis.opsForValue().setIfAbsent(entrykey, token ,Duration.ofMinutes(10));
+        Boolean saved = redis.opsForValue().setIfAbsent(entryKey, token ,Duration.ofMinutes(10));
         //레디스 세션서버에 토큰 저장 만료시간 까지 
         if(Boolean.TRUE.equals(saved)){
              String queueKey = "study:waiting-room:" + roomId;

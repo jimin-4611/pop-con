@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>100명 동시 등록 · POP-CON</title>
+  <link rel="stylesheet" href="/load.css">
+  <script src="/load.js" type="module"></script>
+</head>
+<body>
+  <header><div class="shell top"><span class="brand"><b aria-hidden="true">P</b> POP-CON</span><span>로컬 부하 실습</span></div></header>
+  <main class="shell">
+    <section class="hero" aria-labelledby="title">
+      <div>
+        <p class="context">SPRING BOOT · 42번 회차</p>
+        <h1 id="title">100명이 동시에 누르면?</h1>
+        <p>서로 다른 계정 100개가 실제 대기 등록 API를 한 번씩 호출합니다.</p>
+      </div>
+      <button id="start" disabled>100명 동시 등록</button>
+    </section>
+
+    <section class="summary" aria-label="테스트 현황">
+      <dl>
+        <div><dt>등록 성공</dt><dd id="registered">0</dd></div>
+        <div><dt>대기 중</dt><dd id="waiting">0</dd></div>
+        <div><dt>입장 가능</dt><dd id="admitted">0</dd></div>
+        <div><dt>실패</dt><dd id="failed">0</dd></div>
+        <div><dt>응답 시간 p95</dt><dd id="latency">—</dd></div>
+      </dl>
+    </section>
+
+    <section class="card" aria-labelledby="grid-title">
+      <div class="card-header">
+        <div><h2 id="grid-title">실시간 대기 명단</h2><p id="phase" role="status">테스트 서버를 확인하고 있어요.</p></div>
+        <ul class="legend" aria-label="상태 범례">
+          <li><i class="idle"></i> 요청 전·만료</li><li><i class="waiting"></i> 대기 중</li>
+          <li><i class="admitted"></i> 입장 가능</li><li><i class="failed"></i> 실패</li>
+        </ul>
+      </div>
+      <ol id="members" aria-label="테스트 계정 100개"></ol>
+      <p class="note">각 칸은 테스트 계정 한 개예요. 8초마다 맨 앞 회원 한 명에게 입장이 허용돼요.</p>
+      <p id="error" role="alert" hidden></p>
+    </section>
+  </main>
+</body>
+</html>

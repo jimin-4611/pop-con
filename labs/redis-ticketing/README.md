@@ -45,3 +45,35 @@ TTL study:ticket:waiting-room:entry:user-b
 ```
 
 `waiting-room.js`에서 Redis의 `INCR`, `ZADD`, `ZRANK`, `ZPOPMIN`, `SET`이 쓰이는 흐름을 볼 수 있습니다. 대기실 다음에 열리는 좌석 화면은 기존 독립 실습 페이지입니다.
+
+## Spring 대기실 테스트 화면
+
+프로젝트 루트에서 로컬 Redis를 실행한 뒤 Spring을 8081 포트로 시작합니다.
+
+```powershell
+docker compose up -d --wait redis
+.\gradlew.bat bootRun --args="--spring.profiles.active=local,waiting-room-practice --server.port=8081"
+```
+
+[Spring 대기실 테스트](http://localhost:8081/)를 열고 기본 계정 `user`와 Spring 실행 콘솔에 나온 임시 비밀번호로 로그인합니다. 42번 회차에 대기 등록한 뒤, 응답 JSON과 다음 조회 시간을 확인합니다. 서버의 입장 처리 작업이 토큰을 발급하면 화면이 `ADMITTED`로 바뀌고 자동 조회가 멈춥니다.
+
+## 100명 동시 등록을 화면으로 보기
+
+테스트 전용 Redis와 Spring을 실행합니다. 기존 실습에 사용하는 포트는 6379와 8081이고, 이 테스트는 16379와 8082를 사용합니다.
+
+```powershell
+docker run --rm -d --name popcon-visual-load-redis -p 127.0.0.1:16379:6379 redis:7.4-alpine
+$env:POPCON_LOAD_TEST_PASSWORD = '로컬-테스트-비밀번호'
+.\gradlew.bat bootRun --args="--spring.profiles.active=local,waiting-room-practice,waiting-room-visual-load --server.port=8082 --spring.data.redis.port=16379 --spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration"
+```
+
+다른 PowerShell 창에서 같은 비밀번호를 설정하고 화면 서버를 시작합니다.
+
+```powershell
+cd labs/redis-ticketing
+npm ci
+$env:POPCON_LOAD_TEST_PASSWORD = '로컬-테스트-비밀번호'
+npm run load:visual
+```
+
+[동시 등록 화면](http://127.0.0.1:8092)에서 **100명 동시 등록**을 누릅니다. 테스트 계정의 로그인을 마친 뒤 실제 Spring 등록 API를 동시에 호출합니다. `p95`는 성공한 등록 요청의 응답 시간 중 95%가 들어가는 시간입니다. 화면과 Spring을 종료한 뒤 `docker stop popcon-visual-load-redis`로 테스트 Redis도 종료할 수 있습니다.
