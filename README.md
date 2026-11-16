@@ -84,13 +84,38 @@ DB 접근 기술로 JPA 대신 MyBatis를 고른 이유는 `팝콘_DB기술선�
 
 ## 시작하기
 
-> 프로젝트 골격이 만들어지면 채웁니다.
+JDK 21과 Docker Desktop이 필요합니다. 빌드는 저장소에 포함된 Gradle Wrapper로 실행합니다. Docker Desktop을 실행하고, 처음 세팅할 때 저장소 루트에서 `.env.example`을 `.env`로 복사한 뒤 MySQL 관리자·애플리케이션 비밀번호를 각각 설정합니다.
 
-1. 저장소 클론
-2. Docker Compose로 MySQL / Redis / Elasticsearch 실행
-3. `popcorn_schema.sql`로 DB 생성
-4. 로컬 설정 파일 작성 (DB 접속 정보 등, 커밋 금지)
-5. 애플리케이션 실행
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+docker compose up --build --wait
+docker compose ps
+```
+
+Windows 사용자별 설치에서 `docker` 명령을 찾을 수 없다면 Docker CLI 디렉터리를 현재 PowerShell의 `PATH`에 추가한 뒤 위 명령을 다시 실행합니다.
+
+```powershell
+$env:Path = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin;$env:Path"
+```
+
+로컬 애플리케이션에서는 MySQL `127.0.0.1:3306`의 `popcorn` 데이터베이스에 `popcorn` 사용자로 접속합니다. Redis는 `127.0.0.1:6379`, Elasticsearch는 `http://127.0.0.1:9200`에서 접속할 수 있습니다. Elasticsearch는 로컬 개발용 단일 노드로 실행되며 `analysis-nori` 플러그인이 포함됩니다.
+
+기준 DDL `sql/popcorn_schema.sql`이 저장소에 추가되면 아래 명령으로 초기 테이블을 생성합니다. 비밀번호 프롬프트에는 `.env`의 `MYSQL_ROOT_PASSWORD` 값을 입력합니다.
+
+```powershell
+docker compose cp sql/popcorn_schema.sql mysql:/tmp/popcorn_schema.sql
+docker compose exec mysql mysql -uroot -p popcorn -e "source /tmp/popcorn_schema.sql"
+```
+
+`local` 프로필은 저장소 루트의 `.env`에서 `MYSQL_PASSWORD`를 읽습니다. 저장소 루트에서 빌드하고 실행합니다.
+
+```powershell
+.\gradlew.bat build
+.\gradlew.bat bootRun --args="--spring.profiles.active=local"
+```
+
+개발 서비스를 종료하려면 `docker compose down`을 실행합니다. MySQL과 Elasticsearch 데이터는 Docker 볼륨에 유지됩니다.
 
 ---
 
