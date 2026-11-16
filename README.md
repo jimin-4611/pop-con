@@ -84,7 +84,7 @@ DB 접근 기술로 JPA 대신 MyBatis를 고른 이유는 `팝콘_DB기술선�
 
 ## 시작하기
 
-Docker Desktop을 실행합니다. 처음 세팅할 때 저장소 루트에서 `.env.example`을 `.env`로 복사하고 MySQL 관리자·애플리케이션 비밀번호를 각각 설정합니다.
+Docker Desktop을 실행합니다. 처음 세팅할 때 저장소 루트에서 `.env.example`을 `.env`로 복사하고 팀에서 받은 `MYSQL_PASSWORD`를 입력합니다. 이전에 로컬 MySQL용 `.env`를 만들었다면 현재 `.env.example`에 맞춰 접속 설정과 비밀번호를 갱신합니다.
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
@@ -93,7 +93,7 @@ docker compose up --build --wait
 docker compose ps
 ```
 
-위 명령으로 Spring Boot, MySQL, Redis, Elasticsearch가 함께 실행됩니다. 브라우저에서 [로그인 화면](http://localhost:8080/login)을 열 수 있습니다. 앱 소스를 수정한 뒤에는 `docker compose up --build --wait`로 앱 이미지를 다시 빌드합니다.
+위 명령으로 Spring Boot, Redis, Elasticsearch가 실행됩니다. Spring Boot는 `.env`에 지정된 팀 MySQL의 `popcon` 데이터베이스에 접속합니다. 브라우저에서 [로그인 화면](http://localhost:8080/login)을 열 수 있습니다. 앱 소스를 수정한 뒤에는 `docker compose up --build --wait`로 앱 이미지를 다시 빌드합니다.
 
 Windows 사용자별 설치에서 `docker` 명령을 찾을 수 없다면 Docker CLI 디렉터리를 현재 PowerShell의 `PATH`에 추가한 뒤 위 명령을 다시 실행합니다.
 
@@ -101,24 +101,17 @@ Windows 사용자별 설치에서 `docker` 명령을 찾을 수 없다면 Docker
 $env:Path = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin;$env:Path"
 ```
 
-로컬 애플리케이션에서는 MySQL `127.0.0.1:3306`의 `popcorn` 데이터베이스에 `popcorn` 사용자로 접속합니다. Redis는 `127.0.0.1:6379`, Elasticsearch는 `http://127.0.0.1:9200`에서 접속할 수 있습니다. Elasticsearch는 로컬 개발용 단일 노드로 실행되며 `analysis-nori` 플러그인이 포함됩니다.
+팀 MySQL 접속 주소는 `your-db-host:3306`입니다. 앱은 TLS로 연결하며 공유 DB의 스키마는 담당자가 관리합니다. Redis는 `127.0.0.1:6379`, Elasticsearch는 `http://127.0.0.1:9200`에서 접속할 수 있습니다. Elasticsearch는 로컬 개발용 단일 노드로 실행되며 `analysis-nori` 플러그인이 포함됩니다.
 
-기준 DDL `sql/popcorn_schema.sql`이 저장소에 추가되면 아래 명령으로 초기 테이블을 생성합니다. 비밀번호 프롬프트에는 `.env`의 `MYSQL_ROOT_PASSWORD` 값을 입력합니다.
-
-```powershell
-docker compose cp sql/popcorn_schema.sql mysql:/tmp/popcorn_schema.sql
-docker compose exec mysql mysql -uroot -p popcorn -e "source /tmp/popcorn_schema.sql"
-```
-
-IDE에서 디버깅하거나 호스트에서 직접 앱을 실행하려면 JDK 21을 사용합니다. Compose의 `app` 서비스를 중지하고 DB·Redis·Elasticsearch만 실행한 뒤 Gradle로 앱을 시작합니다. `local` 프로필은 저장소 루트의 `.env`에서 `MYSQL_PASSWORD`를 읽습니다.
+IDE에서 디버깅하거나 호스트에서 직접 앱을 실행하려면 JDK 21을 사용합니다. Compose의 `app` 서비스를 중지하고 Redis와 Elasticsearch를 실행한 뒤 Gradle로 앱을 시작합니다. `local` 프로필은 저장소 루트의 `.env`에서 팀 MySQL 접속 설정을 읽습니다.
 
 ```powershell
 docker compose stop app
-docker compose up --wait mysql redis elasticsearch
+docker compose up --wait redis elasticsearch
 .\gradlew.bat bootRun --args="--spring.profiles.active=local"
 ```
 
-개발 서비스를 종료하려면 `docker compose down`을 실행합니다. MySQL과 Elasticsearch 데이터는 Docker 볼륨에 유지됩니다.
+개발 서비스를 종료하려면 `docker compose down`을 실행합니다. Elasticsearch 데이터는 Docker 볼륨에 유지됩니다.
 
 ---
 

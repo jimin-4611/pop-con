@@ -2,9 +2,12 @@ spring:
   config:
     import: "optional:file:./.env[.properties]"
   datasource:
-    url: "jdbc:mysql://${MYSQL_HOST:127.0.0.1}:3306/popcorn?connectionTimeZone=Asia/Seoul&forceConnectionTimeZoneToSession=true"
-    username: popcorn
+    url: "jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT}/${MYSQL_DATABASE}?sslMode=REQUIRED&connectionTimeZone=Asia/Seoul&forceConnectionTimeZoneToSession=true"
+    username: "${MYSQL_USER}"
     password: "${MYSQL_PASSWORD}"
+  sql:
+    init:
+      mode: never
   data:
     redis:
       host: 127.0.0.1
