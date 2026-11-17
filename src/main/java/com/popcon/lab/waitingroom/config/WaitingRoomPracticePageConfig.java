@@ -13,7 +13,6 @@ public class WaitingRoomPracticePageConfig implements WebMvcConfigurer {
     @Override
     public void addViewControllers(ViewControllerRegistry registry) {
         String page = "/study/waiting-room/ui/index.html";
-        registry.addRedirectViewController("/", page);
         registry.addRedirectViewController("/study/waiting-room", page);
         registry.addRedirectViewController("/study/waiting-room/", page);
         registry.addRedirectViewController("/study/waiting-room/ui", page);
@@ -23,6 +22,6 @@ public class WaitingRoomPracticePageConfig implements WebMvcConfigurer {
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         registry.addResourceHandler("/study/waiting-room/ui/**")
-                .addResourceLocations("classpath:/waiting-room-practice/");
+                .addResourceLocations("classpath:/frontend/waiting-room-practice/");
     }
 }

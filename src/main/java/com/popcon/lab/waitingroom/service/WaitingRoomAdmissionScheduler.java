@@ -1,5 +1,6 @@
-package com.popcon.lab.waitingroom;
+package com.popcon.lab.waitingroom.service;
 
+import com.popcon.lab.waitingroom.dto.PracticeEvent;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -91,7 +92,5 @@ public class WaitingRoomAdmissionScheduler {
     }
 
     public enum OpeningResult { SCHEDULED, UNKNOWN_ROOM, ALREADY_OPEN }
-
-    public record PracticeEvent(long roomId, String name, Instant opensAt, boolean opened) {
-    }
 }
+

@@ -1,7 +1,7 @@
 package com.popcon.lab.waitingroom.controller;
 
 import java.security.Principal;
-import com.popcon.lab.waitingroom.WaitingRoomLessonService;
+import com.popcon.lab.waitingroom.service.WaitingRoomLessonService;
 import com.popcon.lab.waitingroom.dto.WaitingStatus;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.CacheControl;

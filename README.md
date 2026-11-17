@@ -128,3 +128,43 @@ docker compose up --wait redis elasticsearch
 ## 범위 밖
 
 실제 결제(PG 테스트 모드까지), 정산·세금 처리, 휴대폰 본인인증은 이번 프로젝트 범위에 포함하지 않습니다.
+
+## React 화면과 Spring API
+
+| 위치 | 역할 |
+|---|---|
+| `frontend/src/components/` | React 화면과 공통 컴포넌트 |
+| `frontend/src/api/` | React에서 호출하는 Spring API |
+| `frontend/public/` | 포스터·지도 등 정적 리소스 |
+| `src/main/java/com/popcon/lab/waitingroom/` | Spring 대기실의 `controller`, `dto`, `service`, `repository` |
+| `src/main/resources/frontend/waiting-room-practice/` | 기존 실습 행사 등록 화면 |
+
+### Docker로 실행
+
+```powershell
+$env:SPRING_PROFILES_ACTIVE = 'local,waiting-room-practice'
+docker compose up --build --wait
+```
+
+[POP-CON 홈](http://localhost:8080/)은 비회원도 열 수 있습니다. **예매 대기실 → 실습 로그인 및 행사 등록**에서 Spring에 로그인하고 회차를 만듭니다. 홈으로 돌아와 회차 목록을 새로고침하고 참여하면 실제 Redis 순번과 입장 허용 여부를 확인할 수 있습니다. Spring 로그인 계정은 프로젝트의 로컬 Spring Security 설정을 따릅니다.
+
+Docker는 Vite로 브라우저용 번들을 만든 뒤 Spring JAR에 담습니다. 프론트와 API는 8080에서 함께 제공됩니다. Compose의 기본 프로필은 `local`이며, 위 환경변수로 대기실 실습을 켭니다.
+
+### 프론트와 백엔드를 따로 개발
+
+JDK 21과 Node.js 24를 사용합니다. 프로젝트 루트에서 Spring을 실행합니다.
+
+```powershell
+docker compose up --wait redis elasticsearch
+.\gradlew.bat bootRun --args="--spring.profiles.active=local,waiting-room-practice --server.port=8083"
+```
+
+별도 터미널에서 Vite를 실행합니다.
+
+```powershell
+$env:POPCON_SPRING_URL = 'http://127.0.0.1:8083'
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+[React 개발 화면](http://127.0.0.1:5173/popspot/)에서 작업하면 Vite가 대기실과 Spring 로그인 요청을 백엔드로 전달합니다. 행사 탐색, 회원가입, 좌석 선택, 결제, 관리자 화면은 원본의 샘플 데이터와 데모 동작을 사용합니다. 실제 Spring 세션과 Redis를 사용하는 흐름은 **예매 대기실 실습**입니다.

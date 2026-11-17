@@ -1,10 +1,11 @@
 package com.popcon.lab.waitingroom.service;
 
-import static com.popcon.lab.waitingroom.service.WaitingRoomPracticeService.State.ADMITTED;
-import static com.popcon.lab.waitingroom.service.WaitingRoomPracticeService.State.IDLE;
-import static com.popcon.lab.waitingroom.service.WaitingRoomPracticeService.State.WAITING;
+import static com.popcon.lab.waitingroom.dto.PracticeQueueStatus.State.ADMITTED;
+import static com.popcon.lab.waitingroom.dto.PracticeQueueStatus.State.IDLE;
+import static com.popcon.lab.waitingroom.dto.PracticeQueueStatus.State.WAITING;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.popcon.lab.waitingroom.repository.WaitingRoomPracticeRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -38,7 +39,7 @@ class WaitingRoomPracticeServiceTest {
         connectionFactory = new LettuceConnectionFactory("127.0.0.1", 6379);
         connectionFactory.afterPropertiesSet();
         redis = new StringRedisTemplate(connectionFactory);
-        service = new WaitingRoomPracticeService(redis);
+        service = new WaitingRoomPracticeService(new WaitingRoomPracticeRepository(redis));
     }
 
     @AfterEach

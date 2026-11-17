@@ -1,7 +1,9 @@
 package com.popcon.lab.waitingroom.controller;
 
-import com.popcon.lab.waitingroom.WaitingRoomAdmissionScheduler;
-import java.time.Instant;
+import com.popcon.lab.waitingroom.service.WaitingRoomAdmissionScheduler;
+import com.popcon.lab.waitingroom.dto.EventRequest;
+import com.popcon.lab.waitingroom.dto.OpeningRequest;
+import com.popcon.lab.waitingroom.dto.PracticeEvent;
 import java.util.List;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -16,22 +18,22 @@ import org.springframework.web.server.ResponseStatusException;
 /** Registers openings for T-18 practice rooms. */
 @RestController
 @Profile("waiting-room-practice")
-public class EnrollEvent {
+public class WaitingRoomEventController {
 
     private final WaitingRoomAdmissionScheduler scheduler;
 
-    public EnrollEvent(WaitingRoomAdmissionScheduler scheduler) {
+    public WaitingRoomEventController(WaitingRoomAdmissionScheduler scheduler) {
         this.scheduler = scheduler;
     }
 
     @GetMapping("/study/waiting-room/events")
-    public List<WaitingRoomAdmissionScheduler.PracticeEvent> events() {
+    public List<PracticeEvent> events() {
         return scheduler.events();
     }
 
     @PostMapping("/study/waiting-room/events")
     @ResponseStatus(HttpStatus.CREATED)
-    public WaitingRoomAdmissionScheduler.PracticeEvent registerEvent(@RequestBody EventRequest request) {
+    public PracticeEvent registerEvent(@RequestBody EventRequest request) {
         if (request.name() == null || request.name().isBlank() || request.opensAt() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "행사 이름과 오픈 시각을 입력해 주세요.");
         }
@@ -49,9 +51,4 @@ public class EnrollEvent {
             case SCHEDULED -> request;
         };
     }
-
-    public record OpeningRequest(Instant opensAt) {}
-
-    public record EventRequest(String name, Instant opensAt) {}
-
 }

@@ -4,7 +4,7 @@ services:
   spring:
     build: .
     environment:
-      SPRING_PROFILES_ACTIVE: local
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
       SERVER_ADDRESS: 0.0.0.0
       MYSQL_HOST: ${MYSQL_HOST:?Set MYSQL_HOST in .env}
       MYSQL_PORT: ${MYSQL_PORT:?Set MYSQL_PORT in .env}

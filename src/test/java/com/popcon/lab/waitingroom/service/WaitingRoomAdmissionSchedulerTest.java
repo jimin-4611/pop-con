@@ -1,4 +1,4 @@
-package com.popcon.lab.waitingroom;
+package com.popcon.lab.waitingroom.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.popcon.lab.waitingroom.dto.PracticeEvent;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
@@ -37,14 +38,14 @@ class WaitingRoomAdmissionSchedulerTest {
         when(clock.instant()).thenReturn(opening);
         scheduler.admitBatch();
         verify(service).admitUpTo(first.roomId(), 50);
-        assertThat(scheduler.events()).extracting(WaitingRoomAdmissionScheduler.PracticeEvent::opened)
+        assertThat(scheduler.events()).extracting(PracticeEvent::opened)
                 .containsExactly(true, false);
         verifyNoMoreInteractions(service);
 
         when(clock.instant()).thenReturn(opening.plusSeconds(4));
         scheduler.admitBatch();
         verify(service).admitUpTo(second.roomId(), 50);
-        assertThat(scheduler.events()).extracting(WaitingRoomAdmissionScheduler.PracticeEvent::opened)
+        assertThat(scheduler.events()).extracting(PracticeEvent::opened)
                 .containsExactly(true, true);
         verifyNoMoreInteractions(service);
     }
