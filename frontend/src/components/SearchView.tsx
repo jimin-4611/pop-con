@@ -97,7 +97,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
       <div className="flex items-center justify-between">
         <button
           onClick={onBackToExplore}
-          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-stone-100 border-2 border-stone-900 text-stone-900 text-xs font-bold transition-all shadow-[2px_2px_0px_#1c1917] active:translate-x-0.5 active:translate-y-0.5 cursor-pointer"
+          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-stone-100 border-2 border-stone-900 text-stone-900 text-xs font-bold transition-all active:translate-x-0.5 active:translate-y-0.5 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>둘러보기로 돌아가기</span>
@@ -109,10 +109,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
       </div>
 
       {/* 2. Large Centered Search Box */}
-      <div className="bg-white border-2 border-stone-900 rounded-3xl p-6 sm:p-8 shadow-[5px_5px_0px_#1c1917] space-y-5">
+      <div className="bg-white border-2 border-stone-900 rounded-3xl p-6 sm:p-8 space-y-5">
         
         {/* Search Input Bar */}
-        <div className="relative flex items-center bg-stone-50 border-2 border-stone-900 rounded-2xl px-4 py-3.5 shadow-inner focus-within:bg-white focus-within:border-stone-900 transition-all">
+        <div className="relative flex items-center bg-stone-50 border-2 border-stone-900 rounded-2xl px-4 py-3.5 focus-within:bg-white focus-within:border-stone-900 transition-all">
           <Search className="w-6 h-6 text-stone-700 flex-shrink-0 mr-3" />
           <input
             ref={inputRef}
@@ -162,7 +162,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   onClick={() => setSelectedCategory(cat.id)}
                   className={`px-3 py-1.5 rounded-xl font-bold transition-all border cursor-pointer flex-shrink-0 ${
                     isActive
-                      ? 'bg-stone-900 text-white border-stone-900 shadow-2xs'
+                      ? 'bg-stone-900 text-white border-stone-900'
                       : 'bg-white text-stone-600 border-stone-300 hover:border-stone-900'
                   }`}
                 >
@@ -241,7 +241,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
             ))}
           </div>
         ) : (
-          <div className="bg-white border-2 border-stone-900 rounded-3xl p-12 text-center shadow-[4px_4px_0px_#1c1917] space-y-3">
+          <div className="bg-white border-2 border-stone-900 rounded-3xl p-12 text-center space-y-3">
             <p className="text-base font-black text-stone-800">
               '{query}'에 해당하는 행사를 찾을 수 없습니다.
             </p>
@@ -254,7 +254,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                 setSelectedCategory('all');
                 setSelectedLocation('all');
               }}
-              className="mt-2 px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-bold shadow-2xs hover:bg-stone-800 transition-all cursor-pointer"
+              className="mt-2 px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-bold hover:bg-stone-800 transition-all cursor-pointer"
             >
               전체 행사 둘러보기
             </button>

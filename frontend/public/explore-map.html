@@ -7,6 +7,12 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
+    .leaflet-bar,
+    .leaflet-control-layers,
+    .leaflet-popup-content-wrapper,
+    .leaflet-popup-tip,
+    .leaflet-tooltip { box-shadow: none; }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body, #map {
       width: 100%;
@@ -42,7 +48,6 @@
       border-radius: 50%;
       background: #10b981;
       border: 3px solid #ffffff;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.35);
     }
     .my-loc-label {
       position: absolute;
@@ -57,7 +62,6 @@
       border-radius: 9999px;
       white-space: nowrap;
       border: 1px solid #34d399;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.25);
     }
     @keyframes myLocRadar {
       0% { transform: translate(-50%, -50%) scale(1); opacity: 0.9; }
@@ -86,20 +90,17 @@
       font-size: 11.5px;
       font-weight: 800;
       white-space: nowrap;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.22);
-      transition: transform 0.15s, background 0.15s, box-shadow 0.15s;
+      transition: transform 0.15s, background 0.15s;
     }
     .ev-pin:hover {
       transform: translateX(-50%) scale(1.06);
       z-index: 500;
-      box-shadow: 0 8px 18px rgba(0,0,0,0.3);
     }
     .ev-pin.selected {
       background: #1c1917;
       color: #fde047;
       border-color: #f59e0b;
       transform: translateX(-50%) scale(1.1);
-      box-shadow: 0 10px 24px rgba(0,0,0,0.4), 0 0 0 3px rgba(245, 158, 11, 0.4);
     }
     .ev-pin::after {
       content: '';
@@ -168,7 +169,6 @@
       border: 2px solid #1c1917;
       border-radius: 14px;
       padding: 3px 5px 3px 10px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
       max-width: 300px;
       flex: 1;
     }
@@ -205,7 +205,6 @@
       border-radius: 12px;
       display: flex;
       gap: 2px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
       border: 2px solid #1c1917;
       pointer-events: auto;
       flex-shrink: 0;
@@ -247,7 +246,6 @@
       font-size: 11.5px;
       font-weight: 800;
       cursor: pointer;
-      box-shadow: 0 6px 18px rgba(0,0,0,0.28);
       display: flex;
       align-items: center;
       gap: 5px;
@@ -279,7 +277,6 @@
       font-size: 11px;
       font-weight: 800;
       color: #1c1917;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
       pointer-events: auto;
     }
     .action-btn-group {
@@ -297,7 +294,6 @@
       font-size: 11px;
       font-weight: 800;
       color: #1c1917;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
       cursor: pointer;
       display: inline-flex;
       align-items: center;

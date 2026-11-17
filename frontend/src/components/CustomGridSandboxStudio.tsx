@@ -1653,7 +1653,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
 
     // CUSTOM BLOCK RENDERING (Multi-tile & Custom Styled)
     if (tile.isCustom) {
-      baseBg = `${tile.customBg || 'bg-amber-400'} ${tile.customBorder || 'border-amber-600'} ${tile.customColor || 'text-stone-950'} border-2 shadow-sm`;
+      baseBg = `${tile.customBg || 'bg-amber-400'} ${tile.customBorder || 'border-amber-600'} ${tile.customColor || 'text-stone-950'} border-2`;
 
       content = (
         <div className="flex flex-col items-center justify-center text-center p-1.5 leading-tight h-full w-full">
@@ -1686,7 +1686,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'entrance':
-          baseBg = 'bg-emerald-500 text-white border-emerald-700 shadow-md animate-pulse';
+          baseBg = 'bg-emerald-500 text-white border-emerald-700 animate-pulse';
           content = (
             <div className="flex flex-col items-center justify-center text-xs font-black leading-none">
               <DoorOpen className="w-5 h-5 mb-0.5" />
@@ -1696,7 +1696,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'exit':
-          baseBg = 'bg-red-500 text-white border-red-700 shadow-md';
+          baseBg = 'bg-red-500 text-white border-red-700';
           content = (
             <div className="flex flex-col items-center justify-center text-xs font-black leading-none">
               <LogOut className="w-5 h-5 mb-0.5" />
@@ -1736,12 +1736,12 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'wall':
-          baseBg = 'bg-stone-900 border-black text-stone-500 shadow-inner';
+          baseBg = 'bg-stone-900 border-black text-stone-500';
           content = <div className="w-full h-full bg-stone-900" />;
           break;
 
         case 'seat_vip':
-          baseBg = 'bg-amber-400 border-amber-600 text-amber-950 shadow-sm';
+          baseBg = 'bg-amber-400 border-amber-600 text-amber-950';
           content = <span className="text-xs font-black">VIP</span>;
           break;
 
@@ -1766,7 +1766,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'booth_merch':
-          baseBg = 'bg-rose-400 border-rose-600 text-white shadow-sm';
+          baseBg = 'bg-rose-400 border-rose-600 text-white';
           content = (
             <div className="flex flex-col items-center justify-center leading-none">
               <Store className="w-4 h-4 mb-0.5" />
@@ -1776,7 +1776,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'booth_photo':
-          baseBg = 'bg-yellow-400 border-yellow-600 text-stone-950 shadow-sm';
+          baseBg = 'bg-yellow-400 border-yellow-600 text-stone-950';
           content = (
             <div className="flex flex-col items-center justify-center leading-none">
               <Camera className="w-4 h-4 mb-0.5" />
@@ -1796,7 +1796,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'stage':
-          baseBg = 'bg-purple-950 border-amber-400 text-amber-300 shadow-md';
+          baseBg = 'bg-purple-950 border-amber-400 text-amber-300';
           content = <Mic2 className="w-4 h-4 text-amber-400" />;
           break;
 
@@ -1824,7 +1824,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           gridRowEnd: tile.y + 1 + h,
         }}
         className={`border transition-all flex items-center justify-center select-none cursor-pointer relative rounded-lg overflow-hidden ${baseBg} ${
-          isSelected ? 'ring-4 ring-amber-500 z-10 scale-[1.02] shadow-xl' : 'hover:scale-[1.01]'
+          isSelected ? 'ring-4 ring-amber-500 z-10 scale-[1.02]' : 'hover:scale-[1.01]'
         }`}
         title={`[${tile.x}, ${tile.y}] ${tile.label || tile.type} (${w}×${h})`}
       >
@@ -1833,7 +1833,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
         {/* Animated Visitor Avatar during Simulation */}
         {isVisitorHere && (
           <div className="absolute inset-0 flex items-center justify-center z-30 pointer-events-none">
-            <div className="w-8 h-8 rounded-full bg-amber-400 text-stone-950 border-2 border-stone-900 shadow-xl flex items-center justify-center text-sm font-black animate-bounce">
+            <div className="w-8 h-8 rounded-full bg-amber-400 text-stone-950 border-2 border-stone-900 flex items-center justify-center text-sm font-black animate-bounce">
               🚶
             </div>
           </div>
@@ -1843,7 +1843,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
   };
 
   return (
-    <div className="bg-white border border-stone-200 rounded-2xl overflow-hidden shadow-sm">
+    <div className="bg-white border border-stone-200 rounded-2xl overflow-hidden">
       {/* ===== TOOLBAR (한 줄) ===== */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-stone-200 bg-stone-50">
         <div className="flex items-center gap-2">
@@ -2262,7 +2262,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           onClick={() => setIsDimensionModalOpen(false)}
         >
           <div
-            className="bg-white rounded-2xl w-full max-w-sm p-5 space-y-5 shadow-xl"
+            className="bg-white rounded-2xl w-full max-w-sm p-5 space-y-5"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -2405,7 +2405,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
       {/* ========================================================================= */}
       {isCustomModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="bg-white border-3 border-stone-900 rounded-3xl max-w-lg w-full p-6 shadow-[8px_8px_0px_#1c1917] space-y-5 animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white border-3 border-stone-900 rounded-3xl max-w-lg w-full p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
             
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b-2 border-stone-100 pb-3">
@@ -2462,7 +2462,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
                     }}
                     className={`py-2 px-3 rounded-xl font-bold border-2 transition-all cursor-pointer text-center ${
                       modalCategory === 'seat'
-                        ? 'bg-amber-400 border-stone-900 text-stone-950 shadow-[2px_2px_0px_#1c1917]'
+                        ? 'bg-amber-400 border-stone-900 text-stone-950'
                         : 'bg-stone-50 border-stone-300 text-stone-700 hover:bg-stone-100'
                     }`}
                   >
@@ -2477,7 +2477,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
                     }}
                     className={`py-2 px-3 rounded-xl font-bold border-2 transition-all cursor-pointer text-center ${
                       modalCategory === 'booth'
-                        ? 'bg-rose-400 border-stone-900 text-white shadow-[2px_2px_0px_#1c1917]'
+                        ? 'bg-rose-400 border-stone-900 text-white'
                         : 'bg-stone-50 border-stone-300 text-stone-700 hover:bg-stone-100'
                     }`}
                   >
@@ -2492,7 +2492,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
                     }}
                     className={`py-2 px-3 rounded-xl font-bold border-2 transition-all cursor-pointer text-center ${
                       modalCategory === 'facility'
-                        ? 'bg-purple-500 border-stone-900 text-white shadow-[2px_2px_0px_#1c1917]'
+                        ? 'bg-purple-500 border-stone-900 text-white'
                         : 'bg-stone-50 border-stone-300 text-stone-700 hover:bg-stone-100'
                     }`}
                   >
@@ -2518,7 +2518,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
                           onClick={() => setModalWidth(w)}
                           className={`flex-1 py-1 rounded-lg text-xs font-black border transition-all cursor-pointer ${
                             modalWidth === w
-                              ? 'bg-stone-900 text-amber-300 border-stone-900 shadow-xs'
+                              ? 'bg-stone-900 text-amber-300 border-stone-900'
                               : 'bg-white border-stone-300 text-stone-700 hover:bg-stone-100'
                           }`}
                         >
@@ -2536,7 +2536,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
                           onClick={() => setModalHeight(h)}
                           className={`flex-1 py-1 rounded-lg text-xs font-black border transition-all cursor-pointer ${
                             modalHeight === h
-                              ? 'bg-stone-900 text-amber-300 border-stone-900 shadow-xs'
+                              ? 'bg-stone-900 text-amber-300 border-stone-900'
                               : 'bg-white border-stone-300 text-stone-700 hover:bg-stone-100'
                           }`}
                         >
@@ -2589,7 +2589,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
                       onClick={() => setModalEmoji(emo)}
                       className={`w-8 h-8 rounded-lg text-lg flex items-center justify-center transition-all cursor-pointer ${
                         modalEmoji === emo
-                          ? 'bg-amber-400 ring-2 ring-stone-900 scale-110 shadow-xs'
+                          ? 'bg-amber-400 ring-2 ring-stone-900 scale-110'
                           : 'hover:bg-stone-200'
                       }`}
                     >
@@ -2613,7 +2613,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
                       className={`p-2 rounded-xl border-2 text-[10px] font-bold text-center transition-all cursor-pointer ${
                         theme.bg
                       } ${theme.border} ${theme.text} ${
-                        modalColorTheme === theme.id ? 'ring-2 ring-stone-900 scale-105 shadow-sm' : 'opacity-80 hover:opacity-100'
+                        modalColorTheme === theme.id ? 'ring-2 ring-stone-900 scale-105' : 'opacity-80 hover:opacity-100'
                       }`}
                     >
                       {theme.name}
@@ -2681,7 +2681,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
               <button
                 type="button"
                 onClick={handleCreateCustomBlock}
-                className="px-5 py-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black rounded-xl text-xs border-2 border-stone-900 shadow-[2px_2px_0px_#1c1917] cursor-pointer transition-all active:scale-95"
+                className="px-5 py-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black rounded-xl text-xs border-2 border-stone-900 cursor-pointer transition-all active:scale-95"
               >
                 ✨ 이 커스텀 블록 저장 &amp; 캔버스 브러시 선택
               </button>

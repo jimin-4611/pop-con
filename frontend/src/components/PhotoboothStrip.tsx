@@ -54,12 +54,12 @@ export const PhotoboothStrip: React.FC<PhotoboothStripProps> = ({ onTriggerConfe
   };
 
   return (
-    <section className="bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-7 shadow-[4px_6px_0px_#1c1917] relative select-none">
+    <section className="bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-7 relative select-none">
       
       {/* Top Section Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-stone-100 border-2 border-stone-900 text-stone-800 text-xs font-black shadow-2xs">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-stone-100 border-2 border-stone-900 text-stone-800 text-xs font-black">
             <Camera className="w-3.5 h-3.5 text-stone-700" />
             <span>현장 아카이브</span>
           </div>
@@ -77,8 +77,8 @@ export const PhotoboothStrip: React.FC<PhotoboothStripProps> = ({ onTriggerConfe
             onClick={handleLike}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-2xl text-xs font-black border-2 border-stone-900 transition-all ${
               liked
-                ? 'bg-rose-100 text-rose-700 shadow-[2px_2px_0px_#1c1917]'
-                : 'bg-stone-50 hover:bg-stone-100 text-stone-800 shadow-[2px_3px_0px_#1c1917] active:shadow-none active:translate-x-[2px] active:translate-y-[2px]'
+                ? 'bg-rose-100 text-rose-700'
+                : 'bg-stone-50 hover:bg-stone-100 text-stone-800 active:translate-x-[2px] active:translate-y-[2px]'
             }`}
           >
             <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-rose-500 text-rose-500' : 'text-stone-500'}`} />
@@ -87,7 +87,7 @@ export const PhotoboothStrip: React.FC<PhotoboothStripProps> = ({ onTriggerConfe
 
           <button
             onClick={handleShare}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-white hover:bg-stone-50 text-stone-900 text-xs font-black border-2 border-stone-900 shadow-[2px_3px_0px_#1c1917] active:shadow-none active:translate-x-[2px] active:translate-y-[2px] transition-all"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-white hover:bg-stone-50 text-stone-900 text-xs font-black border-2 border-stone-900 active:translate-x-[2px] active:translate-y-[2px] transition-all"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5 text-stone-600" />}
             <span>{copied ? '복사됨' : '공유'}</span>
@@ -99,10 +99,10 @@ export const PhotoboothStrip: React.FC<PhotoboothStripProps> = ({ onTriggerConfe
       <div className="flex flex-col md:flex-row items-center justify-center gap-6 py-2">
         
         {/* Film Strip Body (Deep Charcoal Vintage Frame) */}
-        <div className="w-[280px] sm:w-[320px] bg-stone-950 p-4 sm:p-5 rounded-3xl border-2 border-stone-900 shadow-[6px_8px_0px_rgba(28,25,23,0.9)] text-white space-y-3 relative group">
+        <div className="w-[280px] sm:w-[320px] bg-stone-950 p-4 sm:p-5 rounded-3xl border-2 border-stone-900 text-white space-y-3 relative group">
           
           {/* Top Tape Sticker */}
-          <div className="absolute -top-3 left-1/2 -translate-x-1/2 w-24 h-5 bg-amber-200/90 border border-amber-400/80 -rotate-2 rounded-xs shadow-2xs pointer-events-none flex items-center justify-center">
+          <div className="absolute -top-3 left-1/2 -translate-x-1/2 w-24 h-5 bg-amber-200/90 border border-amber-400/80 -rotate-2 rounded-xs pointer-events-none flex items-center justify-center">
             <span className="text-[8px] font-mono font-black text-amber-950 tracking-widest">KODAK 400</span>
           </div>
 
@@ -167,7 +167,7 @@ export const PhotoboothStrip: React.FC<PhotoboothStripProps> = ({ onTriggerConfe
                 alert('📸 등록할 사진 4장을 선택해주세요.');
                 onTriggerConfetti?.();
               }}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-black text-xs sm:text-sm border-2 border-stone-900 shadow-[2px_3px_0px_#1c1917] active:shadow-none active:translate-x-[2px] active:translate-y-[2px] transition-all"
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-black text-xs sm:text-sm border-2 border-stone-900 active:translate-x-[2px] active:translate-y-[2px] transition-all"
             >
               <Camera className="w-4 h-4 text-stone-300" />
               <span>사진 등록하기</span>
@@ -192,7 +192,7 @@ export const PhotoboothStrip: React.FC<PhotoboothStripProps> = ({ onTriggerConfe
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white border-2 border-stone-900 rounded-3xl max-w-lg w-full p-4 sm:p-6 shadow-[8px_10px_0px_#1c1917] space-y-4 animate-in zoom-in-95"
+            className="bg-white border-2 border-stone-900 rounded-3xl max-w-lg w-full p-4 sm:p-6 space-y-4 animate-in zoom-in-95"
           >
             <div className="flex items-center justify-between">
               <span className="font-black text-stone-900 text-sm flex items-center gap-1.5">
@@ -217,7 +217,7 @@ export const PhotoboothStrip: React.FC<PhotoboothStripProps> = ({ onTriggerConfe
                   alert('🖼️ 사진이 고화질로 저장되었습니다!');
                   onTriggerConfetti?.();
                 }}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-stone-900 text-white font-black text-xs shadow-md hover:bg-stone-800 transition-all"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-stone-900 text-white font-black text-xs hover:bg-stone-800 transition-all"
               >
                 <Download className="w-3.5 h-3.5 text-amber-300" />
                 <span>사진 다운로드</span>

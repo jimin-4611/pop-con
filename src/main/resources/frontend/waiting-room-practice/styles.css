@@ -28,7 +28,7 @@ a:focus-visible, button:focus-visible { outline: 3px solid #8f76ed; outline-offs
 .hero p:last-child { color: #e9dff9; font-size: .85rem; line-height: 1.5; }
 
 .dashboard { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .74fr); align-items: start; gap: 18px; padding-bottom: 34px; }
-.card { min-width: 0; padding: 23px; border: 1px solid var(--border); border-radius: 18px; background: #fff; box-shadow: 0 5px 18px #2e214708; }
+.card { min-width: 0; padding: 23px; border: 1px solid var(--border); border-radius: 18px; background: #fff; }
 .card-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .card h2 { font-size: 1.16rem; letter-spacing: -.045em; }
 .pill { padding: 5px 8px; border-radius: 20px; background: #f0ebff; color: #4c329e; font-size: .72rem; font-weight: 800; }

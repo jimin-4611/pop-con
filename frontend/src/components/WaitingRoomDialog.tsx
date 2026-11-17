@@ -76,7 +76,7 @@ export function WaitingRoomDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="waiting-room-title"
-      className="m-auto w-[min(32rem,calc(100%-2rem))] rounded-2xl border-2 border-stone-900 bg-white p-6 text-stone-900 shadow-xl backdrop:bg-black/50">
+      className="m-auto w-[min(32rem,calc(100%-2rem))] rounded-2xl border-2 border-stone-900 bg-white p-6 text-stone-900 backdrop:bg-black/50">
       <form method="dialog" className="float-right">
         <button type="submit" aria-label="닫기" className="cursor-pointer rounded-lg px-3 py-1 hover:bg-stone-100">×</button>
       </form>

@@ -519,7 +519,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
   return (
     <div className="space-y-5 animate-in fade-in duration-300">
       {/* ===== 1. 상단 검색 & 내 주변 찾기 컨트롤 패널 ===== */}
-      <div className="bg-white border-2 border-stone-900 rounded-3xl p-4 sm:p-5 shadow-[4px_4px_0px_#1c1917] space-y-4">
+      <div className="bg-white border-2 border-stone-900 rounded-3xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
@@ -558,7 +558,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
               type="button"
               onClick={handleFindMyLocation}
               disabled={isLocating}
-              className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs sm:text-sm border-2 border-stone-900 shadow-[2px_2px_0px_#1c1917] cursor-pointer transition-all active:translate-y-0.5 whitespace-nowrap"
+              className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs sm:text-sm border-2 border-stone-900 cursor-pointer transition-all active:translate-y-0.5 whitespace-nowrap"
             >
               {isLocating ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -581,7 +581,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
                 onClick={() => handleSelectHotspot(spot)}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border transition-all cursor-pointer ${
                   isActive
-                    ? 'bg-stone-900 text-amber-300 border-stone-900 shadow-xs'
+                    ? 'bg-stone-900 text-amber-300 border-stone-900'
                     : 'bg-stone-50 hover:bg-stone-100 text-stone-700 border-stone-200'
                 }`}
               >
@@ -611,7 +611,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
                   }}
                   className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${
                     active
-                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      ? 'bg-emerald-600 text-white'
                       : 'bg-stone-100 hover:bg-stone-200 text-stone-700'
                   }`}
                 >
@@ -686,7 +686,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
       {/* ===== 2. 메인 대화형 지도 + 주변 행사 리스트 ===== */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* 좌측(7칸): 실제 인터랙티브 Leaflet 지도 */}
-        <div className="lg:col-span-7 bg-white border-2 border-stone-900 rounded-3xl overflow-hidden shadow-[4px_4px_0px_#1c1917] flex flex-col">
+        <div className="lg:col-span-7 bg-white border-2 border-stone-900 rounded-3xl overflow-hidden flex flex-col">
           <div className="relative w-full h-[420px] sm:h-[520px] bg-stone-100">
             <iframe
               ref={iframeRef}
@@ -712,7 +712,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
         <div className="lg:col-span-5 flex flex-col gap-4">
           {/* 선택된 핀 하이라이트 카드 */}
           {selectedItem && (
-            <div className="bg-white border-2 border-stone-900 rounded-3xl p-4 shadow-[4px_4px_0px_#1c1917] space-y-3">
+            <div className="bg-white border-2 border-stone-900 rounded-3xl p-4 space-y-3">
               <div className="flex gap-3">
                 <img
                   src={selectedItem.event.imageUrl}
@@ -778,7 +778,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
           )}
 
           {/* 반경 내 행사 목록 스크롤 박스 */}
-          <div className="bg-white border-2 border-stone-900 rounded-3xl p-4 shadow-[4px_4px_0px_#1c1917] flex-1 flex flex-col min-h-[290px]">
+          <div className="bg-white border-2 border-stone-900 rounded-3xl p-4 flex-1 flex flex-col min-h-[290px]">
             <div className="flex items-center justify-between pb-2.5 border-b border-stone-200">
               <h3 className="text-sm font-black text-stone-900 flex items-center gap-1.5">
                 <MapPin className="w-4 h-4 text-rose-500" />

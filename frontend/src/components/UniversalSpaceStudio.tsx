@@ -839,7 +839,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
       {/* ========================================================================= */}
       {/* 1. UNIVERSAL SPACE MODE SWITCHER BAR */}
       {/* ========================================================================= */}
-      <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-6 shadow-[5px_5px_0px_#1c1917] space-y-4">
+      <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b-2 border-stone-100 pb-4">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-black text-amber-900 bg-amber-200/80 px-3 py-1 rounded-full mb-1.5 border border-amber-400">
@@ -862,7 +862,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               onClick={() => {
                 onShowToast(`💾 [${currentMode.toUpperCase()}] 공간 구성 및 운영 설정이 정상 저장되었습니다!`);
               }}
-              className="flex items-center gap-1.5 px-4 py-2.5 bg-stone-900 hover:bg-stone-800 text-amber-400 font-black text-xs sm:text-sm rounded-xl border-2 border-stone-900 shadow-[2px_2px_0px_#f59e0b] cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px]"
+              className="flex items-center gap-1.5 px-4 py-2.5 bg-stone-900 hover:bg-stone-800 text-amber-400 font-black text-xs sm:text-sm rounded-xl border-2 border-stone-900 cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px]"
             >
               <Save className="w-4 h-4" />
               <span>현재 공간 저장</span>
@@ -880,7 +880,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
             }}
             className={`flex flex-col text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer relative overflow-hidden ${
               currentMode === 'popup'
-                ? 'bg-rose-50 border-rose-500 shadow-[3px_3px_0px_#e11d48] ring-2 ring-rose-400'
+                ? 'bg-rose-50 border-rose-500 ring-2 ring-rose-400'
                 : 'bg-stone-50 border-stone-300 hover:border-stone-900 hover:bg-white text-stone-700'
             }`}
           >
@@ -911,7 +911,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
             }}
             className={`flex flex-col text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer relative overflow-hidden ${
               currentMode === 'theatre'
-                ? 'bg-purple-50 border-purple-600 shadow-[3px_3px_0px_#9333ea] ring-2 ring-purple-400'
+                ? 'bg-purple-50 border-purple-600 ring-2 ring-purple-400'
                 : 'bg-stone-50 border-stone-300 hover:border-stone-900 hover:bg-white text-stone-700'
             }`}
           >
@@ -942,7 +942,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
             }}
             className={`flex flex-col text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer relative overflow-hidden ${
               currentMode === 'cafe'
-                ? 'bg-amber-50 border-amber-600 shadow-[3px_3px_0px_#d97706] ring-2 ring-amber-400'
+                ? 'bg-amber-50 border-amber-600 ring-2 ring-amber-400'
                 : 'bg-stone-50 border-stone-300 hover:border-stone-900 hover:bg-white text-stone-700'
             }`}
           >
@@ -973,7 +973,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
             }}
             className={`flex flex-col text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer relative overflow-hidden ${
               currentMode === 'exhibition'
-                ? 'bg-sky-50 border-sky-600 shadow-[3px_3px_0px_#0284c7] ring-2 ring-sky-400'
+                ? 'bg-sky-50 border-sky-600 ring-2 ring-sky-400'
                 : 'bg-stone-50 border-stone-300 hover:border-stone-900 hover:bg-white text-stone-700'
             }`}
           >
@@ -1004,7 +1004,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
             }}
             className={`flex flex-col text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer relative overflow-hidden ${
               currentMode === 'festival'
-                ? 'bg-emerald-50 border-emerald-600 shadow-[3px_3px_0px_#059669] ring-2 ring-emerald-400'
+                ? 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400'
                 : 'bg-stone-50 border-stone-300 hover:border-stone-900 hover:bg-white text-stone-700'
             }`}
           >
@@ -1035,7 +1035,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
             }}
             className={`flex flex-col text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer relative overflow-hidden ${
               currentMode === 'sandbox'
-                ? 'bg-amber-100 border-stone-900 shadow-[3px_3px_0px_#1c1917] ring-3 ring-amber-400'
+                ? 'bg-amber-100 border-stone-900 ring-3 ring-amber-400'
                 : 'bg-stone-50 border-stone-300 hover:border-stone-900 hover:bg-white text-stone-700'
             }`}
           >
@@ -1071,7 +1071,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
         <div className="space-y-6">
           {/* Top KPI Bar for Pop-up */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <Users className="w-3.5 h-3.5 text-rose-500" />
                 <span>동시 매장 총 수용 정원</span>
@@ -1082,7 +1082,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               <div className="text-[10px] text-rose-600 font-bold mt-0.5">안전 과밀 방지 한계선</div>
             </div>
 
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <Clock className="w-3.5 h-3.5 text-indigo-500" />
                 <span>타임슬롯당 예약 정원</span>
@@ -1095,7 +1095,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               </div>
             </div>
 
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <Footprints className="w-3.5 h-3.5 text-amber-500" />
                 <span>일일 총 수용 관람객</span>
@@ -1108,7 +1108,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               </div>
             </div>
 
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
                 <span>예상 일일 굿즈 매출</span>
@@ -1123,7 +1123,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
           {/* Main Visual Floorplan & Inspector */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Visual Floor Canvas */}
-            <div className="lg:col-span-2 bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-6 shadow-[5px_5px_0px_#1c1917] space-y-4">
+            <div className="lg:col-span-2 bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-stone-100 pb-3">
                 <div className="flex items-center gap-2">
                   <Store className="w-5 h-5 text-rose-500" />
@@ -1217,8 +1217,8 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                           zone.bgClass
                         } ${zone.borderClass} ${
                           isSelected
-                            ? 'ring-4 ring-rose-400 shadow-[4px_4px_0px_#1c1917] scale-[1.02]'
-                            : 'hover:shadow-[2px_2px_0px_#1c1917]'
+                            ? 'ring-4 ring-rose-400 scale-[1.02]'
+                            : ''
                         }`}
                       >
                         {/* Zone Header */}
@@ -1259,7 +1259,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                         </div>
 
                         {isSelected && (
-                          <div className="absolute -top-2 -right-2 bg-stone-900 text-white p-1 rounded-full shadow-md">
+                          <div className="absolute -top-2 -right-2 bg-stone-900 text-white p-1 rounded-full">
                             <Check className="w-3 h-3 text-amber-400" />
                           </div>
                         )}
@@ -1273,7 +1273,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
             {/* Zone Inspector & Slot Policies Panel */}
             <div className="space-y-5">
               {/* Selected Zone Editor */}
-              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 shadow-[4px_4px_0px_#1c1917] space-y-4">
+              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 space-y-4">
                 <div className="flex items-center justify-between border-b-2 border-stone-100 pb-2.5">
                   <div className="flex items-center gap-2">
                     <span className="text-xl">{selectedZone.icon}</span>
@@ -1399,7 +1399,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               </div>
 
               {/* Slot & CatchTable Policy Config */}
-              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 shadow-[4px_4px_0px_#1c1917] space-y-4">
+              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 space-y-4">
                 <div className="flex items-center gap-2 border-b-2 border-stone-100 pb-2.5">
                   <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
                   <h4 className="font-black text-sm text-stone-900">타임슬롯 &amp; 웨이팅 정책</h4>
@@ -1416,7 +1416,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                         onClick={() => setPopupSlotInterval(30)}
                         className={`py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
                           popupSlotInterval === 30
-                            ? 'bg-indigo-600 text-white border-stone-900 shadow-xs'
+                            ? 'bg-indigo-600 text-white border-stone-900'
                             : 'bg-stone-100 text-stone-700 border-stone-300'
                         }`}
                       >
@@ -1426,7 +1426,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                         onClick={() => setPopupSlotInterval(60)}
                         className={`py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
                           popupSlotInterval === 60
-                            ? 'bg-indigo-600 text-white border-stone-900 shadow-xs'
+                            ? 'bg-indigo-600 text-white border-stone-900'
                             : 'bg-stone-100 text-stone-700 border-stone-300'
                         }`}
                       >
@@ -1495,7 +1495,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
         <div className="space-y-6">
           {/* Top KPI Bar for Cafe */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <Coffee className="w-3.5 h-3.5 text-amber-600" />
                 <span>총 테이블 / 동시 수용석</span>
@@ -1508,7 +1508,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               </div>
             </div>
 
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <Clock className="w-3.5 h-3.5 text-purple-600" />
                 <span>회차당 이용 시간</span>
@@ -1521,7 +1521,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               </div>
             </div>
 
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <Ticket className="w-3.5 h-3.5 text-emerald-600" />
                 <span>현재 실시간 예약 현황</span>
@@ -1534,7 +1534,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               </div>
             </div>
 
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <DollarSign className="w-3.5 h-3.5 text-rose-600" />
                 <span>회차당 예약금 매출</span>
@@ -1550,7 +1550,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
 
           {/* Café Floor Grid & Table Inspector */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-6 shadow-[5px_5px_0px_#1c1917] space-y-4">
+            <div className="lg:col-span-2 bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between border-b-2 border-stone-100 pb-3">
                 <div className="flex items-center gap-2">
                   <Coffee className="w-5 h-5 text-amber-600" />
@@ -1601,8 +1601,8 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                             : 'bg-white border-stone-900 text-stone-900'
                         } ${
                           isSelected
-                            ? 'ring-4 ring-amber-400 shadow-[4px_4px_0px_#1c1917] scale-[1.02]'
-                            : 'hover:shadow-[2px_2px_0px_#1c1917]'
+                            ? 'ring-4 ring-amber-400 scale-[1.02]'
+                            : ''
                         }`}
                       >
                         <div>
@@ -1638,7 +1638,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                         </div>
 
                         {isSelected && (
-                          <div className="absolute -top-1.5 -right-1.5 bg-amber-400 text-stone-950 p-1 rounded-full shadow-md">
+                          <div className="absolute -top-1.5 -right-1.5 bg-amber-400 text-stone-950 p-1 rounded-full">
                             <Check className="w-3 h-3" />
                           </div>
                         )}
@@ -1651,7 +1651,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
 
             {/* Table Inspector & Session Times Panel */}
             <div className="space-y-5">
-              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 shadow-[4px_4px_0px_#1c1917] space-y-4">
+              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 space-y-4">
                 <div className="flex items-center justify-between border-b-2 border-stone-100 pb-2.5">
                   <div className="flex items-center gap-2">
                     <span className="font-mono font-black text-base bg-stone-900 text-amber-400 px-2 py-0.5 rounded-lg">
@@ -1771,7 +1771,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               </div>
 
               {/* Time Slots Preview */}
-              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 shadow-[4px_4px_0px_#1c1917] space-y-3">
+              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 space-y-3">
                 <div className="flex items-center justify-between border-b-2 border-stone-100 pb-2">
                   <div className="flex items-center gap-1.5 text-xs font-black text-stone-900">
                     <Clock className="w-3.5 h-3.5 text-amber-600" />
@@ -1805,7 +1805,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
         <div className="space-y-6">
           {/* Top KPI Bar for Exhibition */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <ImageIcon className="w-3.5 h-3.5 text-sky-600" />
                 <span>총 전시 섹션 룸</span>
@@ -1818,7 +1818,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               </div>
             </div>
 
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <Users className="w-3.5 h-3.5 text-indigo-600" />
                 <span>시간당 입장 수용 정원</span>
@@ -1829,7 +1829,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               <div className="text-[10px] text-indigo-600 font-bold mt-0.5">쾌적한 갤러리 감상 유지</div>
             </div>
 
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <Clock className="w-3.5 h-3.5 text-amber-600" />
                 <span>평균 총 관람 소요 시간</span>
@@ -1840,7 +1840,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               <div className="text-[10px] text-amber-700 font-bold mt-0.5">체류 시간 권장 기준</div>
             </div>
 
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5 text-rose-600" />
                 <span>도슨트 해설 투어</span>
@@ -1854,7 +1854,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
 
           {/* Exhibition Flow Blocks & Room Editor */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-6 shadow-[5px_5px_0px_#1c1917] space-y-4">
+            <div className="lg:col-span-2 bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-stone-100 pb-3">
                 <div className="flex items-center gap-2">
                   <ImageIcon className="w-5 h-5 text-sky-600" />
@@ -1870,7 +1870,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                       }}
                       className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                         exhibitionFlowMode === 'one_way'
-                          ? 'bg-sky-600 text-white font-black shadow-xs'
+                          ? 'bg-sky-600 text-white font-black'
                           : 'text-stone-600'
                       }`}
                     >
@@ -1883,7 +1883,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                       }}
                       className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                         exhibitionFlowMode === 'free_flow'
-                          ? 'bg-sky-600 text-white font-black shadow-xs'
+                          ? 'bg-sky-600 text-white font-black'
                           : 'text-stone-600'
                       }`}
                     >
@@ -1903,7 +1903,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                         onClick={() => setSelectedSectionId(sec.id)}
                         className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                           isSelected
-                            ? 'bg-sky-50 border-sky-600 shadow-[4px_4px_0px_#1c1917] ring-2 ring-sky-400'
+                            ? 'bg-sky-50 border-sky-600 ring-2 ring-sky-400'
                             : 'bg-white border-stone-900 hover:bg-stone-50'
                         }`}
                       >
@@ -1950,7 +1950,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
 
             {/* Room Inspector & Docent Config */}
             <div className="space-y-5">
-              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 shadow-[4px_4px_0px_#1c1917] space-y-4">
+              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 space-y-4">
                 <div className="flex items-center justify-between border-b-2 border-stone-100 pb-2.5">
                   <div className="flex items-center gap-2">
                     <div className="w-6 h-6 rounded-lg bg-stone-900 text-amber-300 font-black font-mono text-xs flex items-center justify-center">
@@ -2077,7 +2077,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               </div>
 
               {/* Docent Schedule */}
-              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 shadow-[4px_4px_0px_#1c1917] space-y-3">
+              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 space-y-3">
                 <div className="flex items-center justify-between border-b-2 border-stone-100 pb-2">
                   <div className="flex items-center gap-1.5 text-xs font-black text-stone-900">
                     <Sparkles className="w-3.5 h-3.5 text-sky-600" />
@@ -2110,7 +2110,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
       {currentMode === 'theatre' && (
         <div className="space-y-6">
           {/* Header & Presets */}
-          <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-6 shadow-[5px_5px_0px_#1c1917] space-y-4">
+          <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <div className="inline-flex items-center gap-1.5 text-xs font-black text-purple-900 bg-purple-100 px-2.5 py-0.5 rounded-full mb-1 border border-purple-300">
@@ -2132,7 +2132,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                     onClick={() => setActiveFloor('1F')}
                     className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                       activeFloor === '1F'
-                        ? 'bg-purple-600 text-white font-black shadow-xs'
+                        ? 'bg-purple-600 text-white font-black'
                         : 'text-stone-600 hover:text-stone-900'
                     }`}
                   >
@@ -2142,7 +2142,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                     onClick={() => setActiveFloor('2F')}
                     className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                       activeFloor === '2F'
-                        ? 'bg-purple-600 text-white font-black shadow-xs'
+                        ? 'bg-purple-600 text-white font-black'
                         : 'text-stone-600 hover:text-stone-900'
                     }`}
                   >
@@ -2255,10 +2255,10 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
           {/* Seat Layout Studio Main */}
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
             {/* Visual Stage & Seating Canvas */}
-            <div className="lg:col-span-3 bg-stone-900 rounded-3xl p-6 sm:p-8 text-white border-2 border-stone-900 shadow-[6px_6px_0px_#1c1917] flex flex-col items-center relative overflow-hidden">
+            <div className="lg:col-span-3 bg-stone-900 rounded-3xl p-6 sm:p-8 text-white border-2 border-stone-900 flex flex-col items-center relative overflow-hidden">
               {/* Stage Visual */}
               <div className="w-full max-w-xl mb-8 flex flex-col items-center">
-                <div className="w-3/4 h-12 bg-linear-to-b from-purple-500/20 to-purple-600/60 border-2 border-purple-400 rounded-t-3xl flex items-center justify-center font-black text-sm text-purple-100 tracking-widest shadow-[0_0_25px_rgba(168,85,247,0.4)]">
+                <div className="w-3/4 h-12 bg-linear-to-b from-purple-500/20 to-purple-600/60 border-2 border-purple-400 rounded-t-3xl flex items-center justify-center font-black text-sm text-purple-100 tracking-widest">
                   ★ STAGE (메인 무대) ★
                 </div>
                 {stageStyle === 'thrust_t' && (
@@ -2292,8 +2292,8 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                           const grade = currentSeatLayout[id] || 'empty';
 
                           let colorClass = 'bg-stone-800/60 border-stone-700/50 hover:bg-stone-700';
-                          if (grade === 'op') colorClass = 'bg-amber-400 border-amber-300 text-stone-950 font-black shadow-[0_0_8px_rgba(251,191,36,0.6)]';
-                          else if (grade === 'vip') colorClass = 'bg-amber-500 border-amber-400 text-stone-950 font-black shadow-[0_0_6px_rgba(245,158,11,0.5)]';
+                          if (grade === 'op') colorClass = 'bg-amber-400 border-amber-300 text-stone-950 font-black';
+                          else if (grade === 'vip') colorClass = 'bg-amber-500 border-amber-400 text-stone-950 font-black';
                           else if (grade === 'r') colorClass = 'bg-purple-500 border-purple-400 text-white font-bold';
                           else if (grade === 's') colorClass = 'bg-sky-500 border-sky-400 text-white font-bold';
                           else if (grade === 'a') colorClass = 'bg-emerald-500 border-emerald-400 text-white font-bold';
@@ -2326,7 +2326,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
             {/* Theatre Tool Palette & Controls */}
             <div className="space-y-4">
               {/* Brush Tools */}
-              <div className="bg-white border-2 border-stone-900 rounded-2xl p-4 shadow-[4px_4px_0px_#1c1917] space-y-3">
+              <div className="bg-white border-2 border-stone-900 rounded-2xl p-4 space-y-3">
                 <div className="font-black text-xs text-stone-900 flex items-center gap-1.5 border-b pb-2">
                   <Wand2 className="w-4 h-4 text-purple-600" />
                   <span>좌석 등급 브러시 팔레트</span>
@@ -2339,7 +2339,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                       onClick={() => setSelectedSeatTool(grade)}
                       className={`p-2 rounded-xl border text-xs font-bold flex items-center justify-between transition-all cursor-pointer ${
                         selectedSeatTool === grade
-                          ? 'border-2 border-stone-900 ring-2 ring-purple-400 font-black shadow-xs'
+                          ? 'border-2 border-stone-900 ring-2 ring-purple-400 font-black'
                           : 'border-stone-200 hover:bg-stone-50 text-stone-700'
                       }`}
                     >
@@ -2353,7 +2353,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               </div>
 
               {/* Architectural Sliders */}
-              <div className="bg-white border-2 border-stone-900 rounded-2xl p-4 shadow-[4px_4px_0px_#1c1917] space-y-3">
+              <div className="bg-white border-2 border-stone-900 rounded-2xl p-4 space-y-3">
                 <div className="font-black text-xs text-stone-900 flex items-center gap-1.5 border-b pb-2">
                   <Sliders className="w-4 h-4 text-purple-600" />
                   <span>건축 곡률 &amp; 시야각 정밀 조정</span>
@@ -2411,7 +2411,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
         <div className="space-y-6">
           {/* Top KPI Bar for Festival */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <Tent className="w-3.5 h-3.5 text-emerald-600" />
                 <span>페스티벌 총 수용 정원</span>
@@ -2422,7 +2422,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               <div className="text-[10px] text-emerald-700 font-bold mt-0.5">대규모 야외 페스티벌</div>
             </div>
 
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <Music className="w-3.5 h-3.5 text-purple-600" />
                 <span>스탠딩 펜스 수용 인원</span>
@@ -2433,7 +2433,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               <div className="text-[10px] text-purple-600 font-bold mt-0.5">번호순 순차 입장</div>
             </div>
 
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <Users className="w-3.5 h-3.5 text-amber-600" />
                 <span>피크닉 잔디 돗자리 존</span>
@@ -2444,7 +2444,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               <div className="text-[10px] text-amber-700 font-bold mt-0.5">2m×2m 돗자리 규격</div>
             </div>
 
-            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl shadow-[3px_3px_0px_#1c1917]">
+            <div className="bg-white border-2 border-stone-900 p-4 rounded-2xl">
               <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
                 <Store className="w-3.5 h-3.5 text-orange-600" />
                 <span>푸드트럭 &amp; 스폰서 부스</span>
@@ -2458,7 +2458,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
 
           {/* Festival Map & Inspector */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-6 shadow-[5px_5px_0px_#1c1917] space-y-4">
+            <div className="lg:col-span-2 bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between border-b-2 border-stone-100 pb-3">
                 <div className="flex items-center gap-2">
                   <Tent className="w-5 h-5 text-emerald-600" />
@@ -2472,7 +2472,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
               {/* Outdoor Visual Layout */}
               <div className="p-5 bg-stone-900 rounded-2xl border-2 border-stone-900 text-white min-h-[420px] space-y-4">
                 {/* Main Stage */}
-                <div className="bg-linear-to-r from-purple-900 via-amber-800 to-purple-900 p-4 rounded-2xl border-2 border-amber-400 text-center shadow-[0_0_20px_rgba(251,191,36,0.3)]">
+                <div className="bg-linear-to-r from-purple-900 via-amber-800 to-purple-900 p-4 rounded-2xl border-2 border-amber-400 text-center">
                   <div className="text-sm font-black text-amber-300 tracking-wider">
                     ★ HEADLINER MAIN STAGE (음향 타워 &amp; LED 월) ★
                   </div>
@@ -2492,7 +2492,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                             block.colorClass
                           } ${
                             isSelected
-                              ? 'ring-4 ring-amber-400 scale-[1.02] shadow-[3px_3px_0px_#fff]'
+                              ? 'ring-4 ring-amber-400 scale-[1.02]'
                               : 'opacity-90 hover:opacity-100'
                           }`}
                         >
@@ -2518,7 +2518,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
                             block.colorClass
                           } ${
                             isSelected
-                              ? 'ring-4 ring-amber-400 scale-[1.02] shadow-[3px_3px_0px_#fff]'
+                              ? 'ring-4 ring-amber-400 scale-[1.02]'
                               : 'opacity-90 hover:opacity-100'
                           }`}
                         >
@@ -2555,7 +2555,7 @@ export const UniversalSpaceStudio: React.FC<UniversalSpaceStudioProps> = ({
 
             {/* Festival Inspector Panel */}
             <div className="space-y-5">
-              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 shadow-[4px_4px_0px_#1c1917] space-y-4">
+              <div className="bg-white border-2 border-stone-900 rounded-3xl p-5 space-y-4">
                 <div className="flex items-center justify-between border-b-2 border-stone-100 pb-2.5">
                   <h4 className="font-black text-sm text-stone-900">구역 상세 정책</h4>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">

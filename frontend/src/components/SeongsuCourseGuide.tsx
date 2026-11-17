@@ -137,12 +137,12 @@ export const SeongsuCourseGuide: React.FC<SeongsuCourseGuideProps> = ({
   };
 
   return (
-    <section className="bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-7 shadow-[4px_6px_0px_#1c1917] relative select-none">
+    <section className="bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-7 relative select-none">
       
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-stone-100 border-2 border-stone-900 text-stone-800 text-xs font-black shadow-2xs">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-stone-100 border-2 border-stone-900 text-stone-800 text-xs font-black">
             <Navigation className="w-3.5 h-3.5 text-stone-700" />
             <span>도보 코스</span>
           </div>
@@ -160,8 +160,8 @@ export const SeongsuCourseGuide: React.FC<SeongsuCourseGuideProps> = ({
             onClick={toggleSave}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-2xl text-xs font-black border-2 border-stone-900 transition-all ${
               isSaved
-                ? 'bg-rose-100 text-rose-700 shadow-[2px_2px_0px_#1c1917]'
-                : 'bg-stone-50 hover:bg-stone-100 text-stone-800 shadow-[2px_3px_0px_#1c1917] active:shadow-none active:translate-x-[2px] active:translate-y-[2px]'
+                ? 'bg-rose-100 text-rose-700'
+                : 'bg-stone-50 hover:bg-stone-100 text-stone-800 active:translate-x-[2px] active:translate-y-[2px]'
             }`}
           >
             <Heart className={`w-3.5 h-3.5 ${isSaved ? 'fill-rose-500 text-rose-500' : 'text-stone-500'}`} />
@@ -170,7 +170,7 @@ export const SeongsuCourseGuide: React.FC<SeongsuCourseGuideProps> = ({
 
           <button
             onClick={handleCopy}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-white hover:bg-stone-50 text-stone-900 text-xs font-black border-2 border-stone-900 shadow-[2px_3px_0px_#1c1917] active:shadow-none active:translate-x-[2px] active:translate-y-[2px] transition-all"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-white hover:bg-stone-50 text-stone-900 text-xs font-black border-2 border-stone-900 active:translate-x-[2px] active:translate-y-[2px] transition-all"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5 text-stone-600" />}
             <span>{copied ? '복사됨' : '공유'}</span>
@@ -186,7 +186,7 @@ export const SeongsuCourseGuide: React.FC<SeongsuCourseGuideProps> = ({
             onClick={() => setSelectedCourseIdx(idx)}
             className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs sm:text-sm font-black whitespace-nowrap border-2 border-stone-900 transition-all ${
               selectedCourseIdx === idx
-                ? 'bg-stone-900 text-white shadow-[2px_3px_0px_#1c1917]'
+                ? 'bg-stone-900 text-white'
                 : 'bg-[#faf8f5] text-stone-700 hover:bg-stone-100'
             }`}
           >
@@ -221,7 +221,7 @@ export const SeongsuCourseGuide: React.FC<SeongsuCourseGuideProps> = ({
               onClick={() => {
                 if (st.eventId) onSelectEvent(st.eventId);
               }}
-              className={`bg-white p-4 rounded-2xl border-2 border-stone-900 shadow-sm space-y-2 relative ${
+              className={`bg-white p-4 rounded-2xl border-2 border-stone-900 space-y-2 relative ${
                 st.eventId ? 'cursor-pointer hover:border-amber-400 hover:scale-102 transition-transform' : ''
               }`}
             >

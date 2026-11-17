@@ -7,6 +7,12 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
+    .leaflet-bar,
+    .leaflet-control-layers,
+    .leaflet-popup-content-wrapper,
+    .leaflet-popup-tip,
+    .leaflet-tooltip { box-shadow: none; }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body, #map { width: 100%; height: 100%; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, sans-serif; cursor: crosshair; }
     
@@ -31,7 +37,7 @@
       font-weight: 800;
       font-size: 12.5px;
       white-space: nowrap;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 2px #f59e0b;
+      outline: 2px solid #f59e0b;
       display: flex;
       align-items: center;
       gap: 6px;
@@ -41,7 +47,7 @@
     }
     .venue-pin:hover {
       background: #000000;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 3px #fbbf24;
+      outline: 3px solid #fbbf24;
     }
     .venue-pin .badge {
       background: #f59e0b;
@@ -116,7 +122,6 @@
       border: 2px solid #1c1917;
       border-radius: 14px;
       padding: 2px 6px 2px 10px;
-      box-shadow: 0 4px 16px rgba(0,0,0,0.18);
       pointer-events: auto;
       flex: 1;
       max-width: 380px;
@@ -156,7 +161,6 @@
       border-radius: 12px;
       display: flex;
       gap: 2px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
       border: 2px solid #1c1917;
       pointer-events: auto;
     }
@@ -185,7 +189,6 @@
       border-radius: 12px;
       font-size: 11px;
       font-weight: 800;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
       border: 1px solid rgba(245, 158, 11, 0.4);
       display: inline-flex;
       align-items: center;
@@ -222,7 +225,6 @@
       font-weight: 800;
       font-family: monospace;
       color: #1c1917;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
       display: flex;
       align-items: center;
       gap: 4px;
@@ -243,8 +245,7 @@
       font-size: 11px;
       font-weight: 800;
       text-decoration: none;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-      transition: transform 0.15s, box-shadow 0.15s;
+      transition: transform 0.15s;
       cursor: pointer;
     }
     .map-link-btn:active { transform: scale(0.96); }
@@ -272,7 +273,6 @@
       font-size: 11px;
       font-weight: 800;
       color: #1c1917;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
       cursor: pointer;
       display: flex;
       align-items: center;

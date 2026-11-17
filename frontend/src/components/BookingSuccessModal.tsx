@@ -49,7 +49,7 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white border border-stone-200 rounded-3xl max-w-md w-full overflow-hidden shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+      <div className="bg-white border border-stone-200 rounded-3xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         
         {/* Top Header */}
         <div className="bg-[#fffbeb] border-b border-amber-200 p-6 text-center relative">
@@ -60,7 +60,7 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
             <X className="w-4 h-4" />
           </button>
 
-          <div className="w-12 h-12 rounded-full bg-white border-2 border-amber-300 text-amber-900 flex items-center justify-center mx-auto shadow-xs text-2xl mb-3">
+          <div className="w-12 h-12 rounded-full bg-white border-2 border-amber-300 text-amber-900 flex items-center justify-center mx-auto text-2xl mb-3">
             {bookingType === 'raffle' ? '🎁' : '🎉'}
           </div>
 
@@ -128,7 +128,7 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
                   onClose();
                   onOpenQR();
                 }}
-                className="w-full py-3 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs sm:text-sm shadow-sm transition-all hover:scale-102 active:scale-98 flex items-center justify-center gap-2"
+                className="w-full py-3 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs sm:text-sm transition-all hover:scale-102 active:scale-98 flex items-center justify-center gap-2"
               >
                 <QrCode className="w-4 h-4" />
                 <span>모바일 QR 입장권 바로보기 🪄</span>
@@ -136,7 +136,7 @@ export const BookingSuccessModal: React.FC<BookingSuccessModalProps> = ({
             ) : (
               <button
                 onClick={onClose}
-                className="w-full py-3 rounded-2xl bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold text-xs sm:text-sm shadow-sm transition-all"
+                className="w-full py-3 rounded-2xl bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold text-xs sm:text-sm transition-all"
               >
                 응모 확인 완료
               </button>

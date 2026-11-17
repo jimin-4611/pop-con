@@ -132,21 +132,21 @@ export const LiveSpecialEventWidget: React.FC<LiveSpecialEventWidgetProps> = ({
       case 'ticket':
         // 티켓 펀칭 모양: 좌우 반원형 컷아웃 노치
         return {
-          wrapperClass: 'rounded-2xl border-2 border-stone-900 shadow-[4px_4px_0px_#1c1917] relative bg-white',
+          wrapperClass: 'rounded-2xl border-2 border-stone-900 relative bg-white',
           hasTicketNotches: true,
           label: '🎟️ 티켓 펀칭형',
         };
       case 'blob':
         // 비정형 올가닉 젤리/스티커: 4개 모서리 반경이 제각각 다른 불규칙 모양
         return {
-          wrapperClass: 'rounded-[30px_10px_26px_8px] border-2 border-stone-900 shadow-[4px_4px_0px_#1c1917] relative bg-white -rotate-1 hover:rotate-0 transition-transform duration-200',
+          wrapperClass: 'rounded-[30px_10px_26px_8px] border-2 border-stone-900 relative bg-white -rotate-1 hover:rotate-0 transition-transform duration-200',
           hasTicketNotches: false,
           label: '🫧 비정형 젤리형',
         };
       case 'bubble':
         // 팝아트 말풍선 모양: 우하단이 뾰족하게 빠진 스피치버블
         return {
-          wrapperClass: 'rounded-[22px_22px_4px_22px] border-2 border-stone-900 shadow-[4px_4px_0px_#1c1917] relative bg-white',
+          wrapperClass: 'rounded-[22px_22px_4px_22px] border-2 border-stone-900 relative bg-white',
           hasTicketNotches: false,
           hasBubbleTail: true,
           label: '💬 팝 말풍선형',
@@ -154,7 +154,7 @@ export const LiveSpecialEventWidget: React.FC<LiveSpecialEventWidgetProps> = ({
       case 'stamp':
         // 우표 / 스탬프 톱니 모양
         return {
-          wrapperClass: 'rounded-xl border-2 border-dashed border-stone-900 shadow-[4px_4px_0px_#1c1917] relative bg-white p-0.5',
+          wrapperClass: 'rounded-xl border-2 border-dashed border-stone-900 relative bg-white p-0.5',
           hasTicketNotches: false,
           isStamp: true,
           label: '🏷️ 우표 스탬프형',
@@ -162,13 +162,13 @@ export const LiveSpecialEventWidget: React.FC<LiveSpecialEventWidgetProps> = ({
       case 'badge':
         // 대각선 챔퍼 컷 배지 모양
         return {
-          wrapperClass: 'rounded-[26px_4px_26px_4px] border-2 border-stone-900 shadow-[4px_4px_0px_#1c1917] relative bg-white',
+          wrapperClass: 'rounded-[26px_4px_26px_4px] border-2 border-stone-900 relative bg-white',
           hasTicketNotches: false,
           label: '⚡ 챔퍼 배지형',
         };
       default:
         return {
-          wrapperClass: 'rounded-2xl border-2 border-stone-900 shadow-[4px_4px_0px_#1c1917] relative bg-white',
+          wrapperClass: 'rounded-2xl border-2 border-stone-900 relative bg-white',
           hasTicketNotches: false,
           label: '기본형',
         };
@@ -185,7 +185,7 @@ export const LiveSpecialEventWidget: React.FC<LiveSpecialEventWidgetProps> = ({
       }`}>
         <button
           onClick={() => setIsDismissed(false)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border-2 border-stone-900 shadow-[3px_3px_0px_#1c1917] hover:scale-105 transition-all text-xs font-black cursor-pointer"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border-2 border-stone-900 hover:scale-105 transition-all text-xs font-black cursor-pointer"
           title="실시간 팝업 알림 펼치기"
         >
           <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
@@ -215,7 +215,7 @@ export const LiveSpecialEventWidget: React.FC<LiveSpecialEventWidgetProps> = ({
 
       {/* 관리자 팝업 모양 선택기 (확장성: 클릭 시 실시간으로 불규칙 모양 즉시 전환) */}
       {showAdminTool && (
-        <div className="mb-2 p-2.5 rounded-2xl bg-white border-2 border-stone-900 shadow-[3px_3px_0px_#1c1917] space-y-1.5 animate-in fade-in duration-150">
+        <div className="mb-2 p-2.5 rounded-2xl bg-white border-2 border-stone-900 space-y-1.5 animate-in fade-in duration-150">
           <div className="flex items-center justify-between text-[10px] font-black text-stone-700">
             <span>[관리자 콘솔] 팝업 모양 선택</span>
             <span className="text-stone-400 font-mono text-[9px]">{currentStyle.label}</span>
@@ -323,7 +323,7 @@ export const LiveSpecialEventWidget: React.FC<LiveSpecialEventWidgetProps> = ({
         </div>
 
         {/* Compact Countdown Bar */}
-        <div className="px-2.5 py-1.5 rounded-xl bg-stone-900 text-white flex items-center justify-between shadow-inner">
+        <div className="px-2.5 py-1.5 rounded-xl bg-stone-900 text-white flex items-center justify-between">
           <div className="flex items-center gap-1 text-[10px] text-amber-300 font-bold">
             <Clock className="w-3 h-3" />
             <span>티켓팅 시작</span>
@@ -358,7 +358,7 @@ export const LiveSpecialEventWidget: React.FC<LiveSpecialEventWidgetProps> = ({
         {/* Quick Action Button */}
         <button
           onClick={() => onOpenEvent(currentAlert.targetEventId)}
-          className="w-full py-2 px-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-2xs transition-all active:translate-x-0.5 active:translate-y-0.5 cursor-pointer"
+          className="w-full py-2 px-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-black flex items-center justify-center gap-1 transition-all active:translate-x-0.5 active:translate-y-0.5 cursor-pointer"
         >
           <Ticket className="w-3 h-3 text-amber-300" />
           <span>{currentAlert.actionText} →</span>

@@ -206,7 +206,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
           <button
             onClick={handlePrev}
             disabled={isSliding}
-            className="absolute left-1 sm:left-3 lg:left-4 top-[46%] -translate-y-1/2 z-40 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white/95 hover:bg-white text-stone-900 border border-stone-200/90 shadow-[0_4px_16px_rgba(0,0,0,0.15)] hover:shadow-[0_6px_22px_rgba(0,0,0,0.22)] active:scale-90 flex items-center justify-center transition-all duration-200 cursor-pointer group"
+            className="absolute left-1 sm:left-3 lg:left-4 top-[46%] -translate-y-1/2 z-40 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white/95 hover:bg-white text-stone-900 border border-stone-200/90 active:scale-90 flex items-center justify-center transition-all duration-200 cursor-pointer group"
             aria-label="이전 행사 카드"
             title="이전 카드 (중앙으로 회전)"
           >
@@ -237,11 +237,9 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
             let zIndex = 0;
             let pointerEvents = 'pointer-events-none';
 
-            let cardBoxShadow = 'none';
-
             if (isCenter) {
               // [중앙 메인 카드]: 전면을 향해 앞으로 나오며 100% 선명도
-              // 유저 요청: 마우스 갖다대면 조금 커지는 연출 (scale 1.05 -> 1.09, zOffset 30 -> 48px, 소프트 앰비언트 섀도우)
+              // 마우스를 올리면 중앙 카드를 살짝 키운다.
               xOffset = 0;
               zOffset = isCenterHovered ? 48 : 30;
               rotateY = 0;
@@ -249,9 +247,6 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
               opacity = 1;
               zIndex = isCenterHovered ? 35 : 30;
               pointerEvents = 'pointer-events-auto';
-              cardBoxShadow = isCenterHovered
-                ? '0 24px 50px -12px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.15)'
-                : '0 12px 28px -10px rgba(0, 0, 0, 0.28)';
             } else if (isInnerLeft) {
               // [좌측 1단계 카드]: 중앙 쪽을 향해 회전(22deg)하며 원통 곡면 형성
               xOffset = -step1;
@@ -324,9 +319,8 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                   transform: `translate(-50%, -50%) translateX(${xOffset}px) translateZ(${zOffset}px) rotateY(${rotateY}deg) scale(${scale})`,
                   opacity: opacity,
                   zIndex: zIndex,
-                  boxShadow: cardBoxShadow,
                   transition: enableTransition
-                    ? 'transform 420ms cubic-bezier(0.25, 1, 0.5, 1), opacity 420ms ease, box-shadow 360ms ease'
+                    ? 'transform 420ms cubic-bezier(0.25, 1, 0.5, 1), opacity 420ms ease'
                     : 'none',
                   WebkitMaskImage: '-webkit-radial-gradient(white, black)',
                   isolation: 'isolate',
@@ -387,7 +381,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                   {/* Bottom Info: 큰 타이틀 + 기간 + 📍 장소 */}
                   <div className="space-y-1.5 pt-2 text-left">
                     {/* 1. Large Bold White Title */}
-                    <h3 className={`font-black tracking-tight leading-snug drop-shadow-md truncate transition-colors ${
+                    <h3 className={`font-black tracking-tight leading-snug truncate transition-colors ${
                       isCenter
                         ? 'text-white text-lg sm:text-xl group-hover:text-stone-200'
                         : 'text-stone-200 text-sm sm:text-base'
@@ -396,20 +390,20 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                     </h3>
 
                     {/* 2. Date Period */}
-                    <p className="text-xs sm:text-[12.5px] font-medium text-stone-200 tracking-tight drop-shadow-sm truncate">
+                    <p className="text-xs sm:text-[12.5px] font-medium text-stone-200 tracking-tight truncate">
                       {item.period}
                     </p>
 
                     {/* 3. Location with MapPin + Hover CTA */}
                     <div className="flex items-center justify-between pt-0.5">
-                      <div className="flex items-center gap-1 text-xs text-stone-300 font-medium truncate drop-shadow-sm">
+                      <div className="flex items-center gap-1 text-xs text-stone-300 font-medium truncate">
                         <MapPin className="w-3.5 h-3.5 text-stone-300 flex-shrink-0" />
                         <span className="truncate">{item.spot}</span>
                       </div>
 
                       {/* Center Hover 시 '상세보기 →' 뱃지 노출, 평소에는 카운터 뱃지 */}
                       {isCenter && isCenterHovered ? (
-                        <span className="px-2.5 py-0.5 rounded-full bg-white text-stone-950 text-[11px] font-black tracking-tight flex-shrink-0 shadow-lg ml-2 flex items-center gap-1 transition-all duration-200">
+                        <span className="px-2.5 py-0.5 rounded-full bg-white text-stone-950 text-[11px] font-black tracking-tight flex-shrink-0 ml-2 flex items-center gap-1 transition-all duration-200">
                           <span>상세보기</span>
                           <span className="text-[12px] font-bold">&rarr;</span>
                         </span>
@@ -432,7 +426,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
           <button
             onClick={handleNext}
             disabled={isSliding}
-            className="absolute right-1 sm:right-3 lg:right-4 top-[46%] -translate-y-1/2 z-40 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white/95 hover:bg-white text-stone-900 border border-stone-200/90 shadow-[0_4px_16px_rgba(0,0,0,0.15)] hover:shadow-[0_6px_22px_rgba(0,0,0,0.22)] active:scale-90 flex items-center justify-center transition-all duration-200 cursor-pointer group"
+            className="absolute right-1 sm:right-3 lg:right-4 top-[46%] -translate-y-1/2 z-40 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white/95 hover:bg-white text-stone-900 border border-stone-200/90 active:scale-90 flex items-center justify-center transition-all duration-200 cursor-pointer group"
             aria-label="다음 행사 카드"
             title="다음 카드 (중앙으로 회전)"
           >

@@ -34,7 +34,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events, onOpenEvent 
   return (
     <div className="space-y-6 max-w-5xl mx-auto py-2">
       {/* Calendar Header Card */}
-      <div className="bg-white border-2 border-stone-900 rounded-2xl p-5 shadow-[4px_4px_0px_#1c1917]">
+      <div className="bg-white border-2 border-stone-900 rounded-2xl p-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-100 border border-stone-300 text-xs font-bold text-stone-800">
@@ -90,7 +90,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events, onOpenEvent 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         {/* Left: Monthly Grid */}
-        <div className="lg:col-span-2 bg-white border-2 border-stone-900 rounded-2xl p-5 shadow-[4px_4px_0px_#1c1917]">
+        <div className="lg:col-span-2 bg-white border-2 border-stone-900 rounded-2xl p-5">
           <div className="grid grid-cols-7 gap-1 text-center font-bold text-xs text-stone-400 pb-2 border-b border-stone-100">
             {daysOfWeek.map((d, i) => (
               <div key={d} className={i === 0 ? 'text-rose-500' : i === 6 ? 'text-blue-500' : ''}>
@@ -111,7 +111,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events, onOpenEvent 
                   onClick={() => setSelectedDay(day)}
                   className={`h-16 p-1.5 rounded-xl border flex flex-col justify-between text-left transition-all ${
                     isSelected
-                      ? 'bg-stone-900 text-white border-stone-900 shadow-sm'
+                      ? 'bg-stone-900 text-white border-stone-900'
                       : 'bg-stone-50 hover:bg-stone-100 border-stone-200 text-stone-800'
                   }`}
                 >
@@ -134,7 +134,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events, onOpenEvent 
         </div>
 
         {/* Right: Selected Day Events */}
-        <div className="bg-white border-2 border-stone-900 rounded-2xl p-5 shadow-[4px_4px_0px_#1c1917] space-y-3 flex flex-col justify-between">
+        <div className="bg-white border-2 border-stone-900 rounded-2xl p-5 space-y-3 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-stone-200">
               <div className="flex items-center gap-2">

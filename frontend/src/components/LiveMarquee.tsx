@@ -78,7 +78,7 @@ export const LiveMarquee: React.FC<LiveMarqueeProps> = ({
           </div>
 
           {/* Badge */}
-          <span className={`px-2 py-0.5 rounded-md font-black text-[11px] tracking-tight flex-shrink-0 font-mono shadow-xs ${active.badgeColor}`}>
+          <span className={`px-2 py-0.5 rounded-md font-black text-[11px] tracking-tight flex-shrink-0 font-mono ${active.badgeColor}`}>
             {active.badge}
           </span>
 

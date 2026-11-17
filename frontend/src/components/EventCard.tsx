@@ -22,7 +22,7 @@ export const EventCard: React.FC<EventCardProps> = ({
   return (
     <div
       onClick={() => onOpenDetail(event)}
-      className="group bg-white border-2 border-stone-900 rounded-2xl overflow-hidden cursor-pointer shadow-[3px_3px_0px_#1c1917] hover:shadow-[5px_5px_0px_#1c1917] hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between relative select-none"
+      className="group bg-white border-2 border-stone-900 rounded-2xl overflow-hidden cursor-pointer hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between relative select-none"
     >
       <div>
         {/* Poster Container */}
@@ -36,13 +36,13 @@ export const EventCard: React.FC<EventCardProps> = ({
           {/* Solid Pastel Badges */}
           <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-20">
             <span
-              className="px-2 py-0.5 rounded-md text-[10px] font-black border border-stone-900 shadow-2xs"
+              className="px-2 py-0.5 rounded-md text-[10px] font-black border border-stone-900"
               style={{ backgroundColor: event.dDayBg, color: event.dDayText }}
             >
               {event.dDay}
             </span>
             <span
-              className="px-2 py-0.5 rounded-md text-[10px] font-bold border border-stone-900 shadow-2xs"
+              className="px-2 py-0.5 rounded-md text-[10px] font-bold border border-stone-900"
               style={{ backgroundColor: event.badgeBg, color: event.badgeText }}
             >
               {event.badge}
@@ -56,7 +56,7 @@ export const EventCard: React.FC<EventCardProps> = ({
               onToggleLike?.(e);
             }}
             title={isLiked ? '찜 목록에서 해제' : '찜 목록에 추가'}
-            className="absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full bg-white text-stone-700 shadow-sm border border-stone-900 flex items-center justify-center transition-all hover:scale-110 active:scale-90"
+            className="absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full bg-white text-stone-700 border border-stone-900 flex items-center justify-center transition-all hover:scale-110 active:scale-90"
           >
             <Heart
               className={`w-3.5 h-3.5 transition-colors ${
@@ -67,7 +67,7 @@ export const EventCard: React.FC<EventCardProps> = ({
 
           {/* Ranking if present */}
           {event.ranking && (
-            <div className="absolute bottom-2 left-2.5 font-black text-xl text-white drop-shadow-[0_2px_3px_rgba(0,0,0,0.9)] font-mono z-10 leading-none">
+            <div className="absolute bottom-2 left-2.5 font-black text-xl text-white font-mono z-10 leading-none">
               0{event.ranking}
             </div>
           )}

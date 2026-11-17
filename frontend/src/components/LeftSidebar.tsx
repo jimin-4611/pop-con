@@ -25,7 +25,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     <aside className="w-56 space-y-4 sticky top-24 self-start select-none">
       
       {/* 1. Cute Hotspot Pill Navigator */}
-      <div className="bg-white border border-stone-200 rounded-3xl p-4 shadow-xs space-y-3">
+      <div className="bg-white border border-stone-200 rounded-3xl p-4 space-y-3">
         <div className="flex items-center gap-1.5 text-xs font-bold text-stone-800">
           <span className="text-base">📍</span>
           <span>어디로 놀러갈까요?</span>
@@ -40,7 +40,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 onClick={() => onSelectLocation(isSelected ? '' : h.filterVal)}
                 className={`w-full px-3 py-2 rounded-2xl text-xs font-bold flex items-center justify-between transition-all hover:scale-102 active:scale-98 ${
                   isSelected
-                    ? 'bg-stone-900 text-white shadow-xs'
+                    ? 'bg-stone-900 text-white'
                     : `${h.color} border`
                 }`}
               >
@@ -56,7 +56,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
       </div>
 
       {/* 2. Concise Cute Cancellation Alert */}
-      <div className="bg-white border border-stone-200 rounded-3xl p-4 shadow-xs space-y-2.5">
+      <div className="bg-white border border-stone-200 rounded-3xl p-4 space-y-2.5">
         <div className="flex items-center justify-between text-xs font-bold text-stone-800">
           <span className="flex items-center gap-1">
             <span className="text-base">⚡</span>
@@ -83,7 +83,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
       </div>
 
       {/* 3. Cute Attendance Stamp Widget */}
-      <div className="bg-[#fef9c3] border border-amber-200 rounded-3xl p-4 shadow-xs text-center space-y-2">
+      <div className="bg-[#fef9c3] border border-amber-200 rounded-3xl p-4 text-center space-y-2">
         <div className="text-xs font-extrabold text-amber-900 flex items-center justify-center gap-1">
           <span>🍿 매일 출석 도장 콩!</span>
         </div>
@@ -94,7 +94,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         <button
           onClick={() => setStamped(true)}
           disabled={stamped}
-          className={`w-full py-1.5 rounded-xl font-bold text-xs transition-all shadow-xs ${
+          className={`w-full py-1.5 rounded-xl font-bold text-xs transition-all ${
             stamped
               ? 'bg-amber-200 text-amber-800 cursor-default'
               : 'bg-white hover:bg-amber-50 text-amber-950 border border-amber-300 hover:scale-105 active:scale-95'

@@ -657,7 +657,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={handleShare}
-            className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-all cursor-pointer shadow-xs"
+            className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-all cursor-pointer"
             title="행사 링크 복사"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
@@ -666,7 +666,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
 
           <button
             onClick={onToggleLike}
-            className={`flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer shadow-xs border ${
+            className={`flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border ${
               isLiked
                 ? 'bg-rose-50 text-rose-700 border-rose-200'
                 : 'bg-stone-100 hover:bg-stone-200 text-stone-700 border-transparent'
@@ -680,7 +680,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
 
       {/* ================= 1단계: 상단 대표 포스터 사진 + "-v" 확대 없이 원본 그대로 아래로 촤라락 내려가는 포스터 토글 ================= */}
       <div 
-        className={`relative w-full rounded-2xl overflow-hidden bg-stone-950 shadow-md border border-stone-200/80 select-none transition-[max-height] duration-700 ease-in-out ${
+        className={`relative w-full rounded-2xl overflow-hidden bg-stone-950 border border-stone-200/80 select-none transition-[max-height] duration-700 ease-in-out ${
           isPosterExpanded ? 'max-h-[1100px] sm:max-h-[1350px]' : 'max-h-48 sm:max-h-56'
         }`}
       >
@@ -698,7 +698,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
         <div className="absolute top-3 left-3.5 right-3.5 flex items-center justify-between z-10 pointer-events-none">
           <div className="flex items-center gap-2">
             <span
-              className="px-2.5 py-0.5 rounded-full text-xs font-black shadow-sm backdrop-blur-xs"
+              className="px-2.5 py-0.5 rounded-full text-xs font-black backdrop-blur-xs"
               style={{ backgroundColor: event.badgeBg, color: event.badgeText }}
             >
               {event.categoryName} · {event.badge}
@@ -717,12 +717,12 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
         {!isPosterExpanded && (
           <div className="absolute bottom-3 left-3.5 z-10">
             {event.waitingCount !== undefined && event.waitingCount > 0 ? (
-              <div className="px-3 py-1 rounded-full bg-black/75 backdrop-blur-md text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <div className="px-3 py-1 rounded-full bg-black/75 backdrop-blur-md text-white text-xs font-bold flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                 <span>실시간 현장 대기 <strong className="text-amber-300 font-black">{event.waitingCount}팀</strong></span>
               </div>
             ) : (
-              <div className="px-3 py-1 rounded-full bg-black/75 backdrop-blur-md text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <div className="px-3 py-1 rounded-full bg-black/75 backdrop-blur-md text-white text-xs font-bold flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                 <span>실시간 회차 · 좌석 예매 연동</span>
               </div>
@@ -733,11 +733,11 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
         {/* 펼쳐졌을 때 나타나는 공식 포스터 정보 바 */}
         {isPosterExpanded && (
           <div className="absolute bottom-12 inset-x-4 z-10 flex flex-col items-center text-center space-y-1 text-white animate-in fade-in duration-300 pointer-events-none">
-            <div className="px-3 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/20 text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1.5 shadow-sm">
+            <div className="px-3 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/20 text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5" />
               <span>OFFICIAL PROMOTIONAL POSTER · 공식 포스터</span>
             </div>
-            <p className="text-xs text-white/80 font-medium drop-shadow-md">
+            <p className="text-xs text-white/80 font-medium">
               {event.title} · {event.spot}
             </p>
           </div>
@@ -747,7 +747,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
         <div className="absolute inset-x-0 bottom-2.5 flex justify-center z-20 pointer-events-auto">
           <button
             onClick={() => setIsPosterExpanded(!isPosterExpanded)}
-            className="group flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-black/75 hover:bg-black/90 text-white/90 hover:text-white backdrop-blur-md border border-white/30 text-[11px] font-bold shadow-lg transition-all cursor-pointer active:scale-95"
+            className="group flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-black/75 hover:bg-black/90 text-white/90 hover:text-white backdrop-blur-md border border-white/30 text-[11px] font-bold transition-all cursor-pointer active:scale-95"
             title={isPosterExpanded ? '포스터 접기' : '포스터 전체 촤라락 펼쳐보기'}
           >
             <span className="text-white/40 tracking-wider font-mono text-xs group-hover:text-white/70 transition-colors">──</span>
@@ -819,7 +819,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
         <div className="space-y-3 pt-0.5 animate-in fade-in duration-300">
           
           {/* 1. 실시간 서버 시계 & 티켓팅 카운트다운 전광판 */}
-          <div className="relative rounded-2xl bg-stone-950 text-white p-4 sm:p-5 border border-red-500/40 shadow-xl overflow-hidden">
+          <div className="relative rounded-2xl bg-stone-950 text-white p-4 sm:p-5 border border-red-500/40 overflow-hidden">
             {/* Ambient Glow */}
             <div className="absolute top-0 right-0 w-64 h-64 bg-red-600/15 rounded-full blur-3xl pointer-events-none" />
             <div className="absolute bottom-0 left-0 w-64 h-64 bg-purple-600/15 rounded-full blur-3xl pointer-events-none" />
@@ -861,21 +861,21 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                 ) : (
                   <div className="flex items-center justify-center gap-2 sm:gap-3 font-mono">
                     <div className="flex flex-col items-center">
-                      <div className="w-14 sm:w-18 py-2 rounded-xl bg-stone-900 border border-stone-800 text-2xl sm:text-3xl font-black text-white shadow-inner">
+                      <div className="w-14 sm:w-18 py-2 rounded-xl bg-stone-900 border border-stone-800 text-2xl sm:text-3xl font-black text-white">
                         {pad(hours)}
                       </div>
                       <span className="text-[10px] text-stone-500 font-bold mt-1">HOURS</span>
                     </div>
                     <span className="text-2xl font-black text-red-500 animate-pulse">:</span>
                     <div className="flex flex-col items-center">
-                      <div className="w-14 sm:w-18 py-2 rounded-xl bg-stone-900 border border-stone-800 text-2xl sm:text-3xl font-black text-white shadow-inner">
+                      <div className="w-14 sm:w-18 py-2 rounded-xl bg-stone-900 border border-stone-800 text-2xl sm:text-3xl font-black text-white">
                         {pad(minutes)}
                       </div>
                       <span className="text-[10px] text-stone-500 font-bold mt-1">MINUTES</span>
                     </div>
                     <span className="text-2xl font-black text-red-500 animate-pulse">:</span>
                     <div className="flex flex-col items-center">
-                      <div className="w-14 sm:w-18 py-2 rounded-xl bg-stone-900 border border-red-500/50 text-2xl sm:text-3xl font-black text-red-400 shadow-inner">
+                      <div className="w-14 sm:w-18 py-2 rounded-xl bg-stone-900 border border-red-500/50 text-2xl sm:text-3xl font-black text-red-400">
                         {pad(seconds)}
                       </div>
                       <span className="text-[10px] text-red-400 font-bold mt-1">SECONDS</span>
@@ -1042,7 +1042,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
             {isOpenNow ? (
               <button
                 onClick={() => onBookTickets(event)}
-                className="w-full py-4 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 hover:brightness-110 text-white font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-xl animate-pulse cursor-pointer group transition-all"
+                className="w-full py-4 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 hover:brightness-110 text-white font-black text-sm sm:text-base flex items-center justify-center gap-2 animate-pulse cursor-pointer group transition-all"
               >
                 <Ticket className="w-5 h-5 transition-transform group-hover:scale-110" />
                 <span>🔥 14:00 전석 오픈! 좌석배치도 선택 예매하기 (지금 즉시 입장!)</span>
@@ -1061,7 +1061,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                 {/* 10초 팝콘 카운트다운 시작 버튼 */}
                 <button
                   onClick={handleStart10sCountdown}
-                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-600 via-orange-600 to-red-600 hover:from-amber-500 hover:to-red-500 text-white border border-amber-300/40 text-xs sm:text-sm font-black flex items-center justify-center gap-2 shadow-lg shadow-amber-950/20 transition-all cursor-pointer active:scale-99 group"
+                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-600 via-orange-600 to-red-600 hover:from-amber-500 hover:to-red-500 text-white border border-amber-300/40 text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-99 group"
                 >
                   <span className="text-base animate-bounce">🍿</span>
                   <span>🍿 10초 팝콘 카운트다운 시작 (화면에 팝콘 팡팡! 10 ➔ 9 ➔ 8...)</span>
@@ -1102,7 +1102,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
               onClick={() => setContentTab('info')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                 contentTab === 'info'
-                  ? 'bg-stone-900 text-white shadow-xs'
+                  ? 'bg-stone-900 text-white'
                   : 'text-stone-600 hover:text-stone-900 hover:bg-stone-200/50'
               }`}
             >
@@ -1114,7 +1114,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
               onClick={() => setContentTab('schedule')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                 contentTab === 'schedule'
-                  ? 'bg-stone-900 text-white shadow-xs'
+                  ? 'bg-stone-900 text-white'
                   : 'text-stone-600 hover:text-stone-900 hover:bg-stone-200/50'
               }`}
             >
@@ -1126,7 +1126,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
               onClick={() => setContentTab('location')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                 contentTab === 'location'
-                  ? 'bg-stone-900 text-white shadow-xs'
+                  ? 'bg-stone-900 text-white'
                   : 'text-stone-600 hover:text-stone-900 hover:bg-stone-200/50'
               }`}
             >
@@ -1341,7 +1341,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                 <div className="flex items-center gap-2 self-start sm:self-auto">
                   <button
                     onClick={handleCopyAddr}
-                    className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold transition-all cursor-pointer border border-stone-200 shadow-2xs"
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold transition-all cursor-pointer border border-stone-200"
                     title="도로명 주소 클립보드 복사"
                   >
                     {addrCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-stone-500" />}
@@ -1351,7 +1351,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
               </div>
 
               {/* 🌟 실시간 인터랙티브 지도 (Google 지도 + 위성 레이어 + 카카오/네이버 연동) */}
-              <div className="relative w-full h-72 sm:h-84 rounded-2xl overflow-hidden border border-stone-300 shadow-md bg-stone-100">
+              <div className="relative w-full h-72 sm:h-84 rounded-2xl overflow-hidden border border-stone-300 bg-stone-100">
                 <iframe
                   src={`${import.meta.env.BASE_URL}venue-map.html?lat=${venueInfo.lat}&lng=${venueInfo.lng}&name=${encodeURIComponent(venueInfo.name)}&addr=${encodeURIComponent(venueInfo.address)}`}
                   className="w-full h-full border-0 block"
@@ -1393,7 +1393,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                     href={`https://map.kakao.com/link/search/${encodeURIComponent(venueInfo.name)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-xl bg-[#fee500] hover:bg-[#fdd835] text-stone-950 flex items-center gap-1 transition-all cursor-pointer shadow-2xs border border-amber-300"
+                    className="px-3 py-1.5 rounded-xl bg-[#fee500] hover:bg-[#fdd835] text-stone-950 flex items-center gap-1 transition-all cursor-pointer border border-amber-300"
                     title="카카오맵에서 장소 및 길찾기 열기"
                   >
                     <span>🟡 카카오맵</span>
@@ -1404,7 +1404,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                     href={`https://map.naver.com/p/search/${encodeURIComponent(venueInfo.name)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-xl bg-[#03c75a] hover:bg-[#02b350] text-white flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                    className="px-3 py-1.5 rounded-xl bg-[#03c75a] hover:bg-[#02b350] text-white flex items-center gap-1 transition-all cursor-pointer"
                     title="네이버 지도에서 장소 및 길찾기 열기"
                   >
                     <span>🟢 네이버 지도</span>
@@ -1415,7 +1415,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                     href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venueInfo.name + ' ' + venueInfo.address)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-900 border border-stone-300 flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-900 border border-stone-300 flex items-center gap-1 transition-all cursor-pointer"
                     title="Google 지도에서 장소 및 길찾기 열기"
                   >
                     <span>🔴 Google 지도</span>
@@ -1426,7 +1426,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                     href={`https://map.kakao.com/link/to/${encodeURIComponent(venueInfo.name)},${venueInfo.lat},${venueInfo.lng}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                    className="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 flex items-center gap-1 transition-all cursor-pointer"
                     title="TMAP / 내비게이션 연동 길찾기"
                   >
                     <span>🚗 TMAP 내비</span>
@@ -1480,7 +1480,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                   onClick={() => setSelectedDate(d)}
                   className={`flex-shrink-0 flex flex-col items-center justify-center w-12 py-2 rounded-xl transition-all cursor-pointer ${
                     isSelected
-                      ? 'bg-stone-900 text-white font-bold shadow-sm'
+                      ? 'bg-stone-900 text-white font-bold'
                       : 'bg-stone-100 hover:bg-stone-200 text-stone-700'
                   }`}
                 >
@@ -1517,7 +1517,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                   disabled={isSoldOut}
                   className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
                     isSelected
-                      ? 'bg-stone-900 text-white shadow-sm'
+                      ? 'bg-stone-900 text-white'
                       : isSoldOut
                       ? 'bg-stone-100 text-stone-400 cursor-not-allowed'
                       : 'bg-stone-100 hover:bg-stone-200 text-stone-800'
@@ -1617,7 +1617,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
           {/* Primary Booking Button */}
           <button
             onClick={() => onBookTickets(event)}
-            className="w-full py-3.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-sm font-black flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99] cursor-pointer group"
+            className="w-full py-3.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-sm font-black flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer group"
           >
             <Ticket className="w-4 h-4 transition-transform group-hover:scale-110" />
             <span>

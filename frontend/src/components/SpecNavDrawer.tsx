@@ -33,7 +33,7 @@ export const SpecNavDrawer: React.FC<SpecNavDrawerProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs">
-      <div className="w-full max-w-xl bg-white h-full shadow-2xl flex flex-col border-l-2 border-stone-900 select-none animate-in slide-in-from-right duration-200">
+      <div className="w-full max-w-xl bg-white h-full flex flex-col border-l-2 border-stone-900 select-none animate-in slide-in-from-right duration-200">
         
         {/* Drawer Header */}
         <div className="p-4 sm:p-5 border-b-2 border-stone-900 bg-[#faf8f5] flex items-center justify-between">

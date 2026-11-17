@@ -62,7 +62,7 @@ export const MobileTicketModal: React.FC<MobileTicketModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 select-none">
-      <div className="w-full max-w-sm bg-white border-2 border-stone-900 rounded-3xl shadow-[6px_6px_0px_#1c1917] overflow-hidden flex flex-col relative">
+      <div className="w-full max-w-sm bg-white border-2 border-stone-900 rounded-3xl overflow-hidden flex flex-col relative">
         
         {/* Ticket Header */}
         <div className="p-4 bg-[#faf8f5] border-b-2 border-stone-900 flex items-center justify-between">
@@ -93,7 +93,7 @@ export const MobileTicketModal: React.FC<MobileTicketModalProps> = ({
           </div>
 
           {/* Dynamic 30s Rotating QR Frame */}
-          <div className="relative p-5 rounded-2xl bg-stone-50 border-2 border-stone-900 inline-block shadow-inner">
+          <div className="relative p-5 rounded-2xl bg-stone-50 border-2 border-stone-900 inline-block">
             <div className="w-36 h-36 mx-auto bg-white border border-stone-300 rounded-xl p-2 flex flex-col items-center justify-center relative">
               {/* Simulated QR Pattern */}
               <div className="w-28 h-28 grid grid-cols-6 gap-1 p-1 bg-stone-900 rounded-lg">

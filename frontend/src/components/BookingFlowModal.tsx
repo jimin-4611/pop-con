@@ -106,7 +106,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 select-none">
-      <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-xl w-full overflow-hidden shadow-[6px_6px_0px_#1c1917] flex flex-col max-h-[92vh]">
+      <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-xl w-full overflow-hidden flex flex-col max-h-[92vh]">
         
         {/* Header */}
         <div className="p-4 sm:p-5 border-b-2 border-stone-900 bg-[#faf8f5] flex items-center justify-between">
@@ -179,7 +179,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
               </div>
 
               {/* Stage representation */}
-              <div className="w-full py-2 bg-stone-200 border-2 border-stone-900 rounded-lg text-center font-bold text-xs text-stone-800 tracking-widest shadow-2xs">
+              <div className="w-full py-2 bg-stone-200 border-2 border-stone-900 rounded-lg text-center font-bold text-xs text-stone-800 tracking-widest">
                 STAGE (무대)
               </div>
 
@@ -203,7 +203,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
                             onClick={() => toggleSeat(seatId)}
                             className={`w-6 h-6 rounded-md text-[10px] font-mono font-bold transition-all border ${
                               isSelected
-                                ? 'bg-indigo-600 text-white border-indigo-900 shadow-sm scale-110'
+                                ? 'bg-indigo-600 text-white border-indigo-900 scale-110'
                                 : isSold
                                 ? 'bg-stone-200 text-stone-400 border-stone-300 cursor-not-allowed'
                                 : isVIP
@@ -283,7 +283,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
                   onClick={() => setPaymentMethod('kakaopay')}
                   className={`w-full p-3 rounded-xl border-2 flex items-center justify-between text-xs font-bold transition-all ${
                     paymentMethod === 'kakaopay'
-                      ? 'border-stone-900 bg-[#fef01b]/20 shadow-xs'
+                      ? 'border-stone-900 bg-[#fef01b]/20'
                       : 'border-stone-200 hover:border-stone-400 bg-white'
                   }`}
                 >
@@ -298,7 +298,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
                   onClick={() => setPaymentMethod('tosspay')}
                   className={`w-full p-3 rounded-xl border-2 flex items-center justify-between text-xs font-bold transition-all ${
                     paymentMethod === 'tosspay'
-                      ? 'border-stone-900 bg-blue-50 shadow-xs'
+                      ? 'border-stone-900 bg-blue-50'
                       : 'border-stone-200 hover:border-stone-400 bg-white'
                   }`}
                 >
@@ -313,7 +313,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
                   onClick={() => setPaymentMethod('card')}
                   className={`w-full p-3 rounded-xl border-2 flex items-center justify-between text-xs font-bold transition-all ${
                     paymentMethod === 'card'
-                      ? 'border-stone-900 bg-stone-100 shadow-xs'
+                      ? 'border-stone-900 bg-stone-100'
                       : 'border-stone-200 hover:border-stone-400 bg-white'
                   }`}
                 >
@@ -350,7 +350,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
                 </button>
                 <button
                   onClick={() => setStep('complete')}
-                  className="flex-1 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-black shadow-[2px_2px_0px_#ffffff] transition-all"
+                  className="flex-1 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-black transition-all"
                 >
                   ₩{(totalPrice + selectedSeats.length * 1000).toLocaleString()} 결제 승인
                 </button>
@@ -398,7 +398,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
                     onClose();
                     onViewMobileTicket();
                   }}
-                  className="px-6 py-3 rounded-xl bg-stone-900 text-white text-xs font-black shadow-[2px_2px_0px_#ffffff] hover:bg-stone-800 flex items-center gap-2"
+                  className="px-6 py-3 rounded-xl bg-stone-900 text-white text-xs font-black hover:bg-stone-800 flex items-center gap-2"
                 >
                   <Ticket className="w-4 h-4" />
                   <span>모바일 티켓 열기 [T-16]</span>

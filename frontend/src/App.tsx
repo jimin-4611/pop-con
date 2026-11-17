@@ -479,7 +479,7 @@ export default function Home() {
                   )}
 
                   {/* Bottom Quick Card: Ticketbook & Recap Banner */}
-                  <div className="bg-white border-2 border-stone-900 rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-[4px_4px_0px_#1c1917]">
+                  <div className="bg-white border-2 border-stone-900 rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
                     <div className="space-y-1 text-center sm:text-left">
                       <span className="px-2.5 py-0.5 rounded-md bg-[#fef9c3] text-[#854d0e] border border-amber-300 font-bold text-xs">
                         나의 티켓북 &amp; 연말 결산 [H-01 ~ H-04]
@@ -607,7 +607,7 @@ export default function Home() {
       {/* 3. Group Booking Room (T-20) */}
       {groupBookingEvent && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-3xl w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+          <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-3xl w-full p-6 relative max-h-[90vh] overflow-y-auto">
             <button
               onClick={() => setGroupBookingEvent(null)}
               className="absolute top-4 right-4 p-2 rounded-full hover:bg-stone-100 text-stone-700"

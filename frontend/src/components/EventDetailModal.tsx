@@ -35,7 +35,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 select-none animate-in fade-in duration-200">
-      <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-lg w-full overflow-hidden shadow-[6px_6px_0px_#1c1917] flex flex-col max-h-[92vh]">
+      <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-lg w-full overflow-hidden flex flex-col max-h-[92vh]">
         
         {/* Poster Header */}
         <div className="h-52 sm:h-56 w-full relative bg-stone-100 border-b-2 border-stone-900 flex-shrink-0">
@@ -47,7 +47,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
 
           <button
             onClick={onClose}
-            className="absolute top-3.5 right-3.5 p-1.5 rounded-full bg-white border-2 border-stone-900 text-stone-900 hover:bg-stone-100 shadow-sm"
+            className="absolute top-3.5 right-3.5 p-1.5 rounded-full bg-white border-2 border-stone-900 text-stone-900 hover:bg-stone-100"
             aria-label="닫기"
           >
             <X className="w-4 h-4" />
@@ -55,13 +55,13 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
           
           <div className="absolute bottom-3 left-3.5 right-3.5 flex items-end justify-between">
             <span
-              className="px-2.5 py-1 rounded-lg text-xs font-black border-2 border-stone-900 shadow-2xs"
+              className="px-2.5 py-1 rounded-lg text-xs font-black border-2 border-stone-900"
               style={{ backgroundColor: event.badgeBg, color: event.badgeText }}
             >
               {event.categoryName} · {event.badge}
             </span>
 
-            <span className="px-2.5 py-0.5 rounded-md bg-stone-900 text-white font-mono text-[11px] font-black shadow-xs">
+            <span className="px-2.5 py-0.5 rounded-md bg-stone-900 text-white font-mono text-[11px] font-black">
               {event.dDay}
             </span>
           </div>
@@ -98,7 +98,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
           )}
 
           {/* Essential Info Meta Table */}
-          <div className="bg-white p-3.5 rounded-xl border-2 border-stone-900 shadow-2xs space-y-2 text-xs">
+          <div className="bg-white p-3.5 rounded-xl border-2 border-stone-900 space-y-2 text-xs">
             <div className="flex justify-between items-center">
               <span className="text-stone-500 flex items-center gap-1 font-medium">
                 <Calendar className="w-3.5 h-3.5 text-stone-600" /> 행사 기간
@@ -138,7 +138,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
                   onClick={() => setSelectedSlot(slot)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
                     selectedSlot === slot
-                      ? 'bg-stone-900 text-white border-stone-900 shadow-2xs'
+                      ? 'bg-stone-900 text-white border-stone-900'
                       : 'bg-white text-stone-700 border-stone-200 hover:border-stone-400'
                   }`}
                 >
@@ -153,7 +153,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
             {/* 1. Main Booking Action */}
             <button
               onClick={() => onSingleBooking(event)}
-              className="w-full py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs sm:text-sm font-black flex items-center justify-center gap-2 shadow-[2px_2px_0px_#ffffff] transition-all active:translate-x-0.5 active:translate-y-0.5"
+              className="w-full py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-all active:translate-x-0.5 active:translate-y-0.5"
             >
               <Ticket className="w-4 h-4" />
               <span>{isPerformance ? '좌석배치도 선택 예매하기 [T-06]' : `${selectedSlot} 티켓 예매하기`}</span>
@@ -163,7 +163,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={() => onGroupBooking(event)}
-                className="py-2.5 px-3 rounded-xl bg-[#f3e8ff] hover:bg-purple-200 border-2 border-stone-900 text-purple-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-[1px_1px_0px_#1c1917] active:translate-x-0.5 active:translate-y-0.5"
+                className="py-2.5 px-3 rounded-xl bg-[#f3e8ff] hover:bg-purple-200 border-2 border-stone-900 text-purple-950 text-xs font-black flex items-center justify-center gap-1.5 active:translate-x-0.5 active:translate-y-0.5"
                 title="친구와 함께 좌석을 고르고 각자 결제"
               >
                 <Users className="w-3.5 h-3.5 text-purple-800" />
@@ -172,7 +172,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
 
               <button
                 onClick={() => onWaitlistApply(event)}
-                className="py-2.5 px-3 rounded-xl bg-[#fffbeb] hover:bg-amber-200 border-2 border-stone-900 text-amber-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-[1px_1px_0px_#1c1917] active:translate-x-0.5 active:translate-y-0.5"
+                className="py-2.5 px-3 rounded-xl bg-[#fffbeb] hover:bg-amber-200 border-2 border-stone-900 text-amber-950 text-xs font-black flex items-center justify-center gap-1.5 active:translate-x-0.5 active:translate-y-0.5"
                 title="매진 회차 취소표 알림 및 우선구매권"
               >
                 <Clock className="w-3.5 h-3.5 text-amber-800" />

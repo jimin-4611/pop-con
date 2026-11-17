@@ -71,7 +71,7 @@ export const CategoryPills: React.FC<CategoryPillsProps> = ({
   const hotspots = hotspotsByCategory[selectedCategory] || hotspotsByCategory.all;
 
   return (
-    <div className="w-full bg-white/95 backdrop-blur-md border-2 border-stone-900 rounded-2xl px-3 sm:px-4 py-2.5 sm:py-3 shadow-[3px_3px_0px_#1c1917] select-none">
+    <div className="w-full bg-white/95 backdrop-blur-md border-2 border-stone-900 rounded-2xl px-3 sm:px-4 py-2.5 sm:py-3 select-none">
       <div className="w-full flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
         
         {/* 6 Equal Categories Pill Bar */}
@@ -87,7 +87,7 @@ export const CategoryPills: React.FC<CategoryPillsProps> = ({
                 }}
                 className={`px-3 py-1.5 rounded-xl text-xs sm:text-sm font-black transition-all border-2 flex items-center gap-1.5 flex-shrink-0 cursor-pointer ${
                   isActive
-                    ? 'bg-stone-900 text-white border-stone-900 shadow-[2px_2px_0px_#1c1917]'
+                    ? 'bg-stone-900 text-white border-stone-900'
                     : 'border-stone-200 text-stone-700 hover:border-stone-900 hover:bg-white'
                 }`}
                 style={!isActive ? { backgroundColor: cat.solidBg } : undefined}

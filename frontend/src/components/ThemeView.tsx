@@ -80,7 +80,7 @@ export const ThemeView: React.FC<ThemeViewProps> = ({
     <div className="space-y-6 animate-in fade-in duration-300">
       
       {/* Theme Header */}
-      <div className="bg-white border border-stone-200/90 rounded-3xl p-6 sm:p-7 shadow-xs space-y-2">
+      <div className="bg-white border border-stone-200/90 rounded-3xl p-6 sm:p-7 space-y-2">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 text-rose-800 border border-rose-200 text-xs font-bold">
           <Sparkles className="w-3.5 h-3.5 text-rose-600" />
           <span>팝콘 에디터 큐레이션</span>
@@ -101,9 +101,9 @@ export const ThemeView: React.FC<ThemeViewProps> = ({
             <div
               key={t.id}
               onClick={() => setSelectedThemeId(t.id)}
-              className={`p-4 rounded-3xl border-2 transition-all cursor-pointer text-left space-y-2 relative shadow-xs hover:shadow-md hover:scale-[1.02] active:scale-[0.99] ${
+              className={`p-4 rounded-3xl border-2 transition-all cursor-pointer text-left space-y-2 relative hover:scale-[1.02] active:scale-[0.99] ${
                 isSelected
-                  ? `${t.color} border-stone-900 shadow-md ring-2 ring-stone-900/10`
+                  ? `${t.color} border-stone-900 ring-2 ring-stone-900/10`
                   : 'bg-white border-stone-200/90 hover:border-stone-300 text-stone-800'
               }`}
             >

@@ -166,7 +166,6 @@ export const PopcornCountdownOverlay: React.FC<PopcornCountdownOverlayProps> = (
               fontSize: `${p.size}px`,
               opacity: p.opacity,
               transform: `translate(-50%, -50%) rotate(${p.rotation}deg)`,
-              filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.18))',
             }}
           >
             {p.emoji}
@@ -181,7 +180,7 @@ export const PopcornCountdownOverlay: React.FC<PopcornCountdownOverlayProps> = (
       <div className="fixed inset-0 pointer-events-none z-[99] flex flex-col items-center justify-center select-none overflow-hidden">
         
         {/* 상단 컨트롤 바 (종료 및 서버시계 안내 - 클릭 가능하도록 pointer-events-auto) */}
-        <div className="absolute top-6 left-1/2 -translate-x-1/2 pointer-events-auto flex items-center gap-2 px-4 py-2 rounded-full bg-white/90 backdrop-blur-xs border border-amber-300 shadow-lg text-xs font-bold text-stone-800 animate-in fade-in slide-in-from-top-4 duration-300">
+        <div className="absolute top-6 left-1/2 -translate-x-1/2 pointer-events-auto flex items-center gap-2 px-4 py-2 rounded-full bg-white/90 backdrop-blur-xs border border-amber-300 text-xs font-bold text-stone-800 animate-in fade-in slide-in-from-top-4 duration-300">
           <span className="flex items-center gap-1.5 text-amber-600">
             <span className="text-base animate-bounce">🍿</span>
             <span>팝콘 실시간 티켓팅</span>
@@ -206,7 +205,7 @@ export const PopcornCountdownOverlay: React.FC<PopcornCountdownOverlayProps> = (
             {/* 귀여운 팝콘 팡! 뱃지 */}
             <div 
               key={`badge-${countdown}`}
-              className="mb-2 px-4 py-1.5 rounded-full bg-amber-500/90 text-white text-xs sm:text-sm font-black tracking-wider shadow-md animate-in zoom-in-50 duration-200 flex items-center gap-1.5"
+              className="mb-2 px-4 py-1.5 rounded-full bg-amber-500/90 text-white text-xs sm:text-sm font-black tracking-wider animate-in zoom-in-50 duration-200 flex items-center gap-1.5"
             >
               <Sparkles className="w-3.5 h-3.5 animate-spin" />
               <span>POP-CON COUNTDOWN</span>
@@ -216,7 +215,7 @@ export const PopcornCountdownOverlay: React.FC<PopcornCountdownOverlayProps> = (
             {/* 핵심: 매 초마다 팡! 튀어나왔다가 0.96초 시점에 슉 사라지는 대형 숫자 */}
             <div
               key={`popcorn-num-${countdown}`}
-              className="animate-popcorn-number font-black text-8xl sm:text-[150px] md:text-[200px] leading-none tracking-tighter text-transparent bg-clip-text bg-gradient-to-b from-amber-300 via-yellow-400 to-amber-600 drop-shadow-[0_12px_24px_rgba(217,119,6,0.65)] font-mono select-none"
+              className="animate-popcorn-number font-black text-8xl sm:text-[150px] md:text-[200px] leading-none tracking-tighter text-transparent bg-clip-text bg-gradient-to-b from-amber-300 via-yellow-400 to-amber-600 font-mono select-none"
               style={{
                 WebkitTextStroke: '3px #78350f',
               }}
@@ -227,17 +226,17 @@ export const PopcornCountdownOverlay: React.FC<PopcornCountdownOverlayProps> = (
             {/* 하단 팝콘 터짐 강조 문구 */}
             <div 
               key={`subtext-${countdown}`}
-              className="mt-3 px-5 py-1.5 rounded-full bg-stone-900/80 text-amber-200 text-xs sm:text-sm font-bold shadow-md animate-in fade-in duration-200"
+              className="mt-3 px-5 py-1.5 rounded-full bg-stone-900/80 text-amber-200 text-xs sm:text-sm font-bold animate-in fade-in duration-200"
             >
               🍿 {countdown}초 뒤 전석 티켓 오픈! 준비하세요!
             </div>
           </div>
         ) : (
           /* 0초 도달 시: 팝콘 대폭발 & 즉시 예매 입장 배너 (pointer-events-auto로 버튼 클릭 가능) */
-          <div className="relative pointer-events-auto flex flex-col items-center justify-center p-6 sm:p-8 rounded-3xl bg-white/95 border-3 border-amber-400 shadow-[0_20px_50px_rgba(245,158,11,0.45)] text-center max-w-md w-full mx-4 animate-in zoom-in-75 duration-300 space-y-4">
+          <div className="relative pointer-events-auto flex flex-col items-center justify-center p-6 sm:p-8 rounded-3xl bg-white/95 border-3 border-amber-400 text-center max-w-md w-full mx-4 animate-in zoom-in-75 duration-300 space-y-4">
             
             <div className="relative">
-              <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-amber-400 to-yellow-300 flex items-center justify-center mx-auto shadow-lg shadow-amber-300/60 animate-bounce">
+              <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-amber-400 to-yellow-300 flex items-center justify-center mx-auto animate-bounce">
                 <span className="text-4xl">🍿</span>
               </div>
               <div className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center text-xs font-black animate-ping">
@@ -259,7 +258,7 @@ export const PopcornCountdownOverlay: React.FC<PopcornCountdownOverlayProps> = (
 
             <button
               onClick={onOpenBooking}
-              className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 hover:brightness-105 text-white font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-xl shadow-amber-500/30 cursor-pointer active:scale-98 transition-all animate-pulse"
+              className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 hover:brightness-105 text-white font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer active:scale-98 transition-all animate-pulse"
             >
               <Ticket className="w-5 h-5" />
               <span>지금 즉시 좌석 선택 입장하기</span>

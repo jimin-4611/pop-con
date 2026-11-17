@@ -9,7 +9,7 @@ export const MusicalSeatShowcase: React.FC<MusicalSeatShowcaseProps> = ({
   onOpenSeatBooking,
 }) => {
   return (
-    <section className="bg-[#faf5ff] text-stone-900 border-2 border-stone-900 rounded-2xl p-6 sm:p-7 shadow-[4px_4px_0px_#1c1917] relative select-none">
+    <section className="bg-[#faf5ff] text-stone-900 border-2 border-stone-900 rounded-2xl p-6 sm:p-7 relative select-none">
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         
         {/* Left Info */}
@@ -45,7 +45,7 @@ export const MusicalSeatShowcase: React.FC<MusicalSeatShowcaseProps> = ({
         <div className="flex flex-col items-stretch sm:items-end gap-2.5 w-full md:w-auto">
           <button
             onClick={onOpenSeatBooking}
-            className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-black text-sm border-2 border-stone-900 shadow-[2px_2px_0px_#ffffff] active:translate-x-0.5 active:translate-y-0.5 transition-all"
+            className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-black text-sm border-2 border-stone-900 active:translate-x-0.5 active:translate-y-0.5 transition-all"
           >
             <span>좌석배치도 열기</span>
             <ArrowRight className="w-4 h-4" />

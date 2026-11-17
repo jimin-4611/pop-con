@@ -56,12 +56,12 @@ export const TasteWorldcupModal: React.FC<TasteWorldcupModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 select-none">
-      <div className="w-full max-w-2xl bg-white border-2 border-stone-900 rounded-2xl shadow-[6px_6px_0px_#1c1917] overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="w-full max-w-2xl bg-white border-2 border-stone-900 rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
         
         {/* Header */}
         <div className="p-4 sm:p-5 border-b-2 border-stone-900 bg-[#faf8f5] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-amber-400 text-stone-900 flex items-center justify-center font-bold border border-stone-900 shadow-2xs">
+            <div className="w-8 h-8 rounded-lg bg-amber-400 text-stone-900 flex items-center justify-center font-bold border border-stone-900">
               <Trophy className="w-4 h-4" />
             </div>
             <div>
@@ -96,7 +96,7 @@ export const TasteWorldcupModal: React.FC<TasteWorldcupModalProps> = ({
                 {/* Contender A */}
                 <div
                   onClick={() => handleSelect(contenderA)}
-                  className="p-4 rounded-xl border-2 border-stone-900 bg-[#fff5f5] hover:bg-[#ffe4e6] cursor-pointer transition-all shadow-[3px_3px_0px_#1c1917] hover:shadow-[5px_5px_0px_#1c1917] flex flex-col justify-between group"
+                  className="p-4 rounded-xl border-2 border-stone-900 bg-[#fff5f5] hover:bg-[#ffe4e6] cursor-pointer transition-all flex flex-col justify-between group"
                 >
                   <div className="aspect-[4/3] rounded-lg overflow-hidden border border-stone-900 bg-stone-100 mb-3">
                     <img src={contenderA.imageUrl} alt={contenderA.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
@@ -120,7 +120,7 @@ export const TasteWorldcupModal: React.FC<TasteWorldcupModalProps> = ({
                 {/* Contender B */}
                 <div
                   onClick={() => handleSelect(contenderB)}
-                  className="p-4 rounded-xl border-2 border-stone-900 bg-[#f0fdf4] hover:bg-[#dcfce7] cursor-pointer transition-all shadow-[3px_3px_0px_#1c1917] hover:shadow-[5px_5px_0px_#1c1917] flex flex-col justify-between group"
+                  className="p-4 rounded-xl border-2 border-stone-900 bg-[#f0fdf4] hover:bg-[#dcfce7] cursor-pointer transition-all flex flex-col justify-between group"
                 >
                   <div className="aspect-[4/3] rounded-lg overflow-hidden border border-stone-900 bg-stone-100 mb-3">
                     <img src={contenderB.imageUrl} alt={contenderB.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
@@ -155,7 +155,7 @@ export const TasteWorldcupModal: React.FC<TasteWorldcupModalProps> = ({
                 취향 분석 결과, <strong>{winner.categoryName}</strong> 및 <strong>{winner.location}</strong> 지역 행사에 가장 높은 선호도를 보였습니다.
               </p>
 
-              <div className="max-w-sm mx-auto p-4 rounded-xl border-2 border-stone-900 bg-stone-50 shadow-[4px_4px_0px_#1c1917] text-left">
+              <div className="max-w-sm mx-auto p-4 rounded-xl border-2 border-stone-900 bg-stone-50 text-left">
                 <img src={winner.imageUrl} alt={winner.title} className="w-full aspect-[16/9] object-cover rounded-lg border border-stone-900" />
                 <div className="mt-3 space-y-1">
                   <span className="text-xs font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">

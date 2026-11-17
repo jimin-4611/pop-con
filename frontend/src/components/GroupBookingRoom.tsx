@@ -84,7 +84,7 @@ export const GroupBookingRoom: React.FC<GroupBookingRoomProps> = ({
     <div className="space-y-6">
       
       {/* Header Room Info Card */}
-      <div className="bg-white border border-stone-200 rounded-3xl p-6 shadow-sm">
+      <div className="bg-white border border-stone-200 rounded-3xl p-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-700 bg-purple-100 px-2.5 py-0.5 rounded-full mb-1">
@@ -107,7 +107,7 @@ export const GroupBookingRoom: React.FC<GroupBookingRoomProps> = ({
             </div>
             <button
               onClick={handleCopyLink}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-700 border border-stone-200 transition-all text-xs font-bold shadow-sm"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-700 border border-stone-200 transition-all text-xs font-bold"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? '복사됨' : '복사'}</span>
@@ -120,7 +120,7 @@ export const GroupBookingRoom: React.FC<GroupBookingRoomProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         {/* Left 2 Cols: Seat Selection Area */}
-        <div className="lg:col-span-2 bg-white border border-stone-200 rounded-3xl p-6 flex flex-col items-center shadow-sm">
+        <div className="lg:col-span-2 bg-white border border-stone-200 rounded-3xl p-6 flex flex-col items-center">
           
           {/* Stage Area */}
           <div className="w-3/4 max-w-md h-9 rounded-t-xl bg-sky-50 border-t-2 border-sky-300 text-sky-800 flex items-center justify-center text-xs font-bold tracking-widest mb-8">
@@ -140,10 +140,10 @@ export const GroupBookingRoom: React.FC<GroupBookingRoomProps> = ({
                 let label = seatId;
 
                 if (isHost) {
-                  btnStyles += 'bg-purple-200 text-purple-900 border border-purple-400 font-extrabold shadow-sm';
+                  btnStyles += 'bg-purple-200 text-purple-900 border border-purple-400 font-extrabold';
                   label = '호';
                 } else if (isGuest) {
-                  btnStyles += 'bg-emerald-200 text-emerald-900 border border-emerald-400 font-extrabold shadow-sm';
+                  btnStyles += 'bg-emerald-200 text-emerald-900 border border-emerald-400 font-extrabold';
                   label = '동';
                 } else if (isSold) {
                   btnStyles += 'bg-stone-100 text-stone-300 border border-stone-200 cursor-not-allowed';
@@ -189,7 +189,7 @@ export const GroupBookingRoom: React.FC<GroupBookingRoomProps> = ({
         </div>
 
         {/* Right 1 Col: Split Payment Status & Role Toggle */}
-        <div className="bg-white border border-stone-200 rounded-3xl p-6 flex flex-col justify-between space-y-6 shadow-sm">
+        <div className="bg-white border border-stone-200 rounded-3xl p-6 flex flex-col justify-between space-y-6">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <span className="text-xs font-bold text-stone-900">시뮬레이션 조작 시점</span>
@@ -198,7 +198,7 @@ export const GroupBookingRoom: React.FC<GroupBookingRoomProps> = ({
                   onClick={() => setCurrentActor('host')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
                     currentActor === 'host'
-                      ? 'bg-white text-purple-700 shadow-2xs'
+                      ? 'bg-white text-purple-700'
                       : 'text-stone-500 hover:text-stone-800'
                   }`}
                 >
@@ -208,7 +208,7 @@ export const GroupBookingRoom: React.FC<GroupBookingRoomProps> = ({
                   onClick={() => setCurrentActor('guest')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
                     currentActor === 'guest'
-                      ? 'bg-white text-emerald-700 shadow-2xs'
+                      ? 'bg-white text-emerald-700'
                       : 'text-stone-500 hover:text-stone-800'
                   }`}
                 >
@@ -298,7 +298,7 @@ export const GroupBookingRoom: React.FC<GroupBookingRoomProps> = ({
             <button
               disabled={hostPaid}
               onClick={() => handlePay('host')}
-              className={`w-full py-3 rounded-2xl font-bold text-xs sm:text-sm shadow-sm transition-all flex items-center justify-center gap-2 ${
+              className={`w-full py-3 rounded-2xl font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2 ${
                 hostPaid
                   ? 'bg-stone-100 text-stone-400 cursor-not-allowed border border-stone-200'
                   : 'bg-stone-900 hover:bg-stone-800 text-white'

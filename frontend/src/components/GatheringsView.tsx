@@ -46,7 +46,7 @@ export const GatheringsView: React.FC<GatheringsViewProps> = ({ events, onOpenEv
   return (
     <div className="space-y-6 max-w-5xl mx-auto py-2">
       {/* Header Info */}
-      <div className="bg-white border-2 border-stone-900 rounded-2xl p-6 shadow-[4px_4px_0px_#1c1917]">
+      <div className="bg-white border-2 border-stone-900 rounded-2xl p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f3e8ff] border border-purple-300 text-xs font-bold text-purple-900">
@@ -64,7 +64,7 @@ export const GatheringsView: React.FC<GatheringsViewProps> = ({ events, onOpenEv
           <div className="flex items-center gap-2">
             <button
               onClick={handleCopyLink}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border-2 border-stone-900 text-stone-900 text-xs font-bold shadow-[2px_2px_0px_#1c1917] hover:bg-stone-50 active:translate-x-0.5 active:translate-y-0.5"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border-2 border-stone-900 text-stone-900 text-xs font-bold hover:bg-stone-50 active:translate-x-0.5 active:translate-y-0.5"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
               <span>{copied ? '초대 링크 복사됨!' : '친구 초대 링크'}</span>
@@ -91,7 +91,7 @@ export const GatheringsView: React.FC<GatheringsViewProps> = ({ events, onOpenEv
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         {/* Left: 7x4 Availability Matrix */}
-        <div className="lg:col-span-2 bg-white border-2 border-stone-900 rounded-2xl p-5 shadow-[4px_4px_0px_#1c1917] space-y-4">
+        <div className="lg:col-span-2 bg-white border-2 border-stone-900 rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-black text-base text-stone-900">
@@ -133,7 +133,7 @@ export const GatheringsView: React.FC<GatheringsViewProps> = ({ events, onOpenEv
                           onClick={() => toggleSlot(dIdx, tIdx)}
                           className={`h-11 rounded-lg border text-xs font-mono font-bold flex flex-col items-center justify-center transition-all ${
                             isEveryone
-                              ? 'bg-emerald-500 text-white border-emerald-700 shadow-2xs'
+                              ? 'bg-emerald-500 text-white border-emerald-700'
                               : isPartial
                               ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
                               : 'bg-stone-50 hover:bg-stone-100 text-stone-300 border-stone-200'
@@ -158,7 +158,7 @@ export const GatheringsView: React.FC<GatheringsViewProps> = ({ events, onOpenEv
         </div>
 
         {/* Right: Target Event Card for Group Booking */}
-        <div className="bg-white border-2 border-stone-900 rounded-2xl p-5 shadow-[4px_4px_0px_#1c1917] space-y-4 flex flex-col justify-between">
+        <div className="bg-white border-2 border-stone-900 rounded-2xl p-5 space-y-4 flex flex-col justify-between">
           <div>
             <h3 className="font-black text-base text-stone-900 pb-2 border-b border-stone-200">
               함께 갈 행사 선택
@@ -171,7 +171,7 @@ export const GatheringsView: React.FC<GatheringsViewProps> = ({ events, onOpenEv
                   onClick={() => setSelectedEventId(ev.id)}
                   className={`p-3 rounded-xl border-2 cursor-pointer transition-all flex items-center gap-3 ${
                     selectedEventId === ev.id
-                      ? 'border-stone-900 bg-stone-50 shadow-xs'
+                      ? 'border-stone-900 bg-stone-50'
                       : 'border-stone-200 hover:border-stone-400 bg-white'
                   }`}
                 >

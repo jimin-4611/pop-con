@@ -76,7 +76,7 @@ export const CategoryRemote: React.FC<CategoryRemoteProps> = ({
           // Minimized Floating Pill
           <button
             onClick={() => setIsMinimized(false)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-white border-2 border-stone-900 shadow-[3px_3px_0px_#1c1917] hover:bg-stone-50 cursor-pointer transition-transform hover:scale-105"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-white border-2 border-stone-900 hover:bg-stone-50 cursor-pointer transition-transform hover:scale-105"
             title="리모콘 펼치기"
           >
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 border border-stone-900 animate-pulse" />
@@ -85,7 +85,7 @@ export const CategoryRemote: React.FC<CategoryRemoteProps> = ({
           </button>
         ) : (
           // Full Remote Control Chassis
-          <div className="w-[136px] bg-[#fffdf9] border-2 border-stone-900 rounded-2xl shadow-[4px_4px_0px_#1c1917] p-2.5 flex flex-col gap-2">
+          <div className="w-[136px] bg-[#fffdf9] border-2 border-stone-900 rounded-2xl p-2.5 flex flex-col gap-2">
             
             {/* Remote Top Header with LED & Minimize button */}
             <div className="flex items-center justify-between pb-1.5 border-b-2 border-stone-900">
@@ -116,7 +116,7 @@ export const CategoryRemote: React.FC<CategoryRemoteProps> = ({
                       onClick={() => handleCategoryClick(cat.id)}
                       className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-black transition-all border flex items-center justify-between cursor-pointer ${
                         isActive
-                          ? 'bg-stone-900 text-white border-stone-900 shadow-[2px_2px_0px_#1c1917] translate-x-0.5'
+                          ? 'bg-stone-900 text-white border-stone-900 translate-x-0.5'
                           : 'border-stone-200 text-stone-800 hover:border-stone-900 hover:bg-white'
                       }`}
                       style={!isActive ? { backgroundColor: cat.solidBg } : undefined}
@@ -159,7 +159,7 @@ export const CategoryRemote: React.FC<CategoryRemoteProps> = ({
             <div className="pt-1 border-t border-stone-200">
               <button
                 onClick={scrollToTop}
-                className="w-full py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-300 text-stone-700 hover:text-stone-900 font-bold text-[10.5px] flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
+                className="w-full py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-300 text-stone-700 hover:text-stone-900 font-bold text-[10.5px] flex items-center justify-center gap-1 transition-all cursor-pointer"
                 title="화면 맨 위로 이동"
               >
                 <ArrowUp className="w-3 h-3 text-stone-600" />
@@ -179,7 +179,7 @@ export const CategoryRemote: React.FC<CategoryRemoteProps> = ({
       >
         <button
           onClick={() => setIsMobileOpen(true)}
-          className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-stone-900 text-white border-2 border-stone-900 shadow-[3px_3px_0px_#1c1917] font-black text-xs cursor-pointer hover:bg-stone-800 active:scale-95"
+          className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-stone-900 text-white border-2 border-stone-900 font-black text-xs cursor-pointer hover:bg-stone-800 active:scale-95"
           title="카테고리 리모콘 열기"
         >
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -191,7 +191,7 @@ export const CategoryRemote: React.FC<CategoryRemoteProps> = ({
       {/* Mobile Modal Drawer */}
       {isMobileOpen && (
         <div className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 animate-in fade-in duration-200">
-          <div className="w-full max-w-sm bg-[#fffdf9] border-2 border-stone-900 rounded-3xl p-4 shadow-[6px_6px_0px_#1c1917] space-y-3">
+          <div className="w-full max-w-sm bg-[#fffdf9] border-2 border-stone-900 rounded-3xl p-4 space-y-3">
             <div className="flex items-center justify-between pb-2 border-b-2 border-stone-900">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 border border-stone-900" />
@@ -218,7 +218,7 @@ export const CategoryRemote: React.FC<CategoryRemoteProps> = ({
                     }}
                     className={`px-3 py-2 rounded-xl text-xs font-black border transition-all cursor-pointer text-left flex items-center justify-between ${
                       isActive
-                        ? 'bg-stone-900 text-white border-stone-900 shadow-[2px_2px_0px_#1c1917]'
+                        ? 'bg-stone-900 text-white border-stone-900'
                         : 'border-stone-200 text-stone-800'
                     }`}
                     style={!isActive ? { backgroundColor: cat.solidBg } : undefined}

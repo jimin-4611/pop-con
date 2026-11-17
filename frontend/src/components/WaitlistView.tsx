@@ -29,7 +29,7 @@ export const WaitlistView: React.FC<WaitlistViewProps> = ({ events, onOpenEvent,
   return (
     <div className="space-y-6 max-w-5xl mx-auto py-2">
       {/* Header Info */}
-      <div className="bg-white border-2 border-stone-900 rounded-2xl p-6 shadow-[4px_4px_0px_#1c1917]">
+      <div className="bg-white border-2 border-stone-900 rounded-2xl p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-xs font-bold text-amber-900">
@@ -51,7 +51,7 @@ export const WaitlistView: React.FC<WaitlistViewProps> = ({ events, onOpenEvent,
 
       {/* 30-min Priority Purchase Offer Banner (W-03) */}
       {hasOffer && (
-        <div className="bg-[#fffbeb] border-2 border-amber-500 rounded-2xl p-6 shadow-[4px_4px_0px_#1c1917] space-y-4">
+        <div className="bg-[#fffbeb] border-2 border-amber-500 rounded-2xl p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400 text-stone-900 text-xs font-black">
@@ -67,7 +67,7 @@ export const WaitlistView: React.FC<WaitlistViewProps> = ({ events, onOpenEvent,
             </div>
 
             {/* Live Countdown */}
-            <div className="bg-white border-2 border-stone-900 rounded-xl p-3 text-center min-w-[140px] shadow-sm">
+            <div className="bg-white border-2 border-stone-900 rounded-xl p-3 text-center min-w-[140px]">
               <span className="text-[10px] font-bold text-stone-400 uppercase tracking-widest block">남은 구매 시간</span>
               <span className="text-2xl font-black font-mono text-rose-600 tracking-wider">
                 {formatTimer(secondsLeft)}
@@ -79,7 +79,7 @@ export const WaitlistView: React.FC<WaitlistViewProps> = ({ events, onOpenEvent,
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-amber-200">
             <button
               onClick={onInstantBook}
-              className="px-6 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-black shadow-[2px_2px_0px_#ffffff] transition-all flex items-center gap-2 active:translate-x-0.5 active:translate-y-0.5"
+              className="px-6 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-black transition-all flex items-center gap-2 active:translate-x-0.5 active:translate-y-0.5"
             >
               <Ticket className="w-4 h-4" />
               <span>우선 구매권으로 즉시 예매 확정</span>
@@ -101,7 +101,7 @@ export const WaitlistView: React.FC<WaitlistViewProps> = ({ events, onOpenEvent,
       )}
 
       {/* Active Waitlists Table */}
-      <div className="bg-white border-2 border-stone-900 rounded-2xl p-6 shadow-[4px_4px_0px_#1c1917] space-y-4">
+      <div className="bg-white border-2 border-stone-900 rounded-2xl p-6 space-y-4">
         <h3 className="font-black text-base text-stone-900 pb-2 border-b border-stone-200">
           내가 신청한 취소표 대기 목록
         </h3>

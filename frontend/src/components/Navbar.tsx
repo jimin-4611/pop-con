@@ -138,7 +138,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => handleNavigate('explore')}
                 className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap flex-shrink-0 ${
                   activeTab === 'explore'
-                    ? 'bg-stone-900 text-white shadow-2xs'
+                    ? 'bg-stone-900 text-white'
                     : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
                 }`}
               >
@@ -150,7 +150,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => handleNavigate('calendar')}
                 className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap flex-shrink-0 ${
                   activeTab === 'calendar'
-                    ? 'bg-stone-900 text-white shadow-2xs'
+                    ? 'bg-stone-900 text-white'
                     : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
                 }`}
               >
@@ -161,7 +161,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => handleNavigate('map')}
                 className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap flex-shrink-0 ${
                   activeTab === 'map'
-                    ? 'bg-stone-900 text-white shadow-2xs'
+                    ? 'bg-stone-900 text-white'
                     : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
                 }`}
               >
@@ -172,7 +172,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => handleNavigate('gatherings')}
                 className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap flex-shrink-0 ${
                   activeTab === 'gatherings'
-                    ? 'bg-stone-900 text-white shadow-2xs'
+                    ? 'bg-stone-900 text-white'
                     : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
                 }`}
               >
@@ -210,7 +210,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => handleNavigate('search')}
               className={`p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === 'search'
-                  ? 'bg-stone-900 text-white border-stone-900 shadow-2xs'
+                  ? 'bg-stone-900 text-white border-stone-900'
                   : 'bg-white border-stone-300 hover:border-stone-900 text-stone-700 hover:bg-stone-50'
               }`}
               aria-label="통합 검색"
@@ -250,7 +250,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               {/* Notification Dropdown */}
               {notiOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 bg-white border-2 border-stone-900 rounded-2xl shadow-[4px_4px_0px_#1c1917] p-3 z-50 text-xs">
+                <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 bg-white border-2 border-stone-900 rounded-2xl p-3 z-50 text-xs">
                   <div className="flex items-center justify-between pb-2 border-b border-stone-200">
                     <span className="font-bold text-stone-900">실시간 알림</span>
                     <button
@@ -287,7 +287,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* My Ticket Button */}
             <button
               onClick={onOpenTicketPocket}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition-all shadow-2xs cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
               title="모바일 QR 티켓 지갑 열기"
             >
               <Ticket className="w-3.5 h-3.5 text-amber-300" />
@@ -305,7 +305,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
                 <button
                   onClick={() => onOpenAuth('signup')}
-                  className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs transition-all shadow-xs cursor-pointer whitespace-nowrap flex items-center gap-1"
+                  className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs transition-all cursor-pointer whitespace-nowrap flex items-center gap-1"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-stone-900" />
                   <span>회원가입</span>
@@ -325,7 +325,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
 
                 {userMenuOpen && (
-                  <div className="absolute right-0 top-full mt-2 w-52 bg-white border-2 border-stone-900 rounded-2xl shadow-[4px_4px_0px_#1c1917] p-2 z-50 text-xs">
+                  <div className="absolute right-0 top-full mt-2 w-52 bg-white border-2 border-stone-900 rounded-2xl p-2 z-50 text-xs">
                     <div className="p-2 border-b border-stone-100">
                       <p className="font-black text-stone-900">{currentUser.name}</p>
                       <p className="text-[11px] text-stone-500 truncate">{currentUser.email}</p>
@@ -387,7 +387,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
-        className={`absolute left-0 right-0 top-full bg-white border-b-2 border-stone-900 shadow-[0_16px_36px_rgba(0,0,0,0.14)] transition-all duration-300 ease-out overflow-hidden z-20 ${
+        className={`absolute left-0 right-0 top-full bg-white border-b-2 border-stone-900 transition-all duration-300 ease-out overflow-hidden z-20 ${
           isMegaMenuOpen
             ? 'max-h-[500px] opacity-100 py-6'
             : 'max-h-0 opacity-0 py-0 pointer-events-none'

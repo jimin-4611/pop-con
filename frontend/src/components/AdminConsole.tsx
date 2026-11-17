@@ -499,7 +499,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       
       {/* Toast Alert */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-stone-900 text-amber-300 border-2 border-amber-400 px-5 py-3 rounded-2xl shadow-[4px_4px_0px_#f59e0b] font-bold text-sm flex items-center gap-3 animate-in fade-in slide-in-from-bottom-3 duration-300">
+        <div className="fixed bottom-6 right-6 z-50 bg-stone-900 text-amber-300 border-2 border-amber-400 px-5 py-3 rounded-2xl font-bold text-sm flex items-center gap-3 animate-in fade-in slide-in-from-bottom-3 duration-300">
           <Sparkles className="w-5 h-5 text-amber-400 flex-shrink-0" />
           <span>{toastMessage}</span>
           <button onClick={() => setToastMessage(null)} className="ml-2 text-stone-400 hover:text-white">
@@ -509,12 +509,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       )}
 
       {/* Admin Studio Container Card */}
-      <div className={`mx-auto bg-white border-2 border-stone-900 rounded-3xl shadow-[6px_6px_0px_#1c1917] overflow-hidden transition-all duration-300 ${isWideView ? "max-w-[1720px]" : "max-w-7xl"}`}>
+      <div className={`mx-auto bg-white border-2 border-stone-900 rounded-3xl overflow-hidden transition-all duration-300 ${isWideView ? "max-w-[1720px]" : "max-w-7xl"}`}>
         
         {/* Top Header Bar */}
         <div className="bg-stone-900 text-white px-5 sm:px-8 py-4 sm:py-5 flex flex-wrap items-center justify-between gap-4 border-b-2 border-stone-900">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-400 text-stone-900 flex items-center justify-center font-black text-xl shadow-inner">
+            <div className="w-10 h-10 rounded-2xl bg-amber-400 text-stone-900 flex items-center justify-center font-black text-xl">
               🎪
             </div>
             <div>
@@ -557,7 +557,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
             <button
               onClick={handleSaveAllConfig}
-              className="flex items-center gap-1.5 px-4 py-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs sm:text-sm rounded-xl border-2 border-stone-900 shadow-[2px_2px_0px_#fff] cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px]"
+              className="flex items-center gap-1.5 px-4 py-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs sm:text-sm rounded-xl border-2 border-stone-900 cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px]"
             >
               <Save className="w-4 h-4" />
               <span>전체 설정 저장</span>
@@ -627,7 +627,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               onClick={() => setMainSection('wizard')}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap transition-all cursor-pointer ${
                 mainSection === 'wizard'
-                  ? 'bg-amber-400 text-stone-950 shadow-[2px_2px_0px_#1c1917] border-2 border-stone-900'
+                  ? 'bg-amber-400 text-stone-950 border-2 border-stone-900'
                   : 'text-stone-700 hover:bg-stone-200/70 border border-transparent'
               }`}
             >
@@ -643,7 +643,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               onClick={() => setMainSection('users')}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap transition-all cursor-pointer ${
                 mainSection === 'users'
-                  ? 'bg-rose-500 text-white shadow-[2px_2px_0px_#1c1917] border-2 border-stone-900'
+                  ? 'bg-rose-500 text-white border-2 border-stone-900'
                   : 'text-stone-700 hover:bg-stone-200/70 border border-transparent'
               }`}
             >
@@ -659,7 +659,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               onClick={() => setMainSection('audit')}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap transition-all cursor-pointer ${
                 mainSection === 'audit'
-                  ? 'bg-stone-800 text-white shadow-[2px_2px_0px_#1c1917] border-2 border-stone-900'
+                  ? 'bg-stone-800 text-white border-2 border-stone-900'
                   : 'text-stone-700 hover:bg-stone-200/70 border border-transparent'
               }`}
             >
@@ -721,7 +721,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       onClick={() => setWizardStep(s.step as WizardStep)}
                       className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-black whitespace-nowrap transition-all cursor-pointer ${
                         isCurrent
-                          ? 'bg-stone-900 text-amber-300 border-2 border-stone-900 shadow-[2px_2px_0px_#f59e0b]'
+                          ? 'bg-stone-900 text-amber-300 border-2 border-stone-900'
                           : isDone
                           ? 'bg-emerald-100 text-emerald-900 border border-emerald-300 hover:bg-emerald-200'
                           : 'bg-white border border-stone-300 text-stone-600 hover:bg-stone-50'
@@ -756,7 +756,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           {wizardStep === 1 && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               
-              <div className="lg:col-span-2 space-y-5 bg-white p-6 border-2 border-stone-900 rounded-2xl shadow-[4px_4px_0px_#1c1917]">
+              <div className="lg:col-span-2 space-y-5 bg-white p-6 border-2 border-stone-900 rounded-2xl">
                 <h3 className="text-base font-black text-stone-900 flex items-center gap-2 pb-3 border-b-2 border-stone-200">
                   <FileText className="w-5 h-5 text-amber-500" />
                   <span>행사 기본 정보 및 타이틀 설정</span>
@@ -801,7 +801,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   </div>
 
                   {/* Category to Space Studio Quick Link */}
-                  <div className="sm:col-span-2 bg-purple-50 border-2 border-purple-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                  <div className="sm:col-span-2 bg-purple-50 border-2 border-purple-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <span className="text-2xl">
                         {eventCategory === 'popup' ? '🛍️' : eventCategory === 'collab_cafe' ? '☕' : eventCategory === 'exhibition' ? '🖼️' : eventCategory === 'festival' ? '🏕️' : '🎭'}
@@ -823,7 +823,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     <button
                       type="button"
                       onClick={() => setWizardStep(3)}
-                      className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-black text-xs rounded-xl shadow-xs cursor-pointer flex items-center justify-center gap-1.5 self-start sm:self-auto shrink-0 transition-transform active:scale-95"
+                      className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-black text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 self-start sm:self-auto shrink-0 transition-transform active:scale-95"
                     >
                       <Layers className="w-3.5 h-3.5" />
                       <span>맞춤 공간 설계기로 이동</span>
@@ -972,7 +972,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               </div>
 
               <div className="space-y-4">
-                <div className="bg-white p-5 border-2 border-stone-900 rounded-2xl shadow-[4px_4px_0px_#1c1917] space-y-4 sticky top-6">
+                <div className="bg-white p-5 border-2 border-stone-900 rounded-2xl space-y-4 sticky top-6">
                   <div className="flex items-center justify-between pb-2 border-b border-stone-200">
                     <span className="text-xs font-black text-stone-900 uppercase">
                       실시간 행사 상세 프리뷰
@@ -982,7 +982,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     </span>
                   </div>
 
-                  <div className="aspect-3/4 rounded-2xl overflow-hidden border-2 border-stone-900 shadow-md relative bg-stone-100">
+                  <div className="aspect-3/4 rounded-2xl overflow-hidden border-2 border-stone-900 relative bg-stone-100">
                     <img
                       src={eventPosterUrl}
                       alt={eventTitle}
@@ -992,7 +992,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           'https://images.unsplash.com/photo-1507676184212-d03ab07a01bf?auto=format&fit=crop&w=800&q=80';
                       }}
                     />
-                    <div className="absolute top-3 left-3 bg-rose-500 text-white font-black text-[10px] px-2.5 py-1 rounded-full uppercase shadow-xs">
+                    <div className="absolute top-3 left-3 bg-rose-500 text-white font-black text-[10px] px-2.5 py-1 rounded-full uppercase">
                       {eventCategory.toUpperCase()}
                     </div>
                   </div>
@@ -1019,7 +1019,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     onClick={() => {
                       showToast('💾 행사 기본 정보와 포스터 설정이 임시 저장되었습니다.');
                     }}
-                    className="w-full py-2.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-xl border-2 border-stone-900 shadow-[2px_2px_0px_#1c1917] cursor-pointer"
+                    className="w-full py-2.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-xl border-2 border-stone-900 cursor-pointer"
                   >
                     이 내용으로 행사 저장하기
                   </button>
@@ -1036,7 +1036,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             <div className="space-y-6">
               
               {/* KOPIS API & Venue Presets Bar */}
-              <div className="bg-white p-5 border-2 border-stone-900 rounded-3xl shadow-[4px_4px_0px_#1c1917] space-y-3">
+              <div className="bg-white p-5 border-2 border-stone-900 rounded-3xl space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-stone-200 pb-2.5">
                   <div className="flex items-center gap-2">
                     <span className="text-xl">🏛️</span>
@@ -1053,7 +1053,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsKopisModalOpen(true)}
-                    className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-xl border border-stone-900 shadow-xs cursor-pointer transition-all"
+                    className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-xl border border-stone-900 cursor-pointer transition-all"
                   >
                     <Radio className="w-3.5 h-3.5 text-stone-950" />
                     <span>KOPIS API 연동 원리 확인</span>
@@ -1069,7 +1069,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         onClick={() => handleSelectVenuePreset(preset)}
                         className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between relative ${
                           isSelected
-                            ? 'bg-emerald-50 border-emerald-600 shadow-[3px_3px_0px_#059669] ring-2 ring-emerald-400'
+                            ? 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400'
                             : 'bg-stone-50 border-stone-300 hover:border-stone-900 hover:bg-white text-stone-800'
                         }`}
                       >
@@ -1119,7 +1119,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 
                 {/* Form (5 cols) */}
-                <div className="lg:col-span-5 bg-white p-6 border-2 border-stone-900 rounded-2xl shadow-[4px_4px_0px_#1c1917] space-y-4">
+                <div className="lg:col-span-5 bg-white p-6 border-2 border-stone-900 rounded-2xl space-y-4">
                   <h3 className="text-base font-black text-stone-900 flex items-center gap-2 pb-2 border-b border-stone-200">
                     <MapPin className="w-5 h-5 text-emerald-600" />
                     <span>행사장 위치 및 지도 피커 정보</span>
@@ -1216,7 +1216,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       setMapRefreshKey(Date.now());
                       showToast(`📍 [${venueName}] 지도 설정이 저장되었습니다.`);
                     }}
-                    className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-sm cursor-pointer"
+                    className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl cursor-pointer"
                   >
                     지도 위치 확정 및 저장
                   </button>
@@ -1224,7 +1224,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 </div>
 
                 {/* Live Interactive Map Preview with Click-To-Pick (7 cols) */}
-                <div className="lg:col-span-7 bg-white p-5 border-2 border-stone-900 rounded-2xl shadow-[4px_4px_0px_#1c1917] flex flex-col space-y-3">
+                <div className="lg:col-span-7 bg-white p-5 border-2 border-stone-900 rounded-2xl flex flex-col space-y-3">
                   <div className="flex items-center justify-between pb-2 border-b border-stone-200">
                     <div className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -1238,7 +1238,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   </div>
 
                   {/* Interactive Leaflet Map iframe */}
-                  <div className="w-full flex-1 min-h-[480px] rounded-xl overflow-hidden border-2 border-stone-900 shadow-inner relative">
+                  <div className="w-full flex-1 min-h-[480px] rounded-xl overflow-hidden border-2 border-stone-900 relative">
                     <iframe
                       key={mapRefreshKey}
                       ref={mapFrame}
@@ -1275,7 +1275,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           {/* TAB 5: 티켓팅 오픈 & 정책 (POLICIES & WAR ROOM) */}
           {/* ========================================================= */}
           {wizardStep === 4 && (
-            <div className="max-w-4xl mx-auto bg-white border-2 border-stone-900 rounded-2xl p-6 sm:p-8 shadow-[4px_4px_0px_#1c1917] space-y-6">
+            <div className="max-w-4xl mx-auto bg-white border-2 border-stone-900 rounded-2xl p-6 sm:p-8 space-y-6">
               <h3 className="text-base font-black text-stone-900 flex items-center gap-2 pb-3 border-b border-stone-200">
                 <Clock className="w-5 h-5 text-sky-500" />
                 <span>티켓팅 오픈 시간 및 대기열 워룸 정책</span>
@@ -1381,7 +1381,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   onClick={() => {
                     showToast('⚡ 티켓팅 워룸 오픈 정책이 최신 상태로 저장되었습니다.');
                   }}
-                  className="px-6 py-2.5 bg-stone-900 hover:bg-stone-800 text-white font-black text-xs rounded-xl shadow-xs cursor-pointer"
+                  className="px-6 py-2.5 bg-stone-900 hover:bg-stone-800 text-white font-black text-xs rounded-xl cursor-pointer"
                 >
                   정책 적용 및 워룸 대기
                 </button>
@@ -1395,7 +1395,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           {/* ========================================================= */}
           {wizardStep === 5 && (
             <div className="space-y-6">
-              <div className="bg-white border-2 border-stone-900 rounded-3xl p-6 sm:p-8 shadow-[5px_5px_0px_#1c1917] space-y-6">
+              <div className="bg-white border-2 border-stone-900 rounded-3xl p-6 sm:p-8 space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b-2 border-stone-100 pb-4">
                   <div>
                     <div className="inline-flex items-center gap-1.5 text-xs font-black text-emerald-900 bg-emerald-100 px-3 py-1 rounded-full mb-1.5 border border-emerald-300">
@@ -1502,7 +1502,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 </div>
 
                 {/* Big Action Callout */}
-                <div className="bg-stone-900 text-white rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-5 border-2 border-stone-900 shadow-[4px_4px_0px_#f59e0b]">
+                <div className="bg-stone-900 text-white rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-5 border-2 border-stone-900">
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-2 text-amber-400 font-black text-sm">
                       <Sparkles className="w-5 h-5 text-amber-400 animate-spin" />
@@ -1522,7 +1522,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       handleSaveAllConfig();
                       showToast('🎉 축하합니다! 행사가 공식 등록 및 실시간 라이브 발행되었습니다.');
                     }}
-                    className="px-6 py-4 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-sm sm:text-base rounded-2xl border-2 border-stone-900 shadow-[3px_3px_0px_#fff] cursor-pointer transition-transform active:translate-x-[2px] active:translate-y-[2px] shrink-0 flex items-center justify-center gap-2"
+                    className="px-6 py-4 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-sm sm:text-base rounded-2xl border-2 border-stone-900 cursor-pointer transition-transform active:translate-x-[2px] active:translate-y-[2px] shrink-0 flex items-center justify-center gap-2"
                   >
                     <Sparkles className="w-5 h-5" />
                     <span>행사 최종 등록 &amp; 실시간 발행하기</span>
@@ -1545,7 +1545,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm border-2 border-stone-900 transition-all ${
                     wizardStep === 1
                       ? 'opacity-40 cursor-not-allowed bg-stone-100 text-stone-400'
-                      : 'bg-white hover:bg-stone-100 text-stone-900 shadow-[2px_2px_0px_#1c1917] cursor-pointer'
+                      : 'bg-white hover:bg-stone-100 text-stone-900 cursor-pointer'
                   }`}
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -1563,7 +1563,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         setWizardStep((prev: WizardStep) => Math.min(5, prev + 1) as WizardStep);
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className="flex items-center gap-1.5 px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs sm:text-sm rounded-xl border-2 border-stone-900 shadow-[2px_2px_0px_#1c1917] cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px]"
+                      className="flex items-center gap-1.5 px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs sm:text-sm rounded-xl border-2 border-stone-900 cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px]"
                     >
                       <span>
                         {wizardStep === 1 && '다음 단계: 장소 및 지도 설정'}
@@ -1580,7 +1580,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         handleSaveAllConfig();
                         showToast('🎉 축하합니다! 행사가 성공적으로 등록 및 라이브 발행되었습니다.');
                       }}
-                      className="flex items-center gap-2 px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-white font-black text-xs sm:text-sm rounded-xl border-2 border-stone-900 shadow-[2px_2px_0px_#1c1917] cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px]"
+                      className="flex items-center gap-2 px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-white font-black text-xs sm:text-sm rounded-xl border-2 border-stone-900 cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px]"
                     >
                       <Sparkles className="w-5 h-5" />
                       <span>행사 최종 등록 및 라이브 발행하기</span>
@@ -1603,14 +1603,14 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               
               {/* Summary Stats Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                <div className="p-3.5 bg-stone-50 border-2 border-stone-900 rounded-2xl shadow-[2px_2px_0px_#1c1917]">
+                <div className="p-3.5 bg-stone-50 border-2 border-stone-900 rounded-2xl">
                   <div className="text-[11px] font-bold text-stone-500">전체 회원</div>
                   <div className="text-xl sm:text-2xl font-black text-stone-900 font-mono mt-0.5">
                     {stats.total.toLocaleString()}명
                   </div>
                 </div>
 
-                <div className="p-3.5 bg-emerald-50 border-2 border-emerald-900 rounded-2xl shadow-[2px_2px_0px_#065f46]">
+                <div className="p-3.5 bg-emerald-50 border-2 border-emerald-900 rounded-2xl">
                   <div className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
                     <UserCheck className="w-3.5 h-3.5" />
                     <span>정상 활성 회원</span>
@@ -1620,7 +1620,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   </div>
                 </div>
 
-                <div className="p-3.5 bg-amber-50 border-2 border-amber-900 rounded-2xl shadow-[2px_2px_0px_#78350f]">
+                <div className="p-3.5 bg-amber-50 border-2 border-amber-900 rounded-2xl">
                   <div className="text-[11px] font-bold text-amber-800 flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5" />
                     <span>임시 비활성화</span>
@@ -1630,7 +1630,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   </div>
                 </div>
 
-                <div className="p-3.5 bg-rose-50 border-2 border-rose-900 rounded-2xl shadow-[2px_2px_0px_#9f1239]">
+                <div className="p-3.5 bg-rose-50 border-2 border-rose-900 rounded-2xl">
                   <div className="text-[11px] font-bold text-rose-800 flex items-center gap-1">
                     <Ban className="w-3.5 h-3.5" />
                     <span>영구 정지 (Ban)</span>
@@ -1640,7 +1640,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   </div>
                 </div>
 
-                <div className="p-3.5 bg-purple-50 border-2 border-purple-900 rounded-2xl shadow-[2px_2px_0px_#581c87]">
+                <div className="p-3.5 bg-purple-50 border-2 border-purple-900 rounded-2xl">
                   <div className="text-[11px] font-bold text-purple-800 flex items-center gap-1">
                     <Shield className="w-3.5 h-3.5" />
                     <span>주최사 파트너</span>
@@ -1650,7 +1650,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   </div>
                 </div>
 
-                <div className="p-3.5 bg-orange-50 border-2 border-orange-900 rounded-2xl shadow-[2px_2px_0px_#7c2d12]">
+                <div className="p-3.5 bg-orange-50 border-2 border-orange-900 rounded-2xl">
                   <div className="text-[11px] font-bold text-orange-800 flex items-center gap-1">
                     <AlertTriangle className="w-3.5 h-3.5" />
                     <span>경고 누적 회원</span>
@@ -1668,7 +1668,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     onClick={() => setFilterStatus('all')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                       filterStatus === 'all'
-                        ? 'bg-stone-900 text-white shadow-xs'
+                        ? 'bg-stone-900 text-white'
                         : 'bg-white border border-stone-300 text-stone-700 hover:bg-stone-100'
                     }`}
                   >
@@ -1678,7 +1678,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     onClick={() => setFilterStatus('active')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                       filterStatus === 'active'
-                        ? 'bg-emerald-600 text-white shadow-xs'
+                        ? 'bg-emerald-600 text-white'
                         : 'bg-white border border-stone-300 text-emerald-800 hover:bg-emerald-50'
                     }`}
                   >
@@ -1688,7 +1688,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     onClick={() => setFilterStatus('suspended')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                       filterStatus === 'suspended'
-                        ? 'bg-amber-600 text-white shadow-xs'
+                        ? 'bg-amber-600 text-white'
                         : 'bg-white border border-stone-300 text-amber-800 hover:bg-amber-50'
                     }`}
                   >
@@ -1698,7 +1698,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     onClick={() => setFilterStatus('banned')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                       filterStatus === 'banned'
-                        ? 'bg-rose-600 text-white shadow-xs'
+                        ? 'bg-rose-600 text-white'
                         : 'bg-white border border-stone-300 text-rose-800 hover:bg-rose-50'
                     }`}
                   >
@@ -1708,7 +1708,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     onClick={() => setFilterStatus('organizer')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                       filterStatus === 'organizer'
-                        ? 'bg-purple-600 text-white shadow-xs'
+                        ? 'bg-purple-600 text-white'
                         : 'bg-white border border-stone-300 text-purple-800 hover:bg-purple-50'
                     }`}
                   >
@@ -1718,7 +1718,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     onClick={() => setFilterStatus('warning')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                       filterStatus === 'warning'
-                        ? 'bg-orange-600 text-white shadow-xs'
+                        ? 'bg-orange-600 text-white'
                         : 'bg-white border border-stone-300 text-orange-800 hover:bg-orange-50'
                     }`}
                   >
@@ -1748,7 +1748,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
               {/* Batch Action Bar */}
               {selectedMemberIds.length > 0 && (
-                <div className="bg-stone-900 text-white px-5 py-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 animate-in fade-in shadow-[3px_3px_0px_#f59e0b] border-2 border-amber-400">
+                <div className="bg-stone-900 text-white px-5 py-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 animate-in fade-in border-2 border-amber-400">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
                     <span className="text-xs font-bold text-amber-300">
@@ -1791,7 +1791,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               )}
 
               {/* Members Table */}
-              <div className="border-2 border-stone-900 rounded-2xl overflow-hidden bg-white shadow-[4px_4px_0px_#1c1917]">
+              <div className="border-2 border-stone-900 rounded-2xl overflow-hidden bg-white">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-stone-900 text-white border-b-2 border-stone-900 font-bold uppercase tracking-wider text-[11px]">
@@ -1993,7 +1993,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                   ) : (
                                     <button
                                       onClick={() => handleReactivateMember(m)}
-                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] shadow-xs transition-colors flex items-center gap-1 cursor-pointer"
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] transition-colors flex items-center gap-1 cursor-pointer"
                                       title="정지 해제 및 정상 계정으로 복원"
                                     >
                                       <RefreshCw className="w-3 h-3" />
@@ -2021,7 +2021,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           {/* TAB 6: 관리자 감사 로그 & 보안 활동 (AUDIT LOGS) */}
           {/* ========================================================= */}
           {mainSection === 'audit' && (
-            <div className="max-w-4xl mx-auto bg-white border-2 border-stone-900 rounded-2xl p-6 sm:p-8 shadow-[4px_4px_0px_#1c1917] space-y-5">
+            <div className="max-w-4xl mx-auto bg-white border-2 border-stone-900 rounded-2xl p-6 sm:p-8 space-y-5">
               <div className="flex items-center justify-between pb-3 border-b border-stone-200">
                 <div className="flex items-center gap-2">
                   <Shield className="w-5 h-5 text-stone-900" />
@@ -2118,7 +2118,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       {/* ========================================================= */}
       {isSanctionModalOpen && sanctionTarget && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-lg w-full p-6 shadow-[6px_6px_0px_#1c1917] space-y-5 animate-in fade-in zoom-in-95 duration-200">
+          <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-lg w-full p-6 space-y-5 animate-in fade-in zoom-in-95 duration-200">
             
             <div className="flex items-center justify-between pb-3 border-b-2 border-stone-900">
               <div className="flex items-center gap-2">
@@ -2248,7 +2248,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               <button
                 type="button"
                 onClick={handleApplySanction}
-                className={`px-5 py-2 text-white font-black text-xs rounded-xl shadow-xs transition-colors cursor-pointer ${
+                className={`px-5 py-2 text-white font-black text-xs rounded-xl transition-colors cursor-pointer ${
                   sanctionType === 'ban'
                     ? 'bg-rose-600 hover:bg-rose-700'
                     : sanctionType === 'suspend'
@@ -2269,7 +2269,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       {/* ========================================================= */}
       {isProfileModalOpen && selectedMember && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-xl w-full p-6 shadow-[6px_6px_0px_#1c1917] space-y-5 animate-in fade-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-xl w-full p-6 space-y-5 animate-in fade-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
             
             <div className="flex items-center justify-between pb-3 border-b-2 border-stone-900">
               <div className="flex items-center gap-2">
@@ -2456,10 +2456,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       {/* ========================================================= */}
       {isKopisModalOpen && (
         <div className="fixed inset-0 z-50 bg-stone-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-[8px_8px_0px_#1c1917] p-6 sm:p-8 space-y-6">
+          <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 space-y-6">
             <div className="flex items-center justify-between border-b-2 border-stone-100 pb-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-amber-400 text-stone-950 flex items-center justify-center font-black text-xl shadow-inner">
+                <div className="w-10 h-10 rounded-2xl bg-amber-400 text-stone-950 flex items-center justify-center font-black text-xl">
                   🏛️
                 </div>
                 <div>
@@ -2553,7 +2553,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   setMainSection('wizard');
                   setWizardStep(3);
                 }}
-                className="px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs sm:text-sm rounded-xl border-2 border-stone-900 shadow-[2px_2px_0px_#1c1917] cursor-pointer"
+                className="px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs sm:text-sm rounded-xl border-2 border-stone-900 cursor-pointer"
               >
                 현재 선택된 공간 배치기 바로 확인하기 →
               </button>

@@ -41,7 +41,7 @@ export const CultureRecipe: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
         
         {/* Left: 1-Year Culture Wrapped Card (Solid Pastel Cream/Lilac - No gradient) */}
-        <div className="bg-[#f9f7f5] rounded-3xl p-6 sm:p-8 text-stone-900 border border-stone-200 shadow-sm relative overflow-hidden">
+        <div className="bg-[#f9f7f5] rounded-3xl p-6 sm:p-8 text-stone-900 border border-stone-200 relative overflow-hidden">
           
           <div className="space-y-6">
             
@@ -123,7 +123,7 @@ export const CultureRecipe: React.FC = () => {
             {/* Share Card Button (Solid Flat) */}
             <button
               onClick={handleShareCard}
-              className="w-full py-3 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs sm:text-sm shadow-sm transition-all flex items-center justify-center gap-2"
+              className="w-full py-3 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2"
             >
               {copiedShare ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
               <span>{copiedShare ? '카드 클립보드 복사됨!' : '📸 인스타그램 스토리로 카드 공유하기'}</span>
@@ -134,7 +134,7 @@ export const CultureRecipe: React.FC = () => {
 
         {/* Right: Mobile QR Ticket Wallet (Solid White + Pastel Pills) */}
         <div className="space-y-6">
-          <div className="bg-white border border-stone-200 rounded-3xl p-6 sm:p-8 shadow-sm">
+          <div className="bg-white border border-stone-200 rounded-3xl p-6 sm:p-8">
             
             <div className="flex items-center justify-between border-b border-stone-100 pb-4 mb-6">
               <div>
@@ -151,7 +151,7 @@ export const CultureRecipe: React.FC = () => {
             {/* Dynamic TOTP QR Code Box */}
             <div className="flex flex-col items-center justify-center p-6 bg-stone-50 rounded-2xl border border-stone-200 text-center space-y-4">
               
-              <div className="p-3 bg-white rounded-2xl shadow-sm border border-stone-200">
+              <div className="p-3 bg-white rounded-2xl border border-stone-200">
                 <svg className="w-36 h-36" viewBox="0 0 100 100" fill="none">
                   <rect width="100" height="100" fill="white" />
                   <rect x="10" y="10" width="25" height="25" fill="#1c1917" />
@@ -214,7 +214,7 @@ export const CultureRecipe: React.FC = () => {
       {/* Ticket Transfer Modal */}
       {transferModalOpen && (
         <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-stone-200 rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-xl animate-in fade-in zoom-in-95">
+          <div className="bg-white border border-stone-200 rounded-3xl max-w-sm w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex justify-between items-center">
               <h4 className="font-bold text-sm text-stone-900 flex items-center gap-1.5">
                 <Gift className="w-4 h-4 text-rose-600" />
@@ -243,7 +243,7 @@ export const CultureRecipe: React.FC = () => {
             <button
               onClick={handleTransfer}
               disabled={transferDone}
-              className="w-full py-3 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs transition-colors flex items-center justify-center gap-2 shadow-sm"
+              className="w-full py-3 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs transition-colors flex items-center justify-center gap-2"
             >
               {transferDone ? <Check className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
               <span>{transferDone ? '양도 링크 전송 중...' : '안심 양도 링크 발송하기'}</span>

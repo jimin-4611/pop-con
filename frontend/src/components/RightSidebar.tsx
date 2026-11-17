@@ -18,7 +18,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     <aside className="w-60 space-y-4 sticky top-24 self-start select-none">
       
       {/* 1. Cute Mini Ticket Pocket */}
-      <div className="bg-white border border-stone-200 rounded-3xl p-4 shadow-xs space-y-2.5">
+      <div className="bg-white border border-stone-200 rounded-3xl p-4 space-y-2.5">
         <div className="flex items-center justify-between text-xs font-bold text-stone-800">
           <span className="flex items-center gap-1.5">
             <span className="text-base">🎟️</span>
@@ -38,7 +38,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           </div>
           <button
             onClick={onGoToRecipe}
-            className="w-full mt-2 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs flex items-center justify-center gap-1 transition-all hover:scale-102 active:scale-98 shadow-xs"
+            className="w-full mt-2 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs flex items-center justify-center gap-1 transition-all hover:scale-102 active:scale-98"
           >
             <QrCode className="w-3.5 h-3.5" />
             <span>QR 쏙 꺼내기 🪄</span>
@@ -47,7 +47,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       </div>
 
       {/* 2. Cute Buddy Matcher Card */}
-      <div className="bg-white border border-stone-200 rounded-3xl p-4 shadow-xs space-y-2.5">
+      <div className="bg-white border border-stone-200 rounded-3xl p-4 space-y-2.5">
         <div className="flex items-center justify-between text-xs font-bold text-stone-800">
           <span className="flex items-center gap-1.5">
             <span className="text-base">💌</span>

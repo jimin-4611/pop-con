@@ -61,7 +61,7 @@ export const SeatStudio: React.FC = () => {
     <div className="space-y-6">
       
       {/* Studio Header Card */}
-      <div className="bg-white border border-stone-200 rounded-3xl p-6 shadow-sm">
+      <div className="bg-white border border-stone-200 rounded-3xl p-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full mb-1">
@@ -87,7 +87,7 @@ export const SeatStudio: React.FC = () => {
 
             <button
               onClick={handleSave}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-sm transition-all"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition-all"
             >
               <Save className="w-3.5 h-3.5" />
               <span>배치 저장 및 예매 오픈</span>
@@ -107,7 +107,7 @@ export const SeatStudio: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         
         {/* Tool Palette (Solid Pastel) */}
-        <div className="bg-white border border-stone-200 rounded-3xl p-5 space-y-5 shadow-sm">
+        <div className="bg-white border border-stone-200 rounded-3xl p-5 space-y-5">
           <h3 className="font-bold text-xs text-stone-400 tracking-wider uppercase">도구 팔레트</h3>
 
           <div className="space-y-2">
@@ -192,7 +192,7 @@ export const SeatStudio: React.FC = () => {
         </div>
 
         {/* Studio Canvas Matrix */}
-        <div className="lg:col-span-3 bg-white border border-stone-200 rounded-3xl p-6 flex flex-col items-center justify-center min-h-[420px] shadow-sm">
+        <div className="lg:col-span-3 bg-white border border-stone-200 rounded-3xl p-6 flex flex-col items-center justify-center min-h-[420px]">
           
           <div className="w-full max-w-xl text-center mb-6">
             <div className="border-2 border-dashed border-sky-300 bg-sky-50 rounded-2xl py-2 px-6 text-xs font-bold text-sky-800 inline-block">

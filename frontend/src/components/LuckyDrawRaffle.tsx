@@ -48,12 +48,12 @@ export const LuckyDrawRaffle: React.FC<LuckyDrawRaffleProps> = ({ onTriggerConfe
   };
 
   return (
-    <section className="bg-[#fffdf7] border-2 border-stone-900 rounded-3xl p-5 sm:p-7 shadow-[4px_6px_0px_#1c1917] relative select-none">
+    <section className="bg-[#fffdf7] border-2 border-stone-900 rounded-3xl p-5 sm:p-7 relative select-none">
       
       {/* Top Banner Ribbon */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-800 border-2 border-stone-900 text-xs font-black shadow-2xs">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-800 border-2 border-stone-900 text-xs font-black">
             <Gift className="w-3.5 h-3.5 text-stone-700" />
             <span>위클리 래플</span>
           </div>
@@ -66,7 +66,7 @@ export const LuckyDrawRaffle: React.FC<LuckyDrawRaffleProps> = ({ onTriggerConfe
         </div>
 
         {/* Live Countdown Box */}
-        <div className="flex items-center gap-1.5 bg-stone-950 text-white px-3.5 py-2 rounded-2xl border-2 border-stone-900 shadow-[2px_3px_0px_#1c1917] self-start sm:self-auto font-mono text-xs sm:text-sm font-black">
+        <div className="flex items-center gap-1.5 bg-stone-950 text-white px-3.5 py-2 rounded-2xl border-2 border-stone-900 self-start sm:self-auto font-mono text-xs sm:text-sm font-black">
           <Clock className="w-3.5 h-3.5 text-amber-400" />
           <span>응모 마감까지</span>
           <span className="text-amber-400 font-bold ml-1">
@@ -76,7 +76,7 @@ export const LuckyDrawRaffle: React.FC<LuckyDrawRaffleProps> = ({ onTriggerConfe
       </div>
 
       {/* Main Raffle Showcase Card */}
-      <div className="flex flex-col md:flex-row items-center gap-6 p-4 sm:p-6 bg-white rounded-3xl border-2 border-stone-900 shadow-sm">
+      <div className="flex flex-col md:flex-row items-center gap-6 p-4 sm:p-6 bg-white rounded-3xl border-2 border-stone-900">
         
         {/* Left Item Visual Frame */}
         <div className="w-full md:w-64 aspect-square rounded-2xl overflow-hidden border-2 border-stone-900 relative bg-[#fff5f5] flex-shrink-0 group">
@@ -86,7 +86,7 @@ export const LuckyDrawRaffle: React.FC<LuckyDrawRaffleProps> = ({ onTriggerConfe
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           />
           
-          <div className="absolute top-3 left-3 bg-stone-900 text-white font-black text-xs px-2.5 py-1 rounded-xl shadow-md font-mono border border-stone-700">
+          <div className="absolute top-3 left-3 bg-stone-900 text-white font-black text-xs px-2.5 py-1 rounded-xl font-mono border border-stone-700">
             0원
           </div>
         </div>
@@ -133,14 +133,14 @@ export const LuckyDrawRaffle: React.FC<LuckyDrawRaffleProps> = ({ onTriggerConfe
             <div className="pt-1">
               <button
                 onClick={handleApply}
-                className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-black text-xs sm:text-sm border-2 border-stone-900 shadow-[2px_3px_0px_#1c1917] active:shadow-none active:translate-x-[2px] active:translate-y-[2px] transition-all flex items-center justify-center gap-2"
+                className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-black text-xs sm:text-sm border-2 border-stone-900 active:translate-x-[2px] active:translate-y-[2px] transition-all flex items-center justify-center gap-2"
               >
                 <Ticket className="w-4 h-4 text-amber-300" />
                 <span>래플 응모하기</span>
               </button>
             </div>
           ) : (
-            <div className="p-3.5 rounded-2xl bg-stone-50 border-2 border-stone-900 shadow-sm space-y-1.5 animate-in zoom-in-95">
+            <div className="p-3.5 rounded-2xl bg-stone-50 border-2 border-stone-900 space-y-1.5 animate-in zoom-in-95">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-black text-stone-900">
                   <Check className="w-4 h-4 text-emerald-600 stroke-[3]" />

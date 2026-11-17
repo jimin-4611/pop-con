@@ -26,7 +26,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
     <div className="space-y-6 animate-in fade-in duration-300">
       
       {/* Header Banner */}
-      <div className="bg-white border border-stone-200/90 rounded-3xl p-6 sm:p-7 shadow-xs space-y-2">
+      <div className="bg-white border border-stone-200/90 rounded-3xl p-6 sm:p-7 space-y-2">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 text-purple-800 border border-purple-200 text-xs font-bold">
           <Heart className="w-3.5 h-3.5 text-purple-600 fill-purple-600" />
           <span>내 관심 목록</span>
@@ -50,7 +50,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
       {wishlistedEvents.length > 0 && (
         <div className="bg-[#faf5ff] border border-purple-200 rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-2xl bg-white border border-purple-200 flex items-center justify-center text-purple-600 flex-shrink-0 shadow-2xs">
+            <div className="w-9 h-9 rounded-2xl bg-white border border-purple-200 flex items-center justify-center text-purple-600 flex-shrink-0">
               <BellRing className="w-4 h-4 animate-bounce" />
             </div>
             <div>
@@ -96,7 +96,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
           </div>
           <button
             onClick={onGoToExplore}
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs shadow-sm transition-all hover:scale-105 active:scale-95"
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs transition-all hover:scale-105 active:scale-95"
           >
             <Compass className="w-4 h-4" />
             <span>인기 팝업 구경하러 가기</span>

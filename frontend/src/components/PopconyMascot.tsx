@@ -32,7 +32,7 @@ export const PopconyMascot: React.FC<PopconyMascotProps> = ({ onTriggerConfetti 
       {!isMinimized && (
         <div
           onClick={nextTip}
-          className="mb-2 max-w-[260px] sm:max-w-[280px] bg-white border-2 border-stone-900 rounded-2xl p-3 shadow-[4px_4px_0px_#1c1917] text-left cursor-pointer hover:bg-amber-50/50 transition-all animate-in fade-in slide-in-from-bottom-2 duration-300 relative"
+          className="mb-2 max-w-[260px] sm:max-w-[280px] bg-white border-2 border-stone-900 rounded-2xl p-3 text-left cursor-pointer hover:bg-amber-50/50 transition-all animate-in fade-in slide-in-from-bottom-2 duration-300 relative"
         >
           {/* Close mini button */}
           <button
@@ -65,7 +65,7 @@ export const PopconyMascot: React.FC<PopconyMascotProps> = ({ onTriggerConfetti 
         {isMinimized && (
           <button
             onClick={() => setIsMinimized(false)}
-            className="px-2.5 py-1 rounded-full bg-white border-2 border-stone-900 text-[11px] font-black text-stone-900 shadow-[2px_2px_0px_#1c1917] hover:bg-amber-100 transition-all"
+            className="px-2.5 py-1 rounded-full bg-white border-2 border-stone-900 text-[11px] font-black text-stone-900 hover:bg-amber-100 transition-all"
           >
             🍿 팝코니 꿀팁 보기
           </button>
@@ -80,7 +80,7 @@ export const PopconyMascot: React.FC<PopconyMascotProps> = ({ onTriggerConfetti 
             }
           }}
           title="성수동 팝업 마스코트 팝코니"
-          className="w-14 h-14 rounded-full bg-[#fef9c3] hover:bg-amber-200 border-2 border-stone-900 shadow-[3px_4px_0px_#1c1917] active:shadow-none active:translate-x-[2px] active:translate-y-[2px] flex items-center justify-center text-2xl transition-all hover:scale-110 relative"
+          className="w-14 h-14 rounded-full bg-[#fef9c3] hover:bg-amber-200 border-2 border-stone-900 active:translate-x-[2px] active:translate-y-[2px] flex items-center justify-center text-2xl transition-all hover:scale-110 relative"
         >
           <span className="animate-bounce">🍿</span>
           
