@@ -4,4 +4,4 @@ public record WaitingStatus(
         String state,
         Long rank,
         Integer pollAfterSeconds
-) {}
+) {}    

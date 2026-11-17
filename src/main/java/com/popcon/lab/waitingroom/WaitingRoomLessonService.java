@@ -19,6 +19,9 @@ public class WaitingRoomLessonService {
     }
 
     public void join(String memberId, long roomid) {
+        if (hasadmit(memberId, roomid)) {
+            return;
+        }
         String queueKey = "study:waiting-room:" + roomid; //대기방 + 룸번호
 
         String sequenceKey = queueKey + ":seq"; // 그 방의 접수번호 카운터를 저장하는 이름
@@ -37,6 +40,9 @@ public class WaitingRoomLessonService {
     Long rank = redis.opsForZSet().rank(queueKey, memberId);
 
     if (rank == null) {
+        if (hasadmit(memberId, roomId)) {
+            return new WaitingStatus("ADMITTED", null, null);
+        }
         return new WaitingStatus("IDLE", null, null); // 현재 줄에 없으면 빈 리스트
     }
 
@@ -86,11 +92,9 @@ public class WaitingRoomLessonService {
 
         while (admited < maxPeople) {
         String token = settoken(roomId);
-
         if (token == null) {
             break;
         }
-
         admited++;
     }
     return admited;

@@ -1,3 +1,8 @@
 .env
 .gradle/
 build/
+/bin/
+*.class
+*.jar
+*.war
+!/gradle/wrapper/gradle-wrapper.jar

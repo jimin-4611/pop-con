@@ -10,9 +10,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.server.ResponseStatusException;
+
 
 @RestController
 @Profile("waiting-room-practice")
@@ -35,7 +37,6 @@ public class WaitingRoomPracticeController {
         if (memberId != null && !signedInMember.equals(memberId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header("X-Waiting-Member", signedInMember)
@@ -44,11 +45,20 @@ public class WaitingRoomPracticeController {
                 .body(service.getPeopleAhead(signedInMember, roomId));
     }
 
-    @PostMapping("/study/waiting-room/{roomId}/join")
+   @PostMapping("/study/waiting-room/{roomId}/join")
     public void join(
             @PathVariable("roomId") long roomId,
             Principal principal
     ) {
         service.join(principal.getName(), roomId);
     }
+    
+    @PostMapping("/study/watiting-room/{roomid}/make")
+    public String postMethodName(@RequestBody String entity) {
+        //TODO: process POST request
+        
+        return entity;
+    }
+    
+
 }

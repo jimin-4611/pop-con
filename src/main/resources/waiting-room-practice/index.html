@@ -16,7 +16,7 @@
   </header>
   <main class="shell">
     <section class="hero" aria-labelledby="page-title">
-      <p class="hero-context">SPRING BOOT · 42번 회차</p>
+      <p class="hero-context" id="room-label">SPRING BOOT · 42번 실습 회차</p>
       <h1 id="page-title">예매 대기실 테스트</h1>
       <p>대기 등록부터 입장 허용까지, Spring이 보낸 응답을 확인해 보세요.</p>
     </section>
@@ -27,6 +27,10 @@
           <h2 id="queue-heading">내 대기 상태</h2>
           <code id="state" class="pill">조회 중</code>
         </div>
+        <label class="event-picker" for="event-list">조회할 행사
+          <select id="event-list"><option value="42">42번 실습 회차</option></select>
+        </label>
+        <p id="event-state" class="event-state" role="status"></p>
         <div class="queue-status" id="queue-status">
           <p id="rank-label">앞에 있는 사람</p>
           <p class="rank"><strong id="rank">—</strong><span id="rank-unit" hidden>명</span></p>
@@ -44,18 +48,23 @@
       </section>
 
       <aside class="card diagnostics" aria-labelledby="diagnostics-heading">
-        <h2 id="opening-heading">42번 회차 오픈 예약</h2>
+        <h2 id="opening-heading">테스트 행사 등록</h2>
         <form id="opening" class="opening" aria-labelledby="opening-heading">
+          <label for="event-name">행사 이름</label>
+          <input id="event-name" type="text" placeholder="예: 저녁 공연">
           <label for="opens-at">오픈 시각 (한국 시간)</label>
           <div>
             <input id="opens-at" type="datetime-local" step="1" required>
-            <button id="schedule" class="secondary" type="submit" disabled>오픈 예약</button>
+          </div>
+          <div>
+            <button id="schedule" type="submit" disabled>행사 등록</button>
+            <button id="schedule-existing" type="submit" disabled>42번 오픈 예약</button>
           </div>
           <p id="opening-note" role="status">첫 입장은 최대 50명, 이후 8초마다 최대 8명입니다.</p>
         </form>
         <h2 id="diagnostics-heading">Spring 응답 확인</h2>
         <div class="response">
-          <code>GET /42/status</code>
+          <code id="status-path">GET /42/status</code>
           <pre id="response">응답 대기 중</pre>
         </div>
         <h3>요청 기록</h3>

@@ -1,5 +1,4 @@
-const roomId = 42;
-const endpoint = `/study/waiting-room/${roomId}`;
+const endpoint = '/study/waiting-room';
 const account = document.querySelector('#account');
 const badge = document.querySelector('#state');
 const queueStatus = document.querySelector('#queue-status');
@@ -18,6 +17,18 @@ const openingForm = document.querySelector('#opening');
 const openingTime = document.querySelector('#opens-at');
 const schedule = document.querySelector('#schedule');
 const openingNote = document.querySelector('#opening-note');
+const eventName = document.querySelector('#event-name');
+const scheduleExisting = document.querySelector('#schedule-existing');
+const eventList = document.querySelector('#event-list');
+const eventState = document.querySelector('#event-state');
+const roomLabel = document.querySelector('#room-label');
+const statusPath = document.querySelector('#status-path');
+
+const koreaTime = new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'medium', hour12: false,
+});
+let roomId = 42;
+let events = [];
 
 let currentStatus;
 let csrf;
@@ -29,6 +40,8 @@ function updateButtons() {
     join.disabled = busy || !csrf || currentStatus?.state !== 'IDLE';
     refresh.disabled = busy;
     schedule.disabled = busy || !csrf;
+    scheduleExisting.disabled = busy || !csrf;
+    eventList.disabled = busy;
 }
 
 function showMessage(text) {
@@ -45,7 +58,7 @@ function recordRequest(method, path, status) {
     const item = document.createElement('li');
     const description = document.createElement('code');
     const time = document.createElement('time');
-    description.textContent = `${method} /${roomId}${path} · ${status}`;
+    description.textContent = `${method} ${path} · ${status}`;
     time.textContent = new Date().toLocaleTimeString('ko-KR', { hour12: false });
     item.append(description, time);
     activity.prepend(item);
@@ -87,19 +100,43 @@ function renderStatus(status) {
         nextPollAt = Date.now() + delay;
         nextPoll = setTimeout(() => run(readStatus), delay);
     } else {
-        showMessage('대기 등록을 눌러 42번 회차의 줄에 서보세요.');
+        showMessage('대기 등록을 눌러 이 행사의 줄에 서보세요.');
     }
 
     tickCountdown();
 }
 
 async function readStatus() {
-    const response = await request('/status');
+    const response = await request(`/${roomId}/status`);
     const header = response.headers.get('X-CSRF-Header');
     const token = response.headers.get('X-CSRF-Token');
     csrf = header && token ? { [header]: token } : null;
     account.textContent = response.headers.get('X-Waiting-Member') ?? '로그인됨';
     renderStatus(await response.json());
+
+    const event = events.find(event => event.roomId === roomId);
+    if (event && !event.opened && Date.now() >= Date.parse(event.opensAt)) await readEvents();
+}
+
+async function readEvents() {
+    events = await (await request('/events')).json();
+    const options = [new Option('42번 실습 회차', '42')];
+    for (const event of events) {
+        if (event.roomId !== 42) options.push(new Option(event.name, String(event.roomId)));
+    }
+    eventList.replaceChildren(...options);
+    if (!options.some(option => Number(option.value) === roomId)) roomId = 42;
+    eventList.value = String(roomId);
+    updateRoomLabel();
+}
+
+function updateRoomLabel() {
+    const event = events.find(event => event.roomId === roomId);
+    roomLabel.textContent = `SPRING BOOT · ${event?.name ?? '42번 실습 회차'}`;
+    statusPath.textContent = `GET /${roomId}/status`;
+    eventState.textContent = event
+        ? `${event.opened ? '오픈됨' : '오픈 예정'} · ${koreaTime.format(new Date(event.opensAt))}`
+        : '42번 실습 회차는 오른쪽에서 오픈 시각을 예약할 수 있어요.';
 }
 
 async function run(action) {
@@ -123,26 +160,42 @@ async function run(action) {
 }
 
 join.addEventListener('click', () => run(async () => {
-    await request('/join', { method: 'POST', headers: csrf });
+    await request(`/${roomId}/join`, { method: 'POST', headers: csrf });
     await readStatus();
 }));
-refresh.addEventListener('click', () => run(readStatus));
+refresh.addEventListener('click', () => run(async () => {
+    await readEvents();
+    await readStatus();
+}));
+eventList.addEventListener('change', () => run(async () => {
+    roomId = Number(eventList.value);
+    currentStatus = undefined;
+    updateRoomLabel();
+    await readStatus();
+}));
 openingForm.addEventListener('submit', event => {
     event.preventDefault();
     run(async () => {
         const opensAt = new Date(`${openingTime.value}+09:00`).toISOString();
-        const response = await request('/opening', {
+        const existingRoom = event.submitter === scheduleExisting;
+        const name = eventName.value.trim();
+        if (!existingRoom && !name) throw new Error('행사 이름을 입력해 주세요.');
+        const response = await request(existingRoom ? '/42/opening' : '/events', {
             method: 'POST',
             headers: { ...csrf, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ opensAt }),
+            body: JSON.stringify(existingRoom ? { opensAt } : { name, opensAt }),
         });
         const booking = await response.json();
-        const formatted = new Intl.DateTimeFormat('ko-KR', {
-            timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'medium', hour12: false,
-        }).format(new Date(booking.opensAt));
+        const formatted = koreaTime.format(new Date(booking.opensAt));
         openingNote.textContent = `${formatted} 오픈 예약 완료`;
+        roomId = booking.roomId ?? 42;
+        currentStatus = undefined;
+        await readEvents();
         await readStatus();
     });
 });
 setInterval(tickCountdown, 250);
-run(readStatus);
+run(async () => {
+    await readEvents();
+    await readStatus();
+});

@@ -59,6 +59,9 @@ a:focus-visible, button:focus-visible { outline: 3px solid #8f76ed; outline-offs
 .opening input { min-width: 0; flex: 1 1 auto; }
 .opening button { font-weight: 750; }
 .opening button:disabled { opacity: .55; }
+.event-picker { display: grid; gap: 5px; margin-top: 13px; color: var(--muted); font-size: .78rem; }
+.event-picker select { width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; color: #25233b; background: #fff; font: inherit; }
+.event-state { margin-top: 6px; color: var(--muted); font-size: .76rem; }
 
 .response { margin: 14px 0 17px; overflow: hidden; border-radius: 11px; background: #241d34; color: #f1e9ff; }
 .response > code { display: block; padding: 8px 11px; background: #332747; color: #dccafa; font-size: .73rem; }

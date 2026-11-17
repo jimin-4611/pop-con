@@ -6,10 +6,8 @@ const host = '127.0.0.1';
 const port = 8092;
 const spring = `http://${host}:8082`;
 const password = process.env.POPCON_LOAD_TEST_PASSWORD;
-const room = '/study/waiting-room/42';
-const queue = 'study:waiting-room:42';
+const waitingRoom = '/study/waiting-room';
 const users = Array.from({ length: 100 }, (_, index) => `load-test-${index + 1}`);
-const entryKeys = users.map(user => `study:entry:42:${user}`);
 const assets = new Map([
     ['/', ['index.html', 'text/html']],
     ['/load.css', ['load.css', 'text/css']],
@@ -26,6 +24,7 @@ let phase = 'IDLE';
 let prepared = 0;
 let errorMessage = '';
 let openingNote = '';
+let roomId = null;
 const results = new Map();
 
 function springRequest(path, options = {}) {
@@ -51,7 +50,7 @@ async function prepareSession(user) {
     });
     const signedInCookie = sessionCookie(login) ?? cookie;
     await login.arrayBuffer();
-    const status = await springRequest(`${room}/status`, { headers: { Cookie: signedInCookie } });
+    const status = await springRequest(`${waitingRoom}/42/status`, { headers: { Cookie: signedInCookie } });
     const header = status.headers.get('X-CSRF-Header');
     const token = status.headers.get('X-CSRF-Token');
     const member = status.headers.get('X-Waiting-Member');
@@ -64,7 +63,7 @@ async function prepareSession(user) {
     return { user, headers: { Cookie: signedInCookie, [header]: token } };
 }
 
-async function register({ user, headers }) {
+async function register(room, { user, headers }) {
     const start = performance.now();
     let status = 0;
     try {
@@ -82,11 +81,9 @@ async function run() {
     prepared = 0;
     errorMessage = '';
     openingNote = '';
+    roomId = null;
     results.clear();
     try {
-        await redis.zRem(queue, users);
-        await redis.del(entryKeys);
-
         const sessions = [];
         for (let index = 0; index < users.length; index += 8) {
             const batch = await Promise.allSettled(users.slice(index, index + 8).map(prepareSession));
@@ -96,22 +93,29 @@ async function run() {
             }
         }
 
+        const jsonHeaders = { ...sessions[0].headers, 'Content-Type': 'application/json' };
+        const event = await springRequest(`${waitingRoom}/events`, {
+            method: 'POST',
+            headers: jsonHeaders,
+            body: JSON.stringify({ name: '100명 동시 등록 실습', opensAt: new Date(Date.now() + 300_000).toISOString() }),
+        });
+        if (!event.ok) throw new Error(`테스트 행사 등록에 실패했어요. HTTP ${event.status}`);
+        roomId = (await event.json()).roomId;
+        const room = `${waitingRoom}/${roomId}`;
         phase = 'RUNNING';
-        await Promise.all(sessions.map(register));
+        await Promise.all(sessions.map(session => register(room, session)));
         if ([...results.values()].some(result => result.success)) {
             const opensAt = new Date(Date.now() + 2_000).toISOString();
             const opening = await springRequest(`${room}/opening`, {
                 method: 'POST',
-                headers: { ...sessions[0].headers, 'Content-Type': 'application/json' },
+                headers: jsonHeaders,
                 body: JSON.stringify({ opensAt }),
             });
             await opening.arrayBuffer();
-            if (!opening.ok && opening.status !== 409) {
-                throw new Error(`42번 회차 오픈 예약에 실패했어요. HTTP ${opening.status}`);
+            if (!opening.ok) {
+                throw new Error(`테스트 회차 오픈 예약에 실패했어요. HTTP ${opening.status}`);
             }
-            openingNote = opening.ok
-                ? '오픈을 예약했어요. 첫 입장은 최대 50명입니다.'
-                : '이미 열린 회차에서 정기 입장을 이어갑니다.';
+            openingNote = '새 회차의 오픈을 예약했어요. 처음 50명을 우선 입장시킵니다.';
         }
         phase = 'FINISHED';
     } catch (error) {
@@ -121,7 +125,11 @@ async function run() {
 }
 
 async function snapshot() {
-    const [queueMembers, entries] = await Promise.all([redis.zRange(queue, 0, -1), redis.mGet(entryKeys)]);
+    const activeRoomId = roomId;
+    const [queueMembers, entries] = activeRoomId === null ? [[], []] : await Promise.all([
+        redis.zRange(`study:waiting-room:${activeRoomId}`, 0, -1),
+        redis.mGet(users.map(user => `study:entry:${activeRoomId}:${user}`)),
+    ]);
     const ranks = new Map(queueMembers.map((user, index) => [user, index]));
     const members = users.map((user, index) => ({
         user,
@@ -135,7 +143,7 @@ async function snapshot() {
     const p95 = times.length ? Math.round(times[Math.ceil(times.length * 0.95) - 1]) : null;
 
     return {
-        phase, prepared, errorMessage, openingNote, members, p95,
+        phase, prepared, errorMessage, openingNote, roomId: activeRoomId, members, p95,
         registered: succeeded.length,
         failed: results.size - succeeded.length,
         waiting: members.filter(member => member.state === 'WAITING').length,

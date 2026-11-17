@@ -4,6 +4,7 @@ const errorMessage = document.querySelector('#error');
 const people = document.querySelector('#members');
 const stats = new Map(['registered', 'waiting', 'admitted', 'failed'].map(id => [id, document.getElementById(id)]));
 const latency = document.querySelector('#latency');
+const runRoom = document.querySelector('#run-room');
 const cells = [];
 const stateNames = { IDLE: '요청 전·만료', WAITING: '대기 중', ADMITTED: '입장 가능', FAILED: '실패' };
 let requesting = false;
@@ -36,6 +37,7 @@ function updateButton() {
 
 function render(snapshot) {
     status = snapshot;
+    runRoom.textContent = snapshot.roomId ? `SPRING BOOT · 실습 회차 ${snapshot.roomId}` : 'SPRING BOOT · 새 회차로 테스트';
     for (const [name, item] of stats) item.textContent = snapshot[name];
     latency.textContent = snapshot.p95 === null ? '—' : `${snapshot.p95} ms`;
 
