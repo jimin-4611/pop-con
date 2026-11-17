@@ -1,0 +1,157 @@
+import { apiFetch } from './http';
+import { CultureEvent, EventCategory, HeroBannerItem } from '../types';
+
+/** 서버 /api/events 카드 응답 (EventSummaryResponse) */
+export interface EventSummaryDto {
+  id: number;
+  title: string;
+  category: string | null;
+  categoryLabel: string | null;
+  genreName: string | null;
+  saleType: string | null;
+  posterUrl: string | null;
+  startDate: string;
+  endDate: string;
+  periodLabel: string;
+  minPrice: number | null;
+  maxPrice: number | null;
+  priceLabel: string | null;
+  venueName: string | null;
+  sidoName: string | null;
+  sigunguName: string | null;
+  viewCount: number;
+  wishCount: number;
+  badge: string | null;
+}
+
+/** 서버 /api/events/{id} 상세 응답 (EventDetailResponse) */
+export interface EventDetailDto extends Omit<EventSummaryDto, 'venueName' | 'sidoName' | 'sigunguName'> {
+  saleTypeLabel: string;
+  source: string | null;
+  description: string | null;
+  ageRating: string | null;
+  runningMinutes: number | null;
+  organizerName: string | null;
+  sourceUrl: string | null;
+  venue: { name: string; address: string | null; lat: number | null; lng: number | null } | null;
+  regionLabel: string | null;
+  operatingHours: { dayOfWeek: number; dayLabel: string; openTime: string | null; closeTime: string | null }[];
+  links: { provider: string; url: string }[];
+  tags: string[];
+}
+
+interface PageDto<T> {
+  content: T[];
+  totalCount: number;
+  page: number;
+  size: number;
+  totalPages: number;
+}
+
+export interface RegionCountDto {
+  regionCode: string;
+  name: string;
+  eventCount: number;
+}
+
+const PAGE_SIZE = 60; // 서버 PageRequest.MAX_SIZE
+
+/**
+ * 진행 중·예정 행사 전체. 화면들이 목록을 브라우저에서 거르므로 한 번에 모두 받는다.
+ * TODO(확인 필요): 행사가 수천 건으로 늘면 검색·필터를 서버 쿼리로 옮긴다.
+ */
+export async function fetchAllEvents(signal?: AbortSignal): Promise<CultureEvent[]> {
+  const first = await apiFetch<PageDto<EventSummaryDto>>(`/api/events?sort=popular&size=${PAGE_SIZE}&page=1`, { signal });
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, first.totalPages - 1) }, (_, i) =>
+      apiFetch<PageDto<EventSummaryDto>>(`/api/events?sort=popular&size=${PAGE_SIZE}&page=${i + 2}`, { signal }),
+    ),
+  );
+  const all = [first, ...rest].flatMap((p) => p.content);
+  return all.map((dto, index) => toCultureEvent(dto, index < 10 ? index + 1 : undefined));
+}
+
+export async function fetchPopularEvents(signal?: AbortSignal): Promise<CultureEvent[]> {
+  const list = await apiFetch<EventSummaryDto[]>('/api/events/popular', { signal });
+  return list.map((dto) => toCultureEvent(dto));
+}
+
+export function fetchEventDetail(id: number, signal?: AbortSignal): Promise<EventDetailDto> {
+  return apiFetch<EventDetailDto>(`/api/events/${id}`, { signal });
+}
+
+export function fetchSidoRegions(signal?: AbortSignal): Promise<RegionCountDto[]> {
+  return apiFetch<RegionCountDto[]>('/api/regions', { signal });
+}
+
+const CATEGORY_MAP: Record<string, Exclude<EventCategory, 'all'>> = {
+  PERFORMANCE: 'performance',
+  MOVIE: 'movie',
+  EXHIBITION: 'exhibition',
+  POPUP: 'popup',
+  COLLAB_CAFE: 'collab_cafe',
+  FESTIVAL: 'festival',
+};
+
+const SALE_TYPE_MAP: Record<string, CultureEvent['bookingType']> = {
+  SEAT: 'seat',
+  ENTRY: 'slot',
+  INFO: 'info',
+};
+
+/** 서버 상태 배지 색: 진행 중(초록) / 마감 임박(빨강) / 오픈 전(파랑) */
+export function badgeColors(badge: string | null | undefined): { bg: string; text: string } {
+  if (!badge) return { bg: '#f5f5f4', text: '#57534e' };
+  if (badge.includes('마감')) return { bg: '#fee2e2', text: '#b91c1c' };
+  if (badge === '진행 중') return { bg: '#dcfce7', text: '#166534' };
+  if (badge.startsWith('D-')) return { bg: '#dbeafe', text: '#1e40af' };
+  return { bg: '#f5f5f4', text: '#57534e' };
+}
+
+function compact(n: number): string {
+  if (n >= 10000) return (n / 10000).toFixed(1).replace(/\.0$/, '') + '만';
+  if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+  return String(n);
+}
+
+export function toCultureEvent(dto: EventSummaryDto, ranking?: number): CultureEvent {
+  const colors = badgeColors(dto.badge);
+  const category = (dto.category && CATEGORY_MAP[dto.category]) || 'performance';
+  return {
+    id: dto.id,
+    ranking,
+    title: dto.title,
+    category,
+    categoryName: dto.categoryLabel ?? '',
+    genreName: dto.genreName ?? undefined,
+    location: dto.sigunguName ?? dto.sidoName ?? '',
+    spot: dto.venueName ?? '',
+    date: dto.periodLabel,
+    startDate: dto.startDate,
+    endDate: dto.endDate,
+    price: dto.priceLabel ?? undefined,
+    priceNum: dto.maxPrice ?? dto.minPrice ?? undefined,
+    dDay: dto.badge ?? '',
+    dDayBg: colors.bg,
+    dDayText: colors.text,
+    imageUrl: dto.posterUrl ?? undefined,
+    bookingType: (dto.saleType && SALE_TYPE_MAP[dto.saleType]) || 'info',
+    hasSeating: dto.saleType === 'SEAT',
+    likes: compact(dto.wishCount),
+    viewCount: compact(dto.viewCount),
+    tags: dto.genreName ? [dto.genreName] : [],
+  };
+}
+
+export function toHeroBanner(ev: CultureEvent): HeroBannerItem {
+  return {
+    id: ev.id,
+    category: ev.category === 'all' ? 'performance' : ev.category,
+    tag: ev.categoryName,
+    title: ev.title,
+    spot: ev.spot,
+    period: ev.date,
+    dDay: ev.dDay,
+    imageUrl: ev.imageUrl,
+  };
+}

@@ -70,7 +70,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
         const matchesLocation = ev.location.toLowerCase().includes(q);
         const matchesCategory = ev.categoryName.toLowerCase().includes(q);
         const matchesTags = ev.tags.some((t) => t.toLowerCase().includes(q));
-        const matchesDesc = ev.desc.toLowerCase().includes(q);
+        const matchesDesc = (ev.desc ?? "").toLowerCase().includes(q);
         if (!matchesTitle && !matchesSpot && !matchesLocation && !matchesCategory && !matchesTags && !matchesDesc) {
           return false;
         }

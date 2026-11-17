@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.member.mapper.EmailVerificationMapper">
+
+    <select id="findByToken" resultType="com.popcon.member.domain.EmailVerification">
+        SELECT verification_id, member_id, token, purpose, expires_at, used_at, created_at
+          FROM email_verification
+         WHERE token = #{token}
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="verificationId">
+        INSERT INTO email_verification (member_id, token, purpose, expires_at)
+        VALUES (#{memberId}, #{token}, #{purpose}, #{expiresAt})
+    </insert>
+
+    <select id="findLatestCreatedAt" resultType="java.time.LocalDateTime">
+        SELECT MAX(created_at)
+          FROM email_verification
+         WHERE member_id = #{memberId}
+           AND purpose = #{purpose}
+    </select>
+
+    <update id="markUsed">
+        UPDATE email_verification
+           SET used_at = #{now}
+         WHERE verification_id = #{verificationId}
+           AND used_at IS NULL
+           AND expires_at &gt; #{now}
+    </update>
+
+    <update id="expireUnused">
+        UPDATE email_verification
+           SET expires_at = #{now}
+         WHERE member_id = #{memberId}
+           AND purpose = #{purpose}
+           AND used_at IS NULL
+           AND expires_at &gt; #{now}
+    </update>
+
+</mapper>

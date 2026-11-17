@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.event.mapper.RegionMapper">
+
+    <select id="findById" resultType="com.popcon.event.domain.Region">
+        SELECT region_code, parent_code, name, level, aliases
+          FROM region
+         WHERE region_code = #{regionCode}
+    </select>
+
+    <select id="findSidoWithEventCount" resultType="com.popcon.event.dto.RegionCount">
+        SELECT r.region_code, r.name, COUNT(e.event_id) AS event_count
+          FROM region r
+          JOIN venue v ON v.sido_code = r.region_code
+          JOIN event e ON e.venue_id = v.venue_id
+         WHERE r.level = 1
+           AND <include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/>
+           AND e.end_date &gt;= #{today}
+         GROUP BY r.region_code, r.name
+         ORDER BY event_count DESC, r.region_code ASC
+    </select>
+
+    <select id="findSigunguWithEventCount" resultType="com.popcon.event.dto.RegionCount">
+        SELECT r.region_code, r.name, COUNT(e.event_id) AS event_count
+          FROM region r
+          JOIN venue v ON v.sigungu_code = r.region_code
+          JOIN event e ON e.venue_id = v.venue_id
+         WHERE r.parent_code = #{sidoCode}
+           AND <include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/>
+           AND e.end_date &gt;= #{today}
+         GROUP BY r.region_code, r.name
+         ORDER BY event_count DESC, r.region_code ASC
+    </select>
+
+</mapper>

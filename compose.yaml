@@ -14,6 +14,11 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
       JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Seoul
+      # [N-04][M-10] 메일·이메일 인증 (비우면 메일 대신 로그 출력)
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      EMAIL_VERIFICATION_ENABLED: ${EMAIL_VERIFICATION_ENABLED:-true}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8080}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:

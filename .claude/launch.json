@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "popcon-local-db",
+      "runtimeExecutable": "C:\\Program Files\\Git\\bin\\bash.exe",
+      "runtimeArgs": ["C:/Users/4902p/AppData/Local/Temp/claude/2ceac4d32ba43cbd/99d4a327-9614-477b-bd4c-915b245b2610/scratchpad/run-local.sh"],
+      "port": 8081
+    },
+    {
+      "name": "popcon-local-db-nomail",
+      "runtimeExecutable": "C:\\Program Files\\Git\\bin\\bash.exe",
+      "runtimeArgs": ["C:/Users/4902p/AppData/Local/Temp/claude/2ceac4d32ba43cbd/99d4a327-9614-477b-bd4c-915b245b2610/scratchpad/run-local-nomail.sh"],
+      "port": 8081
+    }
+  ]
+}

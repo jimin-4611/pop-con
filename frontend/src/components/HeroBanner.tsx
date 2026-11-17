@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { HeroBannerItem } from '../data/mockData';
+import { HeroBannerItem } from '../types';
 import { ChevronLeft, ChevronRight, Calendar, Sparkles, MapPin } from 'lucide-react';
 
 interface HeroBannerProps {
@@ -345,11 +345,15 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                 }
               >
                 {/* [Full-Bleed Poster Image] 마우스 호버 시 네모로 깜빡이는 크롬 렌더링 버그 방지를 위해 이미지 자체에도 rounded-3xl 적용 */}
-                <img
-                  src={item.imageUrl}
-                  alt={item.title}
-                  className="absolute inset-0 w-full h-full object-cover rounded-3xl pointer-events-none select-none"
-                />
+                {item.imageUrl ? (
+                  <img
+                    src={item.imageUrl}
+                    alt={item.title}
+                    className="absolute inset-0 w-full h-full object-cover rounded-3xl pointer-events-none select-none"
+                  />
+                ) : (
+                  <div className="absolute inset-0 w-full h-full rounded-3xl bg-stone-700 pointer-events-none" />
+                )}
 
                 {/* Top Gradient for badges */}
                 <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/70 via-black/30 to-transparent pointer-events-none rounded-t-3xl" />
@@ -367,15 +371,13 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                         {item.tag}
                       </span>
 
-                      <span className="px-2 py-0.5 rounded-md bg-[#3b82f6]/90 text-white text-[10px] font-bold flex items-center gap-1 backdrop-blur-xs border border-blue-400/30">
-                        <Calendar className="w-2.5 h-2.5" />
-                        <span>예약 가능</span>
-                      </span>
                     </div>
 
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold backdrop-blur-xs border bg-black/65 text-white border-white/20">
-                      {item.dDay}
-                    </span>
+                    {item.dDay && (
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold backdrop-blur-xs border bg-black/65 text-white border-white/20">
+                        {item.dDay}
+                      </span>
+                    )}
                   </div>
 
                   {/* Bottom Info: 큰 타이틀 + 기간 + 📍 장소 */}
@@ -397,8 +399,12 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                     {/* 3. Location with MapPin + Hover CTA */}
                     <div className="flex items-center justify-between pt-0.5">
                       <div className="flex items-center gap-1 text-xs text-stone-300 font-medium truncate">
-                        <MapPin className="w-3.5 h-3.5 text-stone-300 flex-shrink-0" />
-                        <span className="truncate">{item.spot}</span>
+                        {item.spot && (
+                          <>
+                            <MapPin className="w-3.5 h-3.5 text-stone-300 flex-shrink-0" />
+                            <span className="truncate">{item.spot}</span>
+                          </>
+                        )}
                       </div>
 
                       {/* Center Hover 시 '상세보기 →' 뱃지 노출, 평소에는 카운터 뱃지 */}

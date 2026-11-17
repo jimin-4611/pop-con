@@ -59,7 +59,7 @@ export const ThemeView: React.FC<ThemeViewProps> = ({
       color: 'bg-[#faf5ff] border-purple-200 text-purple-950',
       badge: '추첨 응모중',
       badgeColor: 'bg-purple-100 text-purple-800',
-      filter: (e: CultureEvent) => e.badge.includes('래플') || e.tags.includes('래플'),
+      filter: (e: CultureEvent) => (e.badge ?? '').includes('래플') || e.tags.includes('래플'),
     },
     {
       id: 'buddy_discount',

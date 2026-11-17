@@ -1,8 +1,30 @@
 spring:
   application:
     name: pop-con
+  # [N-04] Gmail SMTP. 계정은 환경변수(.env)로만 받는다.
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
 
 mybatis:
   mapper-locations: classpath*:mapper/**/*.xml
   configuration:
     map-underscore-to-camel-case: true
+
+popcon:
+  # 메일 속 링크(인증·재설정)의 앞부분
+  base-url: ${APP_BASE_URL:http://localhost:8080}
+  email-verification:
+    # [M-10] false면 개발용: 가입 즉시 인증 처리, 인증 메일 안 보냄. 운영은 반드시 true
+    enabled: ${EMAIL_VERIFICATION_ENABLED:true}
+  # [M-10] 메일 속 인증 링크가 여는 React 화면 경로 (base-url 뒤에 붙는다)
+  frontend-path: /popspot/index.html

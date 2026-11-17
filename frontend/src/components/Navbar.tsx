@@ -21,7 +21,6 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
-import { mockEvents } from '../data/mockData';
 
 export type MainNavTab = 'explore' | 'calendar' | 'map' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search';
 
@@ -59,7 +58,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [notiOpen, setNotiOpen] = useState(false);
-  const [notiCount, setNotiCount] = useState(3);
+  const [notiCount, setNotiCount] = useState<number>(0);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const notiRef = useRef<HTMLDivElement>(null);
@@ -260,25 +259,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                       모두 읽음
                     </button>
                   </div>
+                  {/* TODO(확인 필요): 알림(N-01~N-05) API가 생기면 연결. 지금은 가짜 알림을 보여주지 않는다 */}
                   <div className="space-y-2 pt-2 max-h-60 overflow-y-auto">
-                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1">
-                      <div className="flex items-center justify-between text-[11px] font-bold text-amber-900">
-                        <span>취소표 알림 발급!</span>
-                        <span className="font-mono text-[10px]">방금 전</span>
-                      </div>
-                      <p className="text-[11px] text-stone-600 leading-relaxed">
-                        신청하신 뮤지컬 지킬앤하이드 취소표 우선구매권이 발급되었습니다.
-                      </p>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-200 space-y-1">
-                      <div className="flex items-center justify-between text-[11px] font-bold text-purple-900">
-                        <span>동행 모임 초대</span>
-                        <span className="font-mono text-[10px]">10분 전</span>
-                      </div>
-                      <p className="text-[11px] text-stone-600 leading-relaxed">
-                        민우님이 잔망루피 팝업 일정 맞추기 방에 초대했습니다.
-                      </p>
-                    </div>
+                    <p className="py-6 text-center text-[11px] text-stone-400">새 알림이 없어요.</p>
                   </div>
                 </div>
               )}

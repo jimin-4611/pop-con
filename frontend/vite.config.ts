@@ -11,7 +11,7 @@ export default defineConfig({
     host: '127.0.0.1',
     strictPort: true,
     proxy: {
-      '^/(study/waiting-room|login|logout|default-ui\\.css)(/|\\?|$)': {
+      '^/(api|verify-email|study/waiting-room|login|logout|default-ui\\.css)(/|\\?|$)': {
         target: spring,
         autoRewrite: true,
       },

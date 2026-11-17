@@ -6,7 +6,6 @@ import { CategoryRemote } from './components/CategoryRemote';
 import { HeroBanner } from './components/HeroBanner';
 import { EventCard } from './components/EventCard';
 import { SearchView } from './components/SearchView';
-import { LiveSpecialEventWidget } from './components/LiveSpecialEventWidget';
 import { GroupBookingRoom } from './components/GroupBookingRoom';
 import { BookingSuccessModal } from './components/BookingSuccessModal';
 import { BookingFlowModal } from './components/BookingFlowModal';
@@ -20,12 +19,12 @@ import { GatheringsView } from './components/GatheringsView';
 import { WaitlistView } from './components/WaitlistView';
 import { TasteWorldcupModal } from './components/TasteWorldcupModal';
 import { SpecNavDrawer } from './components/SpecNavDrawer';
-import { LuckyDrawRaffle } from './components/LuckyDrawRaffle';
-import { SeongsuCourseGuide } from './components/SeongsuCourseGuide';
 import { PopcornConfetti, PopcornConfettiRef } from './components/PopcornConfetti';
-import { mockEvents, heroBanners } from './data/mockData';
-import { CultureEvent, SpecScreenItem } from './types';
-import { X, ArrowLeft, Sparkles, Ticket, ChevronDown } from 'lucide-react';
+import { VerifyEmailResultDialog, EmailVerifyBanner } from './components/EmailVerification';
+import { fetchAllEvents, toHeroBanner } from './api/events';
+import { fetchMe, logout } from './api/auth';
+import { CultureEvent, CurrentUser, SpecScreenItem } from './types';
+import { X, ChevronDown, Loader2 } from 'lucide-react';
 
 const AdminConsole = lazy(() => import('./components/AdminConsole').then((module) => ({ default: module.AdminConsole })));
 
@@ -45,8 +44,41 @@ export default function Home() {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedLocation, setSelectedLocation] = useState<string>('');
   
-  // Wishlist State (Default: Loopy #1 & Ghibli #5)
-  const [wishlist, setWishlist] = useState<number[]>([1, 5]);
+  // 행사 데이터 (서버 /api/events, 크롤링·공공 API 수집 결과)
+  const [events, setEvents] = useState<CultureEvent[]>([]);
+  const [eventsLoading, setEventsLoading] = useState<boolean>(true);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+  const eventsRef = React.useRef<CultureEvent[]>([]);
+  eventsRef.current = events;
+  const [sortKey, setSortKey] = useState<'popular' | 'ending' | 'latest'>('popular');
+
+  const loadEvents = React.useCallback(() => {
+    const controller = new AbortController();
+    setEventsLoading(true);
+    setEventsError(null);
+    fetchAllEvents(controller.signal)
+      .then(setEvents)
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted) {
+          setEventsError(e instanceof Error ? e.message : '행사 목록을 불러오지 못했어요.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setEventsLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  React.useEffect(() => loadEvents(), [loadEvents]);
+
+  // 찜 목록 (TODO(확인 필요): wishlist 테이블 API가 생기면 서버에 저장. 지금은 이 화면 안에서만 유지)
+  const [wishlist, setWishlist] = useState<number[]>([]);
+
+  // [M-10] 메일 링크(?verifyToken=)로 들어온 경우
+  const [verifyToken, setVerifyToken] = useState<string | null>(null);
+
+  // 새로고침 직후 URL의 행사(event=)는 목록을 받은 뒤에 연다
+  const pendingEventRef = React.useRef<{ id: string; booking: boolean } | null>(null);
 
   // Modals & Overlays
   const [selectedEvent, setSelectedEvent] = useState<CultureEvent | null>(null);
@@ -97,14 +129,13 @@ export default function Home() {
         setAuthModalOpen(true);
       }
 
+      const tokenParam = params.get('verifyToken');
+      if (tokenParam) {
+        setVerifyToken(tokenParam);
+      }
+
       if (savedEventId) {
-        const found = mockEvents.find((e) => String(e.id) === String(savedEventId));
-        if (found) {
-          setSelectedEvent(found);
-          if (savedBooking) {
-            setBookingFlowEvent(found);
-          }
-        }
+        pendingEventRef.current = { id: String(savedEventId), booking: savedBooking };
       } else if (
         tabParam &&
         ['explore', 'calendar', 'map', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search'].includes(tabParam)
@@ -125,7 +156,7 @@ export default function Home() {
       const tb = p.get('tab') as MainNavTab | null;
 
       if (evId) {
-        const ev = mockEvents.find((e) => String(e.id) === String(evId));
+        const ev = eventsRef.current.find((e) => String(e.id) === String(evId));
         if (ev) {
           setSelectedEvent(ev);
           setBookingFlowEvent(isBk ? ev : null);
@@ -142,6 +173,17 @@ export default function Home() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  React.useEffect(() => {
+    const pending = pendingEventRef.current;
+    if (!pending || events.length === 0) return;
+    pendingEventRef.current = null;
+    const found = events.find((e) => String(e.id) === pending.id);
+    if (found) {
+      setSelectedEvent(found);
+      if (pending.booking && found.bookingType !== 'info') setBookingFlowEvent(found);
+    }
+  }, [events]);
 
   // 2) 행사 선택 / 예매 모달 / 탭 변경 시 실시간으로 URL과 localStorage에 반영
   React.useEffect(() => {
@@ -195,15 +237,14 @@ export default function Home() {
   }, []);
 
   // User State
-  const [currentUser, setCurrentUser] = useState<{
-    name: string;
-    email: string;
-    role: 'user' | 'organizer' | 'admin';
-  } | null>({
-    name: '김민우',
-    email: 'minwoo@popcon.kr',
-    role: 'user',
-  });
+  // [M-02] 로그인 상태는 서버 세션 기준 (/api/auth/me)
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const refreshMe = React.useCallback(() => {
+    fetchMe()
+      .then(setCurrentUser)
+      .catch(() => setCurrentUser(null));
+  }, []);
+  React.useEffect(() => refreshMe(), [refreshMe]);
 
   const toggleWishlist = (id: number) => {
     const isAdding = !wishlist.includes(id);
@@ -223,16 +264,16 @@ export default function Home() {
 
   // Search-filtered base events
   const searchedEvents = useMemo(() => {
-    if (!searchQuery.trim()) return mockEvents;
+    if (!searchQuery.trim()) return events;
     const q = searchQuery.toLowerCase();
-    return mockEvents.filter(
+    return events.filter(
       (ev) =>
         ev.title.toLowerCase().includes(q) ||
         ev.spot.toLowerCase().includes(q) ||
         ev.categoryName.toLowerCase().includes(q) ||
         ev.tags.some((t) => t.toLowerCase().includes(q))
     );
-  }, [searchQuery]);
+  }, [searchQuery, events]);
 
   // Dynamic filter for Explore tab (Strict 6 Categories separation)
   const filteredEvents = useMemo(() => {
@@ -246,6 +287,22 @@ export default function Home() {
       return true;
     });
   }, [searchedEvents, selectedCategory, selectedLocation]);
+
+  // 정렬: 인기순(서버가 조회수 순으로 줌) / 마감임박순 / 최신순(시작일 늦은 순)
+  const sortedEvents = useMemo(() => {
+    if (sortKey === 'popular') return filteredEvents;
+    const copy = [...filteredEvents];
+    if (sortKey === 'ending') copy.sort((a, b) => a.endDate.localeCompare(b.endDate));
+    else copy.sort((a, b) => b.startDate.localeCompare(a.startDate));
+    return copy;
+  }, [filteredEvents, sortKey]);
+
+  // 홈 배너: 인기 행사 상위 7개 (포스터 있는 것 우선)
+  const heroBanners = useMemo(
+    () => [...events.filter((e) => e.imageUrl), ...events.filter((e) => !e.imageUrl)].slice(0, 7).map(toHeroBanner),
+    [events]
+  );
+  const firstEvent = events[0] ?? null;
 
   // Handle Spec Drawer Navigation (Deep links from 75 screens in v1.6 Spec)
   const handleSpecScreenNavigate = (screen: SpecScreenItem) => {
@@ -268,16 +325,15 @@ export default function Home() {
     } else if (url.includes('layouts') || url.includes('grades') || url.includes('partner/events')) {
       setStudioOpen(true);
     } else if (url.includes('group')) {
-      const target = mockEvents.find((e) => e.category === 'performance') || mockEvents[0];
-      setGroupBookingEvent(target);
+      const target = events.find((e) => e.bookingType === 'seat');
+      if (target) setGroupBookingEvent(target);
     } else if (url.includes('seats') || url.includes('booking') || url.includes('queue') || url.includes('pay')) {
-      const target = mockEvents.find((e) => e.category === 'performance') || mockEvents[0];
-      setBookingFlowEvent(target);
+      const target = events.find((e) => e.bookingType === 'seat' || e.bookingType === 'slot');
+      if (target) setBookingFlowEvent(target);
     } else if (url.includes('ticket') || url.includes('transfer') || url.includes('checkin')) {
-      setMobileTicketEvent(mockEvents[0]);
-      setMobileTicketOpen(true);
+      alert('예매한 티켓이 없어요.');
     } else if (url.includes('events/')) {
-      setSelectedEvent(mockEvents[0]);
+      if (firstEvent) setSelectedEvent(firstEvent);
     } else {
       setActiveTab('explore');
     }
@@ -300,33 +356,43 @@ export default function Home() {
           setAuthModalOpen(true);
         }}
         onLogout={() => {
-          setCurrentUser(null);
-          alert('로그아웃 되었습니다.');
+          logout()
+            .catch(() => undefined)
+            .finally(() => setCurrentUser(null));
         }}
         onOpenOrganizerStudio={() => setStudioOpen(true)}
         onOpenTicketPocket={() => {
-          setMobileTicketEvent(mockEvents[0]);
-          setMobileTicketOpen(true);
+          // TODO(확인 필요): 예매·티켓(T 파트) API가 생기면 내 티켓 목록으로 연결
+          alert(currentUser ? '예매한 티켓이 없어요.' : '로그인 후 확인할 수 있어요.');
         }}
         onOpenSpecDrawer={() => setSpecDrawerOpen(true)}
         onSelectEventById={(id) => {
-          const ev = mockEvents.find((e) => e.id === id);
+          const ev = events.find((e) => e.id === id);
           if (ev) setSelectedEvent(ev);
         }}
       />
 
-      {showWaitingRoom && <WaitingRoomDialog onClose={() => setShowWaitingRoom(false)} />}
+      {/* [M-10] 이메일 미인증 안내 */}
+      {currentUser && !currentUser.emailVerified && <EmailVerifyBanner />}
 
-      {/* Side Wing: 우측 여백 공간 활용 실시간 특수 이벤트 알림 위젯 (티켓팅 카운트다운) */}
-      <LiveSpecialEventWidget
-        onOpenEvent={(id) => {
-          const ev = mockEvents.find((e) => e.id === id);
-          if (ev) {
-            setSelectedEvent(ev);
-            window.scrollTo({ top: 0, behavior: 'instant' });
-          }
-        }}
-      />
+      {/* [M-10] 메일 링크로 들어온 경우 인증 결과 */}
+      {verifyToken && (
+        <VerifyEmailResultDialog
+          token={verifyToken}
+          isLoggedIn={Boolean(currentUser)}
+          onDone={() => {
+            setVerifyToken(null);
+            refreshMe();
+          }}
+          onOpenLogin={() => {
+            setVerifyToken(null);
+            setAuthModalTab('login');
+            setAuthModalOpen(true);
+          }}
+        />
+      )}
+
+      {showWaitingRoom && <WaitingRoomDialog onClose={() => setShowWaitingRoom(false)} />}
 
       {/* Left Wing Remote: 유저 요청 - 두번째사진은 저 영역은 내리면 왼쪽에 리모콘처럼 붙게해보자 */}
       <CategoryRemote
@@ -366,15 +432,27 @@ export default function Home() {
                 {/* [Fold 1] 첫 화면: 오직 회전하는 카드 배너만 화면 가득 노출 (100vh 뷰포트 분리) */}
                 <section className="min-h-[calc(100vh-100px)] flex flex-col justify-between items-center py-2 sm:py-4">
                   <div className="w-full my-auto flex flex-col items-center">
-                    <HeroBanner
-                      banners={heroBanners}
-                      selectedCategory="all"
-                      onSelectEvent={(id) => {
-                        const target = mockEvents.find((e) => e.id === id) || mockEvents[0];
-                        setSelectedEvent(target);
-                        window.scrollTo({ top: 0, behavior: 'instant' });
-                      }}
-                    />
+                    {heroBanners.length > 0 ? (
+                      <HeroBanner
+                        banners={heroBanners}
+                        selectedCategory="all"
+                        onSelectEvent={(id) => {
+                          const target = events.find((e) => e.id === id);
+                          if (target) setSelectedEvent(target);
+                          window.scrollTo({ top: 0, behavior: 'instant' });
+                        }}
+                      />
+                    ) : (
+                      <div className="w-full py-24 flex flex-col items-center gap-2 text-stone-400 text-sm font-bold">
+                        {eventsLoading ? (
+                          <>
+                            <Loader2 className="w-6 h-6 animate-spin" /> 행사를 불러오는 중…
+                          </>
+                        ) : (
+                          '표시할 행사가 없어요.'
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* 아래로 스크롤 유도 인디케이터 (드래그나 스크롤 시 둘러보기 목록으로 부드럽게 이동) */}
@@ -405,11 +483,6 @@ export default function Home() {
                     onSelectLocation={setSelectedLocation}
                   />
 
-                  {/* Popup Raffle (Only for 팝업스토어) */}
-                  {selectedCategory === 'popup' && (
-                    <LuckyDrawRaffle onTriggerConfetti={triggerConfetti} />
-                  )}
-
                   {/* Section Header & Sorter */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
                     <div>
@@ -429,27 +502,46 @@ export default function Home() {
                           : '축제 (페스티벌 · 야외축제)'}
                       </h2>
                       <p className="text-xs sm:text-sm text-stone-500 mt-0.5 font-medium">
-                        {filteredEvents.length}개의 행사가 실시간 예매 및 회차 예약 중입니다.
+                        {eventsLoading ? '불러오는 중…' : `진행 중·예정 행사 ${filteredEvents.length}개`}
                       </p>
                     </div>
 
                     <div className="flex items-center gap-1.5 text-xs">
-                      <button className="px-3 py-1.5 rounded-lg bg-stone-900 font-bold text-white border border-stone-900">
-                        인기순
-                      </button>
-                      <button className="px-3 py-1.5 rounded-lg bg-white border border-stone-200 text-stone-700 hover:border-stone-400 font-medium">
-                        오픈임박순
-                      </button>
-                      <button className="px-3 py-1.5 rounded-lg bg-white border border-stone-200 text-stone-700 hover:border-stone-400 font-medium">
-                        최신순
-                      </button>
+                      {([
+                        ['popular', '인기순'],
+                        ['ending', '마감임박순'],
+                        ['latest', '최신순'],
+                      ] as const).map(([key, label]) => (
+                        <button
+                          key={key}
+                          onClick={() => setSortKey(key)}
+                          className={
+                            sortKey === key
+                              ? 'px-3 py-1.5 rounded-lg bg-stone-900 font-bold text-white border border-stone-900'
+                              : 'px-3 py-1.5 rounded-lg bg-white border border-stone-200 text-stone-700 hover:border-stone-400 font-medium'
+                          }
+                        >
+                          {label}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
                   {/* Event Cards Grid */}
-                  {filteredEvents.length > 0 ? (
+                  {eventsError ? (
+                    <div className="p-10 text-center rounded-2xl bg-white border-2 border-rose-300 space-y-3">
+                      <p className="text-sm font-bold text-rose-700">{eventsError}</p>
+                      <button onClick={loadEvents} className="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-black">
+                        다시 불러오기
+                      </button>
+                    </div>
+                  ) : eventsLoading ? (
+                    <div className="p-16 flex justify-center text-stone-400">
+                      <Loader2 className="w-6 h-6 animate-spin" />
+                    </div>
+                  ) : sortedEvents.length > 0 ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                      {filteredEvents.map((ev) => (
+                      {sortedEvents.map((ev) => (
                         <EventCard
                           key={ev.id}
                           event={ev}
@@ -465,17 +557,6 @@ export default function Home() {
                       <p className="text-base font-semibold">선택한 조건의 행사가 없습니다.</p>
                       <p className="text-xs mt-1">다른 카테고리나 지역을 선택해보세요.</p>
                     </div>
-                  )}
-
-                  {/* Walking Course Guide (Only for 팝업스토어 or all) */}
-                  {(selectedCategory === 'popup' || selectedCategory === 'all') && (
-                    <SeongsuCourseGuide
-                      onSelectEvent={(id) => {
-                        const target = mockEvents.find((e) => e.id === id) || mockEvents[0];
-                        setSelectedEvent(target);
-                      }}
-                      onTriggerConfetti={triggerConfetti}
-                    />
                   )}
 
                   {/* Bottom Quick Card: Ticketbook & Recap Banner */}
@@ -505,7 +586,7 @@ export default function Home() {
         {/* ================= VIEW 2: 일정 캘린더 (CALENDAR) ================= */}
         {activeTab === 'calendar' && (
           <CalendarView
-            events={mockEvents}
+            events={events}
             onOpenEvent={(ev) => setSelectedEvent(ev)}
           />
         )}
@@ -513,7 +594,7 @@ export default function Home() {
         {/* ================= VIEW 3: 지도 탐색 (MAP / NEARBY) ================= */}
         {activeTab === 'map' && (
           <NearbyView
-            events={mockEvents}
+            events={events}
             onOpenEvent={(ev) => setSelectedEvent(ev)}
             wishlist={wishlist}
             onToggleWishlist={toggleWishlist}
@@ -524,7 +605,7 @@ export default function Home() {
         {/* ================= VIEW 4: 모임 방 (GATHERINGS / 언제 볼래) ================= */}
         {activeTab === 'gatherings' && (
           <GatheringsView
-            events={mockEvents}
+            events={events}
             onOpenEvent={(ev) => setSelectedEvent(ev)}
           />
         )}
@@ -540,7 +621,7 @@ export default function Home() {
             <TasteWorldcupModal
               isOpen={true}
               onClose={() => setActiveTab('explore')}
-              events={mockEvents}
+              events={events}
               onOpenEvent={(ev) => setSelectedEvent(ev)}
             />
           </div>
@@ -549,11 +630,11 @@ export default function Home() {
         {/* ================= VIEW 7: 취소표 대기 (WAITLIST) ================= */}
         {activeTab === 'waitlist' && (
           <WaitlistView
-            events={mockEvents}
+            events={events}
             onOpenEvent={(ev) => setSelectedEvent(ev)}
             onInstantBook={() => {
-              const jekyll = mockEvents.find((e) => e.id === 20) || mockEvents[0];
-              setBookingFlowEvent(jekyll);
+              const target = events.find((e) => e.bookingType === 'seat');
+              if (target) setBookingFlowEvent(target);
             }}
           />
         )}
@@ -561,7 +642,7 @@ export default function Home() {
         {/* ================= VIEW 8: 관심 목록 (WISHLIST) ================= */}
         {activeTab === 'wishlist' && (
           <WishlistView
-            events={mockEvents}
+            events={events}
             wishlist={wishlist}
             onToggleWishlist={toggleWishlist}
             onOpenEvent={(ev) => setSelectedEvent(ev)}
@@ -573,7 +654,7 @@ export default function Home() {
         {/* ================= VIEW 9: 통합 검색 (SEARCH - 화면 중앙 전환) ================= */}
         {activeTab === 'search' && (
           <SearchView
-            events={mockEvents}
+            events={events}
             onOpenDetail={(target) => {
               setSelectedEvent(target);
               window.scrollTo({ top: 0, behavior: 'instant' });
@@ -646,7 +727,7 @@ export default function Home() {
       <TasteWorldcupModal
         isOpen={tasteWorldcupOpen}
         onClose={() => setTasteWorldcupOpen(false)}
-        events={mockEvents}
+        events={events}
         onOpenEvent={(ev) => {
           setTasteWorldcupOpen(false);
           setSelectedEvent(ev);
@@ -666,7 +747,7 @@ export default function Home() {
         onClose={() => setAuthModalOpen(false)}
         initialTab={authModalTab}
         onLoginSuccess={(user) => {
-          setCurrentUser({ ...user, role: user.role === 'organizer' ? 'organizer' : 'user' });
+          setCurrentUser(user);
           setAuthModalOpen(false);
           triggerConfetti();
         }}
@@ -678,7 +759,7 @@ export default function Home() {
       {/* Footer */}
       <footer className="mt-auto border-t border-stone-200 bg-white py-6 px-4 text-center text-xs text-stone-500 space-y-1">
         <p className="font-bold text-stone-800">
-          팝콘 (POP-CON: Pop &amp; Connect) — C팀_팝콘_기능설계서_v1.6 기반 컬처 플랫폼 목업
+          팝콘 (POP-CON: Pop &amp; Connect)
         </p>
         <p className="text-[11px] text-stone-400">
           공연 · 영화 · 전시 · 팝업스토어 · 콜라보카페 · 축제 통합 예매 &amp; 실시간 동행

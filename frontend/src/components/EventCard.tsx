@@ -27,26 +27,37 @@ export const EventCard: React.FC<EventCardProps> = ({
       <div>
         {/* Poster Container */}
         <div className="aspect-[4/3] w-full overflow-hidden bg-stone-100 relative border-b-2 border-stone-900">
-          <img
-            src={event.imageUrl}
-            alt={event.title}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ease-out"
-          />
+          {event.imageUrl ? (
+            <img
+              src={event.imageUrl}
+              alt={event.title}
+              loading="lazy"
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ease-out"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-stone-400 font-black text-sm">
+              {event.categoryName}
+            </div>
+          )}
 
           {/* Solid Pastel Badges */}
           <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-20">
-            <span
-              className="px-2 py-0.5 rounded-md text-[10px] font-black border border-stone-900"
-              style={{ backgroundColor: event.dDayBg, color: event.dDayText }}
-            >
-              {event.dDay}
-            </span>
-            <span
-              className="px-2 py-0.5 rounded-md text-[10px] font-bold border border-stone-900"
-              style={{ backgroundColor: event.badgeBg, color: event.badgeText }}
-            >
-              {event.badge}
-            </span>
+            {event.dDay && (
+              <span
+                className="px-2 py-0.5 rounded-md text-[10px] font-black border border-stone-900"
+                style={{ backgroundColor: event.dDayBg, color: event.dDayText }}
+              >
+                {event.dDay}
+              </span>
+            )}
+            {event.badge && (
+              <span
+                className="px-2 py-0.5 rounded-md text-[10px] font-bold border border-stone-900"
+                style={{ backgroundColor: event.badgeBg, color: event.badgeText }}
+              >
+                {event.badge}
+              </span>
+            )}
           </div>
 
           {/* Wishlist Button */}
@@ -67,8 +78,8 @@ export const EventCard: React.FC<EventCardProps> = ({
 
           {/* Ranking if present */}
           {event.ranking && (
-            <div className="absolute bottom-2 left-2.5 font-black text-xl text-white font-mono z-10 leading-none">
-              0{event.ranking}
+            <div className="absolute bottom-2 left-2.5 font-black text-xl text-white font-mono z-10 leading-none drop-shadow">
+              {String(event.ranking).padStart(2, '0')}
             </div>
           )}
 
@@ -83,24 +94,28 @@ export const EventCard: React.FC<EventCardProps> = ({
         {/* Card Body */}
         <div className="p-4 space-y-2 text-left">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-stone-600 bg-stone-100 px-2 py-0.5 rounded border border-stone-200 text-[11px]">
-              {event.categoryName} · {event.location}
+            <span className="font-bold text-stone-600 bg-stone-100 px-2 py-0.5 rounded border border-stone-200 text-[11px] truncate">
+              {[event.genreName ?? event.categoryName, event.location].filter(Boolean).join(' · ')}
             </span>
-            <span className="font-black text-stone-900 text-xs">
-              {event.price}
-            </span>
+            {event.price && (
+              <span className="font-black text-stone-900 text-xs flex-shrink-0 ml-2">
+                {event.price}
+              </span>
+            )}
           </div>
 
           <h3 className="font-black text-sm sm:text-base text-stone-900 leading-snug group-hover:text-stone-700 transition-colors line-clamp-1">
             {event.title}
           </h3>
 
-          <p className="text-xs text-stone-500 line-clamp-1">
-            {event.desc}
-          </p>
+          {event.date && (
+            <p className="text-xs text-stone-500 line-clamp-1">
+              {event.date}
+            </p>
+          )}
 
           <div className="flex items-center justify-between pt-1 text-[11px] text-stone-500">
-            <span className="truncate">📍 {event.spot}</span>
+            {event.spot && <span className="truncate">📍 {event.spot}</span>}
             {event.waitingCount !== undefined && event.waitingCount > 0 && (
               <span className="flex items-center gap-0.5 text-rose-600 font-bold flex-shrink-0">
                 <Clock className="w-3 h-3" /> 대기 {event.waitingCount}팀
@@ -120,20 +135,23 @@ export const EventCard: React.FC<EventCardProps> = ({
           className="flex-1 py-2 px-3 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-all active:translate-x-0.5 active:translate-y-0.5"
         >
           <Ticket className="w-3.5 h-3.5" />
-          <span>{event.hasSeating ? '좌석예매' : '예약·신청'}</span>
+          <span>{event.bookingType === 'info' ? '상세·예매처 보기' : event.hasSeating ? '좌석예매' : '예약·신청'}</span>
         </button>
 
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onBookGroup?.(e);
-          }}
-          title="친구와 함께 좌석을 고르고 각자 결제"
-          className="py-2 px-2.5 rounded-lg bg-white hover:bg-stone-100 text-stone-800 border border-stone-900 text-xs font-bold flex items-center gap-1 transition-all active:translate-x-0.5 active:translate-y-0.5"
-        >
-          <Users className="w-3.5 h-3.5 text-purple-600" />
-          <span>동행</span>
-        </button>
+        {/* 그룹 예매(T-20)는 선착순 지정석 회차에서만 (AGENTS.md 5-6) */}
+        {event.bookingType === 'seat' && onBookGroup && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onBookGroup(e);
+            }}
+            title="친구와 함께 좌석을 고르고 각자 결제"
+            className="py-2 px-2.5 rounded-lg bg-white hover:bg-stone-100 text-stone-800 border border-stone-900 text-xs font-bold flex items-center gap-1 transition-all active:translate-x-0.5 active:translate-y-0.5"
+          >
+            <Users className="w-3.5 h-3.5 text-purple-600" />
+            <span>동행</span>
+          </button>
+        )}
       </div>
     </div>
   );
