@@ -19,6 +19,9 @@ public interface MemberMapper {
 
     int insert(Member member);
 
+    /** [M-10] 이메일 인증 완료 */
+    int updateEmailVerified(Long memberId);
+
     /** 로그인 성공: 실패 횟수·잠금 초기화 */
     int updateLoginSuccess(@Param("memberId") Long memberId, @Param("now") LocalDateTime now);
 

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "popcon-local-db",
+      "runtimeExecutable": "C:\\Program Files\\Git\\bin\\bash.exe",
+      "runtimeArgs": ["C:/Users/4902p/AppData/Local/Temp/claude/c03967c10b0e16ab/99d4a327-9614-477b-bd4c-915b245b2610/scratchpad/run-local.sh"],
+      "port": 8081
+    }
+  ]
+}

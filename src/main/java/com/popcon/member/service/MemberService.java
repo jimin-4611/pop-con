@@ -17,10 +17,13 @@ public class MemberService {
 
     private final MemberMapper memberMapper;
     private final PasswordEncoder passwordEncoder;
+    private final EmailVerificationService emailVerificationService;
 
-    public MemberService(MemberMapper memberMapper, PasswordEncoder passwordEncoder) {
+    public MemberService(MemberMapper memberMapper, PasswordEncoder passwordEncoder,
+                         EmailVerificationService emailVerificationService) {
         this.memberMapper = memberMapper;
         this.passwordEncoder = passwordEncoder;
+        this.emailVerificationService = emailVerificationService;
     }
 
     public boolean isLoginIdTaken(String loginId) {
@@ -32,8 +35,8 @@ public class MemberService {
     }
 
     /**
-     * 회원가입. 아이디·이메일 중복은 UNIQUE 키가 최종 판정한다 (동시 가입 대비).
-     * TODO(확인 필요): 가입 인증 메일(email_verification, purpose=SIGNUP) 발송은 SMTP 설정 후 추가.
+     * [M-01] 회원가입. 아이디·이메일 중복은 UNIQUE 키가 최종 판정한다 (동시 가입 대비).
+     * [M-10] 같은 트랜잭션에서 인증 메일을 발송함에 넣고, 커밋 후 발송한다.
      *
      * @throws DuplicateMemberException 아이디나 이메일이 이미 쓰이는 경우
      */
@@ -50,6 +53,7 @@ public class MemberService {
         } catch (DuplicateKeyException e) {
             throw new DuplicateMemberException("이미 사용 중인 아이디 또는 이메일입니다.", e);
         }
+        emailVerificationService.issueSignupVerification(member);
         return member.getMemberId();
     }
 

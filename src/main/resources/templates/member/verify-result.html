@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout/fragments :: head('이메일 인증')}"></head>
+<body>
+<header th:replace="~{layout/fragments :: header}"></header>
+
+<!-- [M-10] 인증 링크 결과 -->
+<main class="container">
+    <section class="panel auth-wrap" th:switch="${result}">
+        <th:block th:case="'VERIFIED'">
+            <h1 style="margin:0 0 8px;font-size:24px">인증이 끝났어요 🎉</h1>
+            <p class="muted" style="margin:0 0 20px">이제 예매와 추첨 응모를 할 수 있습니다.</p>
+        </th:block>
+        <th:block th:case="'ALREADY_VERIFIED'">
+            <h1 style="margin:0 0 8px;font-size:24px">이미 인증된 계정이에요</h1>
+            <p class="muted" style="margin:0 0 20px">따로 할 일은 없습니다.</p>
+        </th:block>
+        <th:block th:case="'EXPIRED'">
+            <h1 style="margin:0 0 8px;font-size:24px">링크 유효 시간이 지났어요</h1>
+            <p class="muted" style="margin:0 0 20px">로그인한 뒤 인증 메일을 다시 받아 주세요.</p>
+        </th:block>
+        <th:block th:case="*">
+            <h1 style="margin:0 0 8px;font-size:24px">쓸 수 없는 링크예요</h1>
+            <p class="muted" style="margin:0 0 20px">이미 사용했거나, 메일을 다시 받아서 무효가 된 링크입니다. 가장 최근에 받은 메일의 링크를 눌러 주세요.</p>
+        </th:block>
+
+        <a th:if="${loggedIn and (result == 'EXPIRED' or result == 'INVALID')}"
+           th:href="@{/my/verify-email}" class="btn btn-block">인증 메일 다시 받기</a>
+        <a th:if="${!loggedIn}" th:href="@{/login}" class="btn btn-block">로그인</a>
+        <a th:if="${loggedIn and (result == 'VERIFIED' or result == 'ALREADY_VERIFIED')}"
+           th:href="@{/}" class="btn btn-block">홈으로</a>
+    </section>
+</main>
+
+<footer th:replace="~{layout/fragments :: footer}"></footer>
+</body>
+</html>

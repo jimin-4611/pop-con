@@ -48,6 +48,14 @@
             </th:block>
         </div>
     </div>
+    <!-- [M-10] 이메일 미인증 안내 -->
+    <div style="max-width:1040px;margin:0 auto;padding:0 16px" sec:authorize="isAuthenticated()"
+         th:if="${#authentication.principal instanceof T(com.popcon.member.security.LoginMember) and !#authentication.principal.emailVerified}">
+        <p class="notice" style="margin:8px 0">
+            이메일 인증을 마쳐야 예매할 수 있어요.
+            <a th:href="@{/my/verify-email}" style="font-weight:700;color:inherit">인증 메일 확인하기 →</a>
+        </p>
+    </div>
 </header>
 
 <!-- 포스터: 이미지가 없으면 카테고리 색 + 이름 -->

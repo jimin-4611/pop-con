@@ -1,6 +1,8 @@
 package com.popcon.member.controller;
 
+import com.popcon.common.constant.Policy;
 import com.popcon.member.dto.SignupForm;
+import com.popcon.member.service.EmailVerificationService;
 import com.popcon.member.service.MemberService;
 import jakarta.validation.Valid;
 import org.springframework.stereotype.Controller;
@@ -12,14 +14,16 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-/** 회원가입·로그인 화면. TODO(확인 필요): 기능 ID(M-xx) 확인 후 주석 보완 */
+/** [M-01] 회원가입, [M-02] 로그인 화면 */
 @Controller
 public class MemberController {
 
     private final MemberService memberService;
+    private final EmailVerificationService emailVerificationService;
 
-    public MemberController(MemberService memberService) {
+    public MemberController(MemberService memberService, EmailVerificationService emailVerificationService) {
         this.memberService = memberService;
+        this.emailVerificationService = emailVerificationService;
     }
 
     @GetMapping("/login")
@@ -61,7 +65,12 @@ public class MemberController {
             binding.reject("duplicate", e.getMessage());
             return "member/signup";
         }
-        redirect.addFlashAttribute("notice", "가입이 끝났습니다. 로그인해 주세요.");
+        if (emailVerificationService.isEnabled()) {
+            redirect.addFlashAttribute("notice", "가입이 끝났습니다. " + form.getEmail().trim().toLowerCase()
+                    + " 로 보낸 인증 메일의 링크를 " + Policy.EMAIL_TOKEN_MINUTES + "분 안에 눌러 주세요. (인증 전에는 예매할 수 없습니다)");
+        } else {
+            redirect.addFlashAttribute("notice", "가입이 끝났습니다. 로그인해 주세요. (개발 모드: 이메일 인증 생략)");
+        }
         return "redirect:/login";
     }
 }

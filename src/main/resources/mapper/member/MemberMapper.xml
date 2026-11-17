@@ -32,6 +32,13 @@
         VALUES (#{loginId}, #{password}, #{name}, #{nickname}, #{email}, 0, 'ROLE_USER', 'ACTIVE')
     </insert>
 
+    <update id="updateEmailVerified">
+        UPDATE member
+           SET email_verified = 1
+         WHERE member_id = #{memberId}
+           AND status != 'WITHDRAWN'
+    </update>
+
     <update id="updateLoginSuccess">
         UPDATE member
            SET fail_count = 0,

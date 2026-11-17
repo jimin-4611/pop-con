@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout/fragments :: head('이메일 인증')}"></head>
+<body>
+<header th:replace="~{layout/fragments :: header}"></header>
+
+<!-- [M-10] 인증 상태와 재발송 -->
+<main class="container">
+    <section class="panel auth-wrap">
+        <h1 style="margin:0 0 8px;font-size:24px">이메일 인증</h1>
+
+        <div class="alert alert-ok" th:if="${notice}" th:text="${notice}" style="margin-bottom:14px">안내</div>
+        <div class="alert alert-error" th:if="${errorMessage}" th:text="${errorMessage}" style="margin-bottom:14px">오류</div>
+
+        <th:block th:if="${verified}">
+            <p class="muted" style="margin:0 0 20px">인증을 마친 계정입니다. 예매와 추첨 응모를 할 수 있어요.</p>
+            <a th:href="@{/}" class="btn btn-block">홈으로</a>
+        </th:block>
+
+        <th:block th:unless="${verified}">
+            <p class="muted" style="margin:0 0 20px">
+                가입할 때 적은 이메일로 인증 링크를 보냈어요. 링크는 <span th:text="${minutes}">30</span>분 동안 쓸 수 있습니다.
+                메일이 없으면 스팸함도 확인해 주세요.
+            </p>
+            <form th:action="@{/my/verify-email/resend}" method="post">
+                <button class="btn btn-block" type="submit">인증 메일 다시 받기</button>
+            </form>
+            <p class="muted" th:if="${waitSeconds > 0}" style="margin:10px 0 0;font-size:13px;text-align:center">
+                <span th:text="${waitSeconds}">60</span>초 뒤에 다시 보낼 수 있어요.
+            </p>
+        </th:block>
+    </section>
+</main>
+
+<footer th:replace="~{layout/fragments :: footer}"></footer>
+</body>
+</html>

@@ -26,7 +26,7 @@ public class SecurityConfig {
                                                    LoginFailureHandler failureHandler) throws Exception {
         http
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/", "/events/**", "/signup", "/login",
+                .requestMatchers("/", "/events/**", "/signup", "/login", "/verify-email",
                                  "/css/**", "/js/**", "/images/**", "/favicon.ico", "/error").permitAll()
                 .requestMatchers("/admin/**").hasRole("ADMIN")
                 .requestMatchers("/partner/**").hasRole("PARTNER")
