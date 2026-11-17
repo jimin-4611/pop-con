@@ -43,7 +43,7 @@ function render(snapshot) {
         IDLE: '버튼을 눌러 100명 등록을 시작하세요.',
         PREPARING: `테스트 계정 로그인 준비 중 · ${snapshot.prepared}/100`,
         RUNNING: 'Spring에 등록 요청 100건을 보내고 있어요.',
-        FINISHED: '동시 등록이 끝났어요. 대기자가 입장하는 모습을 확인하세요.',
+        FINISHED: snapshot.openingNote || '동시 등록이 끝났어요.',
         ERROR: '실행에 실패했어요.',
     }[snapshot.phase];
     if (phase.textContent !== description) phase.textContent = description;

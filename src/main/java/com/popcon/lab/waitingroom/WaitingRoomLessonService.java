@@ -80,6 +80,31 @@ public class WaitingRoomLessonService {
         return null;
 
     }
+
+    public int admitUpTo(long roomId , int maxPeople){ //1회차에 roomid에 maxpeople 만큼
+        int admited = 0;
+
+        while (admited < maxPeople) {
+        String token = settoken(roomId);
+
+        if (token == null) {
+            break;
+        }
+
+        admited++;
+    }
+    return admited;
+
+    }
+    
+    public int accessPeople(long roomId, int countpeople){
+        int admited = 0;
+        for(int i= 0; i< countpeople; i++){
+            String token = settoken(roomId);
+        }
+        return admited;
+    }
+
     public boolean hasadmit(String memberId , long roomId){
         String entryKey = "study:entry:" + roomId + ":" + memberId; // 엔트리에 룸아이다와 멤버아이디를 전달
         String token = redis.opsForValue().get(entryKey); //토큰값이있는지 확인

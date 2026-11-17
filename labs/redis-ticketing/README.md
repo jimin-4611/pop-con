@@ -55,7 +55,7 @@ docker compose up -d --wait redis
 .\gradlew.bat bootRun --args="--spring.profiles.active=local,waiting-room-practice --server.port=8081"
 ```
 
-[Spring 대기실 테스트](http://localhost:8081/)를 열고 기본 계정 `user`와 Spring 실행 콘솔에 나온 임시 비밀번호로 로그인합니다. 42번 회차에 대기 등록한 뒤, 응답 JSON과 다음 조회 시간을 확인합니다. 서버의 입장 처리 작업이 토큰을 발급하면 화면이 `ADMITTED`로 바뀌고 자동 조회가 멈춥니다.
+[Spring 대기실 테스트](http://localhost:8081/)를 열고 기본 계정 `user`와 Spring 실행 콘솔에 나온 임시 비밀번호로 로그인합니다. 42번 회차에 대기 등록하고, 오른쪽의 **오픈 예약**에서 한국 시각을 입력합니다. 오픈 시 최대 50명, 이후 8초 간격으로 최대 8명씩 입장합니다. 입장 토큰을 받으면 화면이 `ADMITTED`로 바뀌고 자동 조회가 멈춥니다. 예약은 Spring 서버 메모리에 저장됩니다.
 
 ## 100명 동시 등록을 화면으로 보기
 
@@ -76,4 +76,4 @@ $env:POPCON_LOAD_TEST_PASSWORD = '로컬-테스트-비밀번호'
 npm run load:visual
 ```
 
-[동시 등록 화면](http://127.0.0.1:8092)에서 **100명 동시 등록**을 누릅니다. 테스트 계정의 로그인을 마친 뒤 실제 Spring 등록 API를 동시에 호출합니다. `p95`는 성공한 등록 요청의 응답 시간 중 95%가 들어가는 시간입니다. 화면과 Spring을 종료한 뒤 `docker stop popcon-visual-load-redis`로 테스트 Redis도 종료할 수 있습니다.
+[동시 등록 화면](http://127.0.0.1:8092)에서 **100명 동시 등록**을 누릅니다. 테스트 계정의 로그인을 마친 뒤 실제 Spring 등록 API를 동시에 호출합니다. 등록이 끝나면 잠시 뒤 오픈하도록 예약하고, 이미 열린 회차는 정기 입장을 이어갑니다. 초기 50명 입장을 다시 관찰하려면 테스트 Spring 서버를 재시작합니다. `p95`는 성공한 등록 요청의 응답 시간 중 95%가 들어가는 시간입니다. 화면과 Spring을 종료한 뒤 `docker stop popcon-visual-load-redis`로 테스트 Redis도 종료할 수 있습니다.
