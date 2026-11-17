@@ -1,0 +1,60 @@
+package com.popcon.lab.waitingroom;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+class WaitingRoomAdmissionSchedulerTest {
+
+    @Test
+    @Timeout(10)
+    void opensOnceWhenDueAndAdmitsRegularBatchesAfterEightSeconds() throws Exception {
+        var service = mock(WaitingRoomLessonService.class);
+        var clock = mock(Clock.class);
+        var scheduler = new WaitingRoomAdmissionScheduler(service, clock);
+        var opening = Instant.parse("2026-11-18T04:00:00Z");
+
+        when(clock.instant()).thenReturn(opening.minusMillis(1));
+        assertThat(scheduler.scheduleOpening(opening)).isTrue();
+        scheduler.admitBatch();
+        verifyNoInteractions(service);
+
+        when(clock.instant()).thenReturn(opening);
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var calls = IntStream.range(0, 100).mapToObj(i -> executor.submit(() -> {
+                start.await();
+                scheduler.admitBatch();
+                return null;
+            })).toList();
+            start.countDown();
+            for (Future<?> call : calls) {
+                call.get();
+            }
+        }
+        verify(service).admitUpTo(42L, 50);
+        assertThat(scheduler.scheduleOpening(opening.plusSeconds(60))).isFalse();
+
+        when(clock.instant()).thenReturn(opening.plusSeconds(7));
+        scheduler.admitBatch();
+        verifyNoMoreInteractions(service);
+
+        when(clock.instant()).thenReturn(opening.plusSeconds(8));
+        scheduler.admitBatch();
+        scheduler.admitBatch();
+        verify(service).admitUpTo(42L, 8);
+        verifyNoMoreInteractions(service);
+    }
+}

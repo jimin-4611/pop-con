@@ -53,6 +53,13 @@ a:focus-visible, button:focus-visible { outline: 3px solid #8f76ed; outline-offs
 .actions .secondary:disabled { opacity: .55; }
 .error { margin-top: 8px; color: #9c3225; font-size: .75rem; line-height: 1.45; }
 
+.opening { display: grid; gap: 6px; margin: 9px 0 18px; padding-bottom: 15px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: .76rem; }
+.opening > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.opening input, .opening button { min-height: 35px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: #513b7a; font: inherit; }
+.opening input { min-width: 0; flex: 1 1 auto; }
+.opening button { font-weight: 750; }
+.opening button:disabled { opacity: .55; }
+
 .response { margin: 14px 0 17px; overflow: hidden; border-radius: 11px; background: #241d34; color: #f1e9ff; }
 .response > code { display: block; padding: 8px 11px; background: #332747; color: #dccafa; font-size: .73rem; }
 .response pre { min-height: 96px; margin: 0; padding: 10px 12px; color: #bdecd7; font: .76rem/1.55 'IBM Plex Mono', Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }

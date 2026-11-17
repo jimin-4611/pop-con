@@ -25,6 +25,7 @@ await redis.connect();
 let phase = 'IDLE';
 let prepared = 0;
 let errorMessage = '';
+let openingNote = '';
 const results = new Map();
 
 function springRequest(path, options = {}) {
@@ -80,6 +81,7 @@ async function run() {
     phase = 'PREPARING';
     prepared = 0;
     errorMessage = '';
+    openingNote = '';
     results.clear();
     try {
         await redis.zRem(queue, users);
@@ -96,6 +98,21 @@ async function run() {
 
         phase = 'RUNNING';
         await Promise.all(sessions.map(register));
+        if ([...results.values()].some(result => result.success)) {
+            const opensAt = new Date(Date.now() + 2_000).toISOString();
+            const opening = await springRequest(`${room}/opening`, {
+                method: 'POST',
+                headers: { ...sessions[0].headers, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ opensAt }),
+            });
+            await opening.arrayBuffer();
+            if (!opening.ok && opening.status !== 409) {
+                throw new Error(`42번 회차 오픈 예약에 실패했어요. HTTP ${opening.status}`);
+            }
+            openingNote = opening.ok
+                ? '오픈을 예약했어요. 첫 입장은 최대 50명입니다.'
+                : '이미 열린 회차에서 정기 입장을 이어갑니다.';
+        }
         phase = 'FINISHED';
     } catch (error) {
         phase = 'ERROR';
@@ -118,7 +135,7 @@ async function snapshot() {
     const p95 = times.length ? Math.round(times[Math.ceil(times.length * 0.95) - 1]) : null;
 
     return {
-        phase, prepared, errorMessage, members, p95,
+        phase, prepared, errorMessage, openingNote, members, p95,
         registered: succeeded.length,
         failed: results.size - succeeded.length,
         waiting: members.filter(member => member.state === 'WAITING').length,

@@ -14,6 +14,10 @@ const refresh = document.querySelector('#refresh');
 const errorMessage = document.querySelector('#error');
 const responseBody = document.querySelector('#response');
 const activity = document.querySelector('#activity');
+const openingForm = document.querySelector('#opening');
+const openingTime = document.querySelector('#opens-at');
+const schedule = document.querySelector('#schedule');
+const openingNote = document.querySelector('#opening-note');
 
 let currentStatus;
 let csrf;
@@ -24,6 +28,7 @@ let nextPollAt = 0;
 function updateButtons() {
     join.disabled = busy || !csrf || currentStatus?.state !== 'IDLE';
     refresh.disabled = busy;
+    schedule.disabled = busy || !csrf;
 }
 
 function showMessage(text) {
@@ -122,5 +127,22 @@ join.addEventListener('click', () => run(async () => {
     await readStatus();
 }));
 refresh.addEventListener('click', () => run(readStatus));
+openingForm.addEventListener('submit', event => {
+    event.preventDefault();
+    run(async () => {
+        const opensAt = new Date(`${openingTime.value}+09:00`).toISOString();
+        const response = await request('/opening', {
+            method: 'POST',
+            headers: { ...csrf, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ opensAt }),
+        });
+        const booking = await response.json();
+        const formatted = new Intl.DateTimeFormat('ko-KR', {
+            timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'medium', hour12: false,
+        }).format(new Date(booking.opensAt));
+        openingNote.textContent = `${formatted} 오픈 예약 완료`;
+        await readStatus();
+    });
+});
 setInterval(tickCountdown, 250);
 run(readStatus);

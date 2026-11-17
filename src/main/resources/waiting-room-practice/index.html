@@ -44,6 +44,15 @@
       </section>
 
       <aside class="card diagnostics" aria-labelledby="diagnostics-heading">
+        <h2 id="opening-heading">42번 회차 오픈 예약</h2>
+        <form id="opening" class="opening" aria-labelledby="opening-heading">
+          <label for="opens-at">오픈 시각 (한국 시간)</label>
+          <div>
+            <input id="opens-at" type="datetime-local" step="1" required>
+            <button id="schedule" class="secondary" type="submit" disabled>오픈 예약</button>
+          </div>
+          <p id="opening-note" role="status">첫 입장은 최대 50명, 이후 8초마다 최대 8명입니다.</p>
+        </form>
         <h2 id="diagnostics-heading">Spring 응답 확인</h2>
         <div class="response">
           <code>GET /42/status</code>
