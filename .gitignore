@@ -11,3 +11,6 @@ build/
 /frontend/.vite/
 /frontend/.env*
 *.tsbuildinfo
+.classpath
+.project
+.settings/

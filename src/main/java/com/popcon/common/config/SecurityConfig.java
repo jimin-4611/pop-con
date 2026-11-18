@@ -61,6 +61,9 @@ public class SecurityConfig {
                 // React 빌드 결과물 (test01)
                 .requestMatchers(HttpMethod.GET, "/", "/popspot", "/popspot/**").permitAll()
                 .requestMatchers(HttpMethod.HEAD, "/", "/popspot", "/popspot/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/events", "/events/**", "/signup",
+                        "/css/**", "/js/**", "/images/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/signup").permitAll()
                 // 행사 조회 (C, D 파트) - 비회원 공개
                 .requestMatchers(HttpMethod.GET, "/api/events/**", "/api/regions/**").permitAll()
                 // 로그인·가입·이메일 인증 (M-01, M-02, M-10)
@@ -74,6 +77,8 @@ public class SecurityConfig {
                 .csrfTokenRequestHandler(csrfHandler))
             // 대기실 실습 화면용 기본 로그인 폼 (아이디 = member.login_id)
             .formLogin(form -> form
+                .loginPage("/login")
+                .usernameParameter("loginId")
                 .successHandler(successHandler)
                 .failureHandler(failureHandler)
                 .permitAll())

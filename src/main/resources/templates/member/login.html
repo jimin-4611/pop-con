@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout/fragments :: head('로그인')}"></head>
+<body>
+<header th:replace="~{layout/fragments :: header}"></header>
+
+<main class="container">
+    <section class="panel auth-wrap">
+        <h1 style="margin:0 0 4px;font-size:24px">로그인</h1>
+        <p class="muted" style="margin:0 0 20px">팝콘 계정으로 로그인하세요.</p>
+
+        <div class="alert alert-ok" th:if="${notice}" th:text="${notice}" style="margin-bottom:14px">안내</div>
+        <div class="alert alert-error" th:if="${errorMessage}" th:text="${errorMessage}" style="margin-bottom:14px">오류</div>
+
+        <form class="form" th:action="@{/login}" method="post">
+            <label>아이디
+                <input type="text" name="loginId" autocomplete="username" maxlength="20" required autofocus>
+            </label>
+            <label>비밀번호
+                <input type="password" name="password" autocomplete="current-password" maxlength="64" required>
+            </label>
+            <button class="btn btn-block" type="submit">로그인</button>
+        </form>
+        <p class="muted" style="text-align:center;margin:18px 0 0;font-size:14px">
+            아직 회원이 아니신가요? <a th:href="@{/signup}" style="font-weight:700;color:var(--ink)">회원가입</a>
+        </p>
+    </section>
+</main>
+
+<footer th:replace="~{layout/fragments :: footer}"></footer>
+</body>
+</html>
