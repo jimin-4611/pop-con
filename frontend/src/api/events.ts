@@ -76,6 +76,21 @@ export async function fetchPopularEvents(signal?: AbortSignal): Promise<CultureE
   return list.map((dto) => toCultureEvent(dto));
 }
 
+/**
+ * [C-04] 캘린더: 그 달(month = yyyy-MM)과 기간이 겹치는 행사. 시작일 오름차순.
+ * category는 서버 코드(PERFORMANCE 등). 없으면 전체.
+ */
+export async function fetchCalendarEvents(
+  month: string,
+  category?: Exclude<EventCategory, 'all'>,
+  signal?: AbortSignal,
+): Promise<CultureEvent[]> {
+  const params = new URLSearchParams({ month });
+  if (category) params.set('category', category.toUpperCase());
+  const list = await apiFetch<EventSummaryDto[]>(`/api/events/calendar?${params}`, { signal });
+  return list.map((dto) => toCultureEvent(dto));
+}
+
 export function fetchEventDetail(id: number, signal?: AbortSignal): Promise<EventDetailDto> {
   return apiFetch<EventDetailDto>(`/api/events/${id}`, { signal });
 }

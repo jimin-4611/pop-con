@@ -586,7 +586,6 @@ export default function Home() {
         {/* ================= VIEW 2: 일정 캘린더 (CALENDAR) ================= */}
         {activeTab === 'calendar' && (
           <CalendarView
-            events={events}
             onOpenEvent={(ev) => setSelectedEvent(ev)}
           />
         )}
