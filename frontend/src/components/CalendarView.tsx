@@ -128,7 +128,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent }) => {
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-100 border border-stone-300 text-xs font-bold text-stone-800">
               <CalIcon className="w-3.5 h-3.5 text-stone-700" />
-              <span>일정 캘린더 [C-04]</span>
+              <span>일정 캘린더</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight mt-1.5">
               날짜별 문화 일정 모아보기
