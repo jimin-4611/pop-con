@@ -2,6 +2,7 @@ package com.popcon.event.dto;
 
 import com.popcon.event.domain.Category;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 /** 행사 목록 카드 한 장 (event + venue + region 조인 결과) */
@@ -19,6 +20,9 @@ public class EventCard {
     private Integer maxPrice;
     private String priceText;
     private String venueName;
+    private String venueAddress;
+    private BigDecimal venueLat;
+    private BigDecimal venueLng;
     private String sidoName;
     private String sigunguName;
     private long viewCount;
@@ -66,6 +70,12 @@ public class EventCard {
     public void setPriceText(String priceText) { this.priceText = priceText; }
     public String getVenueName() { return venueName; }
     public void setVenueName(String venueName) { this.venueName = venueName; }
+    public String getVenueAddress() { return venueAddress; }
+    public void setVenueAddress(String venueAddress) { this.venueAddress = venueAddress; }
+    public BigDecimal getVenueLat() { return venueLat; }
+    public void setVenueLat(BigDecimal venueLat) { this.venueLat = venueLat; }
+    public BigDecimal getVenueLng() { return venueLng; }
+    public void setVenueLng(BigDecimal venueLng) { this.venueLng = venueLng; }
     public String getSidoName() { return sidoName; }
     public void setSidoName(String sidoName) { this.sidoName = sidoName; }
     public String getSigunguName() { return sigunguName; }

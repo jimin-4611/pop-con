@@ -6,7 +6,8 @@
     <sql id="cardColumns">
         e.event_id, e.title, e.category, g.name AS genre_name, e.sale_type, e.poster_url,
         e.start_date, e.end_date, e.min_price, e.max_price, e.price_text,
-        v.name AS venue_name, rs.name AS sido_name, rg.name AS sigungu_name,
+        v.name AS venue_name, v.address AS venue_address, v.lat AS venue_lat, v.lng AS venue_lng,
+        rs.name AS sido_name, rg.name AS sigungu_name,
         e.view_count, e.wish_count
     </sql>
 

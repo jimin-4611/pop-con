@@ -23,6 +23,11 @@ export interface CultureEvent {
   location: string;
   /** 장소 이름 (없으면 빈 문자열) */
   spot: string;
+  /** 장소 도로명 주소. 없으면 undefined */
+  venueAddress?: string;
+  /** 장소 위도·경도 (venue.lat/lng). 좌표가 없는 장소는 둘 다 undefined */
+  lat?: number;
+  lng?: number;
   /** 표시용 기간 "2026.11.14 - 2026.11.28" */
   date: string;
   /** yyyy-MM-dd */
