@@ -1,27 +1,20 @@
-import React, { useEffect, useState } from 'react';
-import {
-  ArrowLeft,
-  Heart,
-  Share2,
-  Calendar,
-  Ticket,
-  Clock,
-  MapPin,
-  Copy,
-  CheckCircle2,
-  ExternalLink,
-  Users,
-  Eye,
-  ShieldCheck,
-  Building2,
-} from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CultureEvent } from '../types';
+import {
+  ArrowLeft, MapPin, Ticket, Users, Clock, Share2, Heart, ShieldCheck, Check, Sparkles, Navigation,
+  Info, AlertCircle, ChevronRight, ChevronDown, ChevronUp, Bell, Copy, ExternalLink,
+} from 'lucide-react';
 import { EventDetailDto, badgeColors, fetchEventDetail } from '../api/events';
 
 /**
- * [C-05] 행사 상세 페이지. 서버 상세 API(/api/events/{id}) 데이터만 보여준다.
- * 수집 데이터에 없는 항목(설명, 관람 시간, 운영 시간 등)은 섹션째 숨긴다.
- * 수집 행사(외부 예매처 안내)는 예매처 링크로 보내고, 자체 판매(지정석·입장권) 행사만 예매 흐름을 연다.
+ * [C-05] 행사 상세 페이지.
+ * 원래 화면(포스터 → 타이틀 → 정보 그리드 → 상세/회차/오시는 길 탭 → 예매 영역)의 배치는 그대로 두고,
+ * 서버 상세 API(/api/events/{id})에 있는 값만 채운다. 데이터가 없는 칸은 자리만 두고 내용을 비운다.
+ *
+ * 비어 있는 칸과 이유
+ *  - 슬로건, 관람 유의사항, 교통·주차 안내: 저장하는 컬럼이 없음
+ *  - 회차·캐스팅 표, 관람일·회차 선택: event_schedule(회차) 데이터가 아직 없음 (T 파트)
+ *  - 티켓팅 오픈 카운트다운 화면: 오픈 시각 데이터가 없어 이번에 넣지 않음
  */
 interface EventDetailPageProps {
   event: CultureEvent;
@@ -29,21 +22,28 @@ interface EventDetailPageProps {
   onBookTickets: (event: CultureEvent) => void;
   onGroupBooking: (event: CultureEvent) => void;
   onWaitlistApply: (event: CultureEvent) => void;
-  isLiked: boolean;
-  onToggleLike: () => void;
+  isLiked?: boolean;
+  onToggleLike?: () => void;
 }
+
+/** 값이 없는 칸에 들어가는 표시 */
+const EMPTY = '-';
+
+const EmptyBox: React.FC<{ text?: string }> = ({ text = '등록된 정보가 없어요.' }) => (
+  <p className="text-[11.5px] text-stone-400 font-medium">{text}</p>
+);
 
 export const EventDetailPage: React.FC<EventDetailPageProps> = ({
   event,
   onBack,
   onBookTickets,
   onGroupBooking,
-  isLiked,
+  onWaitlistApply,
+  isLiked = false,
   onToggleLike,
 }) => {
   const [detail, setDetail] = useState<EventDetailDto | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState<'link' | 'addr' | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -58,277 +58,530 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
     return () => controller.abort();
   }, [event.id]);
 
-  const copy = async (text: string, kind: 'link' | 'addr') => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(kind);
-      setTimeout(() => setCopied(null), 1500);
-    } catch {
-      // 클립보드 권한이 없으면 조용히 무시
+  const [contentTab, setContentTab] = useState<'info' | 'schedule' | 'location'>(() => {
+    if (typeof window !== 'undefined') {
+      const tab = new URLSearchParams(window.location.search).get('tab');
+      if (tab === 'schedule' || tab === 'location' || tab === 'info') return tab;
     }
-  };
+    return 'info';
+  });
+  const [isPosterExpanded, setIsPosterExpanded] = useState<boolean>(false);
+  const [copied, setCopied] = useState(false);
+  const [addrCopied, setAddrCopied] = useState(false);
+
+  const isPerformance = event.category === 'performance';
+  const isMovie = event.category === 'movie';
+  const isPopup = event.category === 'popup';
+  const isOwnSale = event.bookingType === 'seat' || event.bookingType === 'slot';
 
   // 상세를 받기 전에는 목록 카드 정보로 먼저 그린다
   const title = detail?.title ?? event.title;
   const poster = detail?.posterUrl ?? event.imageUrl;
   const badge = detail?.badge ?? event.dDay;
-  const colors = badgeColors(badge);
+  const badgeColor = badgeColors(badge);
   const categoryText = [detail?.categoryLabel ?? event.categoryName, detail?.genreName ?? event.genreName]
     .filter(Boolean)
     .join(' · ');
-
-  const infoRows: { icon: React.ReactNode; label: string; value: string }[] = [];
   const period = detail?.periodLabel ?? event.date;
-  if (period) infoRows.push({ icon: <Calendar className="w-4 h-4" />, label: '기간', value: period });
   const price = detail ? detail.priceLabel : event.price;
-  if (price) infoRows.push({ icon: <Ticket className="w-4 h-4" />, label: '가격', value: price });
-  if (detail?.runningMinutes) {
-    infoRows.push({ icon: <Clock className="w-4 h-4" />, label: '관람 시간', value: `${detail.runningMinutes}분` });
-  }
-  if (detail?.ageRating) {
-    infoRows.push({ icon: <ShieldCheck className="w-4 h-4" />, label: '관람 등급', value: detail.ageRating });
-  }
-  if (detail?.organizerName) {
-    infoRows.push({ icon: <Building2 className="w-4 h-4" />, label: '주최', value: detail.organizerName });
-  }
-  if (detail?.saleTypeLabel) {
-    infoRows.push({ icon: <Ticket className="w-4 h-4" />, label: '예매 방식', value: detail.saleTypeLabel });
-  }
+  const saleTypeLabel = detail?.saleTypeLabel ?? (event.bookingType === 'info' ? '외부 예매처 / 정보 안내' : '');
 
-  const venue = detail?.venue;
+  // 러닝타임(공연) 또는 운영 시간(그 외): 서버 값이 있을 때만
+  const hours = detail?.operatingHours ?? [];
+  const hoursSummary = useMemo(() => {
+    const open = hours.filter((h) => h.openTime && h.closeTime);
+    if (open.length === 0) return null;
+    const ranges = new Set(open.map((h) => `${h.openTime!.slice(0, 5)} - ${h.closeTime!.slice(0, 5)}`));
+    return ranges.size === 1 ? [...ranges][0] : '요일별 상이';
+  }, [hours]);
+  const timeValue = detail?.runningMinutes ? `${detail.runningMinutes}분` : hoursSummary ?? EMPTY;
+
+  const venue = detail?.venue ?? null;
   const venueName = venue?.name ?? event.spot;
-  const mapQuery = encodeURIComponent(venue?.address ?? venueName ?? '');
-  const kakaoMapUrl =
-    venue?.lat != null && venue?.lng != null
-      ? `https://map.kakao.com/link/map/${encodeURIComponent(venue.name)},${venue.lat},${venue.lng}`
-      : `https://map.kakao.com/link/search/${mapQuery}`;
-  const naverMapUrl = `https://map.naver.com/p/search/${mapQuery}`;
-
+  const venueAddress = venue?.address ?? null;
+  const hasCoords = venue?.lat != null && venue?.lng != null;
+  const mapQuery = encodeURIComponent([venueName, venueAddress].filter(Boolean).join(' '));
   const bookingLinks = detail?.links ?? [];
-  const isOwnSale = event.bookingType === 'seat' || event.bookingType === 'slot';
+  const primaryLink = bookingLinks[0]?.url ?? detail?.sourceUrl ?? null;
+
+  const handleShare = () => {
+    navigator.clipboard?.writeText(window.location.href);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleCopyAddr = () => {
+    if (!venueAddress) return;
+    navigator.clipboard?.writeText(venueAddress);
+    setAddrCopied(true);
+    setTimeout(() => setAddrCopied(false), 2000);
+  };
 
   return (
-    <div className="space-y-6 pb-10">
-      {/* 상단 네비게이션 */}
-      <div className="flex items-center justify-between">
+    <div className="w-full max-w-2xl sm:max-w-3xl mx-auto py-1 space-y-3 select-none animate-in fade-in duration-200">
+      {/* 1. 상단 미니멀 네비게이션 */}
+      <div className="flex items-center justify-between pb-1.5 border-b border-stone-200/80">
         <button
           onClick={onBack}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border-2 border-stone-900 text-sm font-bold text-stone-800 hover:bg-stone-50"
+          className="flex items-center gap-1.5 text-stone-700 hover:text-stone-950 text-xs sm:text-sm font-bold transition-colors cursor-pointer group"
         >
-          <ArrowLeft className="w-4 h-4" /> 목록으로
+          <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-1" />
+          <span>둘러보기로 돌아가기</span>
         </button>
+
         <div className="flex items-center gap-2">
           <button
-            onClick={() => copy(window.location.href, 'link')}
-            className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border-2 border-stone-900 text-xs font-bold text-stone-700 hover:bg-stone-50"
+            onClick={handleShare}
+            className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-all cursor-pointer"
+            title="행사 링크 복사"
           >
-            {copied === 'link' ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
-            {copied === 'link' ? '복사됨' : '공유'}
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
+            <span>{copied ? '복사됨' : '공유'}</span>
           </button>
           <button
             onClick={onToggleLike}
-            title={isLiked ? '찜 해제' : '찜하기'}
-            className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border-2 border-stone-900 text-xs font-bold text-stone-700 hover:bg-stone-50"
+            className={`flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border ${
+              isLiked ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-stone-100 hover:bg-stone-200 text-stone-700 border-transparent'
+            }`}
           >
-            <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-rose-500 text-rose-500' : ''}`} />
-            찜
+            <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-rose-500 text-rose-500' : 'text-stone-400'}`} />
+            <span>{isLiked ? '찜 완료' : '찜'}</span>
           </button>
         </div>
       </div>
 
-      {/* 포스터 + 핵심 정보 */}
-      <section className="grid grid-cols-1 md:grid-cols-[280px_1fr] gap-6">
-        <div className="rounded-2xl border-2 border-stone-900 overflow-hidden bg-stone-100 aspect-[3/4] flex items-center justify-center">
-          {poster ? (
-            <img src={poster} alt={title} className="w-full h-full object-cover" />
-          ) : (
-            <span className="text-stone-400 font-black">{event.categoryName}</span>
+      {/* ================= 1단계: 대표 포스터 + 펼치기 토글 ================= */}
+      <div
+        className={`relative w-full rounded-2xl overflow-hidden bg-stone-950 border border-stone-200/80 select-none transition-[max-height] duration-700 ease-in-out ${
+          isPosterExpanded ? 'max-h-[1100px] sm:max-h-[1350px]' : 'max-h-48 sm:max-h-56'
+        }`}
+      >
+        {poster ? (
+          <img src={poster} alt={title} className="w-full h-auto object-cover object-top block select-none pointer-events-none" />
+        ) : (
+          <div className="w-full h-56 flex items-center justify-center text-stone-500 font-black">{event.categoryName}</div>
+        )}
+
+        <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/75 to-transparent pointer-events-none" />
+        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/40 to-transparent pointer-events-none" />
+
+        {/* Top Badges */}
+        <div className="absolute top-3 left-3.5 right-3.5 flex items-center justify-between z-10 pointer-events-none">
+          <div className="flex items-center gap-2">
+            {categoryText && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-black backdrop-blur-xs bg-white/85 text-stone-900">
+                {categoryText}
+              </span>
+            )}
+            {badge && (
+              <span
+                className="px-2 py-0.5 rounded-full font-mono text-xs font-bold backdrop-blur-xs"
+                style={{ backgroundColor: badgeColor.bg, color: badgeColor.text }}
+              >
+                {badge}
+              </span>
+            )}
+          </div>
+          {venueName && (
+            <span className="px-2 py-0.5 rounded-full bg-black/60 text-white text-xs font-mono font-medium backdrop-blur-xs truncate max-w-[50%]">
+              📍 {venueName}
+            </span>
           )}
         </div>
 
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {categoryText && (
-                <span className="px-2 py-0.5 rounded-md bg-stone-100 border border-stone-300 text-[11px] font-bold text-stone-700">
-                  {categoryText}
-                </span>
-              )}
-              {badge && (
-                <span
-                  className="px-2 py-0.5 rounded-md border border-stone-900 text-[11px] font-black"
-                  style={{ backgroundColor: colors.bg, color: colors.text }}
-                >
-                  {badge}
-                </span>
-              )}
+        {/* 실시간 현장 대기 (데이터가 있을 때만) */}
+        {!isPosterExpanded && event.waitingCount !== undefined && event.waitingCount > 0 && (
+          <div className="absolute bottom-3 left-3.5 z-10">
+            <div className="px-3 py-1 rounded-full bg-black/75 backdrop-blur-md text-white text-xs font-bold flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>실시간 현장 대기 <strong className="text-amber-300 font-black">{event.waitingCount}팀</strong></span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-stone-900 leading-snug">{title}</h1>
-            {venueName && (
-              <p className="flex items-center gap-1 text-sm text-stone-600 font-medium">
-                <MapPin className="w-4 h-4" /> {venueName}
-              </p>
-            )}
           </div>
+        )}
 
-          {infoRows.length > 0 && (
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {infoRows.map((row) => (
-                <div key={row.label} className="flex items-start gap-2 p-3 rounded-xl bg-white border-2 border-stone-900">
-                  <span className="text-stone-500 mt-0.5">{row.icon}</span>
-                  <div className="min-w-0">
-                    <dt className="text-[11px] font-bold text-stone-500">{row.label}</dt>
-                    <dd className="text-sm font-black text-stone-900 break-words">{row.value}</dd>
-                  </div>
-                </div>
-              ))}
-            </dl>
-          )}
+        {isPosterExpanded && (
+          <div className="absolute bottom-12 inset-x-4 z-10 flex flex-col items-center text-center space-y-1 text-white animate-in fade-in duration-300 pointer-events-none">
+            <div className="px-3 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/20 text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>OFFICIAL POSTER · 공식 포스터</span>
+            </div>
+            <p className="text-xs text-white/80 font-medium">{[title, venueName].filter(Boolean).join(' · ')}</p>
+          </div>
+        )}
 
-          {/* 예매 영역 */}
-          <div className="p-4 rounded-2xl bg-[#fef9c3] border-2 border-stone-900 space-y-3">
-            {isOwnSale ? (
-              <div className="flex flex-col sm:flex-row gap-2">
-                <button
-                  onClick={() => onBookTickets(event)}
-                  className="flex-1 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-black text-sm flex items-center justify-center gap-1.5"
-                >
-                  <Ticket className="w-4 h-4" /> 예매하기
-                </button>
-                {event.bookingType === 'seat' && (
-                  <button
-                    onClick={() => onGroupBooking(event)}
-                    className="py-3 px-4 rounded-xl bg-white border-2 border-stone-900 font-bold text-sm flex items-center justify-center gap-1.5"
-                  >
-                    <Users className="w-4 h-4 text-purple-600" /> 동행 예매
-                  </button>
+        {poster && (
+          <div className="absolute inset-x-0 bottom-2.5 flex justify-center z-20 pointer-events-auto">
+            <button
+              onClick={() => setIsPosterExpanded(!isPosterExpanded)}
+              className="group flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-black/75 hover:bg-black/90 text-white/90 hover:text-white backdrop-blur-md border border-white/30 text-[11px] font-bold transition-all cursor-pointer active:scale-95"
+              title={isPosterExpanded ? '포스터 접기' : '포스터 펼쳐보기'}
+            >
+              <span className="text-white/40 tracking-wider font-mono text-xs">──</span>
+              {isPosterExpanded ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5 text-amber-300" />
+                  <span>포스터 접기</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-3.5 h-3.5 text-amber-300 animate-bounce" />
+                  <span>공식 포스터 펼쳐보기</span>
+                </>
+              )}
+              <span className="text-white/40 tracking-wider font-mono text-xs">──</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* ================= 2단계: 행사 타이틀 + 슬로건 ================= */}
+      <div className="space-y-1 px-1">
+        <div className="flex items-center gap-2 text-xs font-bold text-stone-500">
+          <ShieldCheck className="w-4 h-4 text-emerald-600" />
+          <span>[C-05] {saleTypeLabel || EMPTY}</span>
+        </div>
+        <h1 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight leading-tight">{title}</h1>
+        {/* 슬로건: 저장 컬럼이 없어 비워 둠 */}
+        <div className="relative pl-3 border-l-2 border-amber-500 py-0.5 min-h-[1.5rem]" />
+      </div>
+
+      {error && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 flex items-center gap-1.5">
+          <AlertCircle className="w-4 h-4" /> {error}
+        </div>
+      )}
+
+      {/* ================= 3단계: 관람 기간, 가격, 러닝타임, 예매방식 그리드 ================= */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="p-2.5 rounded-xl bg-stone-100/90 border border-stone-200/80">
+          <span className="text-[10px] text-stone-500 block font-medium">관람 기간</span>
+          <span className="font-bold text-stone-900 text-xs sm:text-sm mt-0.5 block">{period || EMPTY}</span>
+        </div>
+        <div className="p-2.5 rounded-xl bg-stone-100/90 border border-stone-200/80">
+          <span className="text-[10px] text-stone-500 block font-medium">티켓 가격</span>
+          <span className="font-black text-stone-900 font-mono text-xs sm:text-sm mt-0.5 block">{price || EMPTY}</span>
+        </div>
+        <div className="p-2.5 rounded-xl bg-stone-100/90 border border-stone-200/80">
+          <span className="text-[10px] text-stone-500 block font-medium">{isPerformance ? '러닝타임' : '운영 시간'}</span>
+          <span className="font-bold text-stone-900 text-xs sm:text-sm mt-0.5 block">{timeValue}</span>
+        </div>
+        <div className="p-2.5 rounded-xl bg-stone-100/90 border border-stone-200/80">
+          <span className="text-[10px] text-stone-500 block font-medium">예매 방식</span>
+          <span className="font-bold text-stone-900 text-xs sm:text-sm mt-0.5 block">{saleTypeLabel || EMPTY}</span>
+        </div>
+      </div>
+
+      {/* ================= 4단계: 상세소개 / 회차 / 오시는 길 탭 ================= */}
+      <div className="space-y-2 pt-0.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1 p-1 bg-stone-100 rounded-xl border border-stone-200/60">
+            {([
+              ['info', <Info key="i" className="w-3.5 h-3.5" />, '행사 상세소개'],
+              ['schedule', <Clock key="c" className="w-3.5 h-3.5" />, isPerformance ? '캐스팅 & 스케줄표' : '회차·프로그램 안내'],
+              ['location', <MapPin key="m" className="w-3.5 h-3.5" />, '오시는 길'],
+            ] as const).map(([key, icon, label]) => (
+              <button
+                key={key}
+                onClick={() => setContentTab(key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  contentTab === key ? 'bg-stone-900 text-white' : 'text-stone-600 hover:text-stone-900 hover:bg-stone-200/50'
+                }`}
+              >
+                {icon}
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+          <span className="text-[11px] text-stone-400 font-mono hidden sm:inline">
+            {contentTab === 'info' && '기획 의도 및 관람 상세'}
+            {contentTab === 'schedule' && (isPerformance ? '캐스팅 스케줄' : '회차별 상세 스케줄')}
+            {contentTab === 'location' && '오시는 길 및 주차'}
+          </span>
+        </div>
+
+        <div className="p-3.5 sm:p-4 rounded-xl bg-stone-50/80 border border-stone-200/70 text-stone-800 animate-in fade-in duration-150">
+          {/* TAB 1: 행사 상세소개 */}
+          {contentTab === 'info' && (
+            <div className="space-y-3">
+              <div className="space-y-1.5 text-xs sm:text-sm text-stone-700 leading-relaxed">
+                {detail?.description ? (
+                  <p className="font-medium text-stone-900 whitespace-pre-line">{detail.description}</p>
+                ) : (
+                  <EmptyBox text={detail ? '등록된 소개글이 없어요.' : '불러오는 중…'} />
                 )}
               </div>
-            ) : (
-              <>
-                <p className="text-xs font-bold text-amber-900">
-                  외부 예매처에서 예매·예약하는 행사예요. 아래 링크로 이동합니다.
-                </p>
-                {!detail && !error && <p className="text-xs text-stone-500">예매처 정보를 불러오는 중…</p>}
-                {detail && bookingLinks.length === 0 && !detail.sourceUrl && (
-                  <p className="text-xs text-stone-500">등록된 예매처 링크가 없어요.</p>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  {bookingLinks.map((link) => (
-                    <a
-                      key={link.url}
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-black text-sm flex items-center gap-1.5"
-                    >
-                      {link.provider} 바로가기 <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+
+              {event.cast && (
+                <div className="p-3 rounded-xl bg-purple-50/80 border border-purple-200 text-xs space-y-1">
+                  <span className="font-black text-purple-950 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                    <span>대표 출연진 및 아티스트 라인업:</span>
+                  </span>
+                  <p className="text-purple-900 font-semibold leading-relaxed">{event.cast}</p>
+                </div>
+              )}
+
+              {detail && detail.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {detail.tags.map((tag) => (
+                    <span key={tag} className="px-2 py-0.5 rounded-full bg-white border border-stone-200 text-[11px] font-bold text-stone-600">
+                      #{tag}
+                    </span>
                   ))}
-                  {detail?.sourceUrl && !bookingLinks.some((l) => l.url === detail.sourceUrl) && (
+                </div>
+              )}
+
+              {/* 관람 유의사항 [C-10]: 행사별 유의사항 데이터가 없어 비워 둠 */}
+              <div className="p-3 rounded-xl bg-stone-100 text-xs text-stone-600 space-y-1.5 border border-stone-200/60">
+                <div className="flex items-center gap-1.5 font-bold text-stone-900 text-xs">
+                  <AlertCircle className="w-3.5 h-3.5 text-stone-700" />
+                  <span>관람 및 입장 필수 유의사항 [C-10]</span>
+                </div>
+                <EmptyBox />
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: 회차 & 프로그램 안내 */}
+          {contentTab === 'schedule' && (
+            <div className="space-y-2 text-xs">
+              {hours.length > 0 && (
+                <div className="p-2.5 rounded-lg bg-stone-100 space-y-1.5">
+                  <span className="font-bold text-stone-900 block">⏰ 운영 시간</span>
+                  <ul className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {hours.map((h) => (
+                      <li key={h.dayOfWeek} className="px-2 py-1 rounded bg-white border border-stone-200 text-[11px]">
+                        <span className="font-black mr-1.5">{h.dayLabel}</span>
+                        <span className="text-stone-600">
+                          {h.openTime && h.closeTime ? `${h.openTime.slice(0, 5)} - ${h.closeTime.slice(0, 5)}` : '휴무'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {/* 회차·캐스팅 표: 회차 데이터가 없어 비워 둠 */}
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse border border-stone-200 text-left text-xs">
+                  <thead>
+                    <tr className="bg-stone-100 border-b border-stone-200 font-bold text-stone-800 text-[11px]">
+                      <th className="p-1.5">일자</th>
+                      <th className="p-1.5">회차</th>
+                      <th className="p-1.5">{isPerformance ? '출연진' : '프로그램'}</th>
+                      <th className="p-1.5">{isPerformance ? '잔여석' : '상태'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td colSpan={4} className="p-3 text-center text-stone-400">
+                        등록된 회차가 없어요.
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: 오시는 길 */}
+          {contentTab === 'location' && (
+            <div className="space-y-3.5 animate-in fade-in duration-300">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-stone-200/80">
+                <div>
+                  <div className="font-black text-stone-900 text-sm sm:text-base flex items-center gap-1.5">
+                    <MapPin className="w-4.5 h-4.5 text-red-600 flex-shrink-0" />
+                    <span>{venueName || EMPTY}</span>
+                  </div>
+                  <p className="text-xs text-stone-600 mt-0.5">{venueAddress || EMPTY}</p>
+                  {detail?.regionLabel && <p className="text-[11px] text-stone-400">{detail.regionLabel}</p>}
+                </div>
+                <button
+                  onClick={handleCopyAddr}
+                  disabled={!venueAddress}
+                  className="self-start sm:self-auto flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 disabled:opacity-40 disabled:cursor-not-allowed text-stone-800 text-xs font-bold transition-all cursor-pointer border border-stone-200"
+                  title="도로명 주소 클립보드 복사"
+                >
+                  {addrCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-stone-500" />}
+                  <span>{addrCopied ? '주소 복사됨!' : '주소 복사'}</span>
+                </button>
+              </div>
+
+              {/* 지도: 장소 좌표가 있을 때만 */}
+              <div className="relative w-full h-72 sm:h-84 rounded-2xl overflow-hidden border border-stone-300 bg-stone-100 flex items-center justify-center">
+                {hasCoords && venue ? (
+                  <iframe
+                    src={`${import.meta.env.BASE_URL}venue-map.html?lat=${venue.lat}&lng=${venue.lng}&name=${encodeURIComponent(
+                      venue.name
+                    )}&addr=${encodeURIComponent(venueAddress ?? '')}`}
+                    className="w-full h-full border-0 block"
+                    title={`${venue.name} 위치 지도`}
+                    loading="lazy"
+                  />
+                ) : (
+                  <EmptyBox text="지도 좌표가 없어요." />
+                )}
+              </div>
+
+              {/* 교통·주차 안내: 데이터가 없어 비워 둠 */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <div className="p-3.5 rounded-2xl bg-stone-100/90 border border-stone-200/80 space-y-1.5">
+                  <div className="font-black text-stone-900">🚇 지하철 대중교통 안내</div>
+                  <EmptyBox />
+                </div>
+                <div className="p-3.5 rounded-2xl bg-stone-100/90 border border-stone-200/80 space-y-1.5">
+                  <div className="font-black text-stone-900">🚗 주차 및 할인 정산 안내</div>
+                  <EmptyBox />
+                </div>
+              </div>
+
+              {/* 외부 지도 길찾기 */}
+              <div className="p-3 rounded-2xl bg-stone-50 border border-stone-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-1.5 text-stone-600 font-bold text-xs">
+                  <Navigation className="w-3.5 h-3.5 text-stone-900" />
+                  <span>실시간 길찾기 앱 바로가기:</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 font-black">
+                  <a
+                    href={
+                      hasCoords && venue
+                        ? `https://map.kakao.com/link/map/${encodeURIComponent(venue.name)},${venue.lat},${venue.lng}`
+                        : `https://map.kakao.com/link/search/${mapQuery}`
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-[#fee500] hover:bg-[#fdd835] text-stone-950 flex items-center gap-1 border border-amber-300"
+                  >
+                    <span>🟡 카카오맵</span>
+                    <ExternalLink className="w-3 h-3 opacity-60" />
+                  </a>
+                  <a
+                    href={`https://map.naver.com/p/search/${mapQuery}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-[#03c75a] hover:bg-[#02b350] text-white flex items-center gap-1"
+                  >
+                    <span>🟢 네이버 지도</span>
+                    <ExternalLink className="w-3 h-3 opacity-60" />
+                  </a>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${mapQuery}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-900 border border-stone-300 flex items-center gap-1"
+                  >
+                    <span>🔴 Google 지도</span>
+                    <ExternalLink className="w-3 h-3 opacity-60" />
+                  </a>
+                  {hasCoords && venue && (
                     <a
-                      href={detail.sourceUrl}
+                      href={`https://map.kakao.com/link/to/${encodeURIComponent(venue.name)},${venue.lat},${venue.lng}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-4 py-2.5 rounded-xl bg-white border-2 border-stone-900 font-bold text-sm flex items-center gap-1.5"
+                      className="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 flex items-center gap-1"
                     >
-                      원본 정보 보기 <ExternalLink className="w-3.5 h-3.5" />
+                      <span>🚗 길찾기</span>
+                      <ExternalLink className="w-3 h-3 opacity-60" />
                     </a>
                   )}
                 </div>
-              </>
-            )}
-          </div>
-
-          {detail && (
-            <p className="flex items-center gap-1 text-[11px] text-stone-400 font-medium">
-              <Eye className="w-3 h-3" /> 조회 {detail.viewCount.toLocaleString()}
-              {detail.wishCount > 0 && <> · 찜 {detail.wishCount.toLocaleString()}</>}
-            </p>
+              </div>
+            </div>
           )}
         </div>
-      </section>
+      </div>
 
-      {error && (
-        <div className="p-4 rounded-xl bg-rose-50 border-2 border-rose-300 text-sm font-bold text-rose-700">{error}</div>
-      )}
-
-      {/* 상세 소개 */}
-      {detail?.description && (
-        <section className="p-5 rounded-2xl bg-white border-2 border-stone-900 space-y-2">
-          <h2 className="text-base font-black text-stone-900">행사 소개</h2>
-          <p className="text-sm text-stone-700 leading-relaxed whitespace-pre-line">{detail.description}</p>
-        </section>
-      )}
-
-      {/* 운영 시간 */}
-      {detail && detail.operatingHours.length > 0 && (
-        <section className="p-5 rounded-2xl bg-white border-2 border-stone-900 space-y-3">
-          <h2 className="text-base font-black text-stone-900">운영 시간</h2>
-          <ul className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {detail.operatingHours.map((h) => (
-              <li key={h.dayOfWeek} className="p-2 rounded-lg bg-stone-50 border border-stone-200 text-xs">
-                <span className="font-black text-stone-900 mr-1.5">{h.dayLabel}</span>
-                <span className="text-stone-600">
-                  {h.openTime && h.closeTime ? `${h.openTime.slice(0, 5)} - ${h.closeTime.slice(0, 5)}` : '휴무'}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {/* 오시는 길 */}
-      {venueName && (
-        <section className="p-5 rounded-2xl bg-white border-2 border-stone-900 space-y-3">
-          <h2 className="text-base font-black text-stone-900">오시는 길</h2>
-          <div className="space-y-1">
-            <p className="text-sm font-black text-stone-900">{venueName}</p>
-            {venue?.address && (
-              <p className="flex items-center gap-2 text-sm text-stone-600">
-                {venue.address}
-                <button
-                  onClick={() => copy(venue.address ?? '', 'addr')}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded-md border border-stone-300 text-[11px] font-bold text-stone-600 hover:bg-stone-50"
-                >
-                  {copied === 'addr' ? <CheckCircle2 className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                  {copied === 'addr' ? '복사됨' : '주소 복사'}
-                </button>
-              </p>
-            )}
-            {detail?.regionLabel && <p className="text-xs text-stone-500">{detail.regionLabel}</p>}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <a
-              href={kakaoMapUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3 py-2 rounded-xl bg-[#fee500] border-2 border-stone-900 text-xs font-black text-stone-900 flex items-center gap-1"
-            >
-              카카오맵에서 보기 <ExternalLink className="w-3 h-3" />
-            </a>
-            <a
-              href={naverMapUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3 py-2 rounded-xl bg-[#03c75a] border-2 border-stone-900 text-xs font-black text-white flex items-center gap-1"
-            >
-              네이버 지도에서 보기 <ExternalLink className="w-3 h-3" />
-            </a>
-          </div>
-        </section>
-      )}
-
-      {/* 태그 */}
-      {detail && detail.tags.length > 0 && (
-        <section className="flex flex-wrap gap-1.5">
-          {detail.tags.map((tag) => (
-            <span key={tag} className="px-2.5 py-1 rounded-full bg-white border border-stone-300 text-xs font-bold text-stone-600">
-              #{tag}
+      {/* ================= 5단계: 예매 영역 ================= */}
+      <div className="space-y-2.5 pt-0.5">
+        <div className="flex items-center justify-between pb-0.5">
+          <h2 className="text-base font-black text-stone-900 flex items-center gap-1.5">
+            <Ticket className="w-4 h-4 text-stone-900" />
+            <span>
+              {!isOwnSale
+                ? '예매처 안내'
+                : isPerformance
+                ? '전석 지정 좌석 예매 [T-06]'
+                : isPopup
+                ? '회차별 사전예약 & 패스트트랙 [T-05]'
+                : isMovie
+                ? '상영관 & GV 회차 예매 [T-05]'
+                : '티켓 예매 [T-05]'}
             </span>
-          ))}
-        </section>
-      )}
+          </h2>
+        </div>
+
+        {/* A. 관람 날짜 선택 / B. 회차 선택: 회차 데이터가 없어 비워 둠 */}
+        <div className="space-y-1">
+          <div className="text-xs font-bold text-stone-600">1. 관람 일자 선택:</div>
+          <div className="py-2.5 px-3 rounded-xl bg-stone-100">
+            <EmptyBox text="선택할 수 있는 날짜가 없어요." />
+          </div>
+        </div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-xs font-bold text-stone-600">
+            <span>2. 회차 및 시간대 선택:</span>
+            <span className="text-xs text-stone-400">0개 회차</span>
+          </div>
+          <div className="py-2.5 px-3 rounded-xl bg-stone-100">
+            <EmptyBox text="등록된 회차가 없어요." />
+          </div>
+        </div>
+
+        {/* D. Action Buttons */}
+        <div className="space-y-2 pt-1">
+          {isOwnSale ? (
+            <button
+              onClick={() => onBookTickets(event)}
+              className="w-full py-3.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-sm font-black flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer group"
+            >
+              <Ticket className="w-4 h-4" />
+              <span>{isPerformance ? '좌석배치도 선택 예매하기 [T-06]' : '티켓 예매하기'}</span>
+              <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+            </button>
+          ) : primaryLink ? (
+            <div className="space-y-2">
+              {(bookingLinks.length > 0 ? bookingLinks : [{ provider: '원본 페이지', url: primaryLink }]).map((link) => (
+                <a
+                  key={link.url}
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-3.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-sm font-black flex items-center justify-center gap-2 transition-all group"
+                >
+                  <Ticket className="w-4 h-4" />
+                  <span>{link.provider}에서 예매·예약하기</span>
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+              ))}
+            </div>
+          ) : (
+            <button disabled className="w-full py-3.5 rounded-xl bg-stone-200 text-stone-400 text-sm font-black cursor-not-allowed">
+              {detail ? '등록된 예매처가 없어요' : '예매처 정보를 불러오는 중…'}
+            </button>
+          )}
+
+          {/* 그룹 예매(지정석만, AGENTS.md 5-6) / 취소표 대기(매진 회차만, 5-3): 해당하지 않으면 비활성 */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={() => onGroupBooking(event)}
+              disabled={event.bookingType !== 'seat'}
+              className="py-2.5 px-3 rounded-xl bg-stone-100 hover:bg-stone-200 disabled:hover:bg-stone-100 disabled:text-stone-400 disabled:cursor-not-allowed text-stone-800 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              title="선착순 지정석 회차에서만 쓸 수 있어요"
+            >
+              <Users className="w-3.5 h-3.5 flex-shrink-0" />
+              <span className="truncate">동행 모임 (같이 고르기) [G-01]</span>
+            </button>
+            <button
+              onClick={() => onWaitlistApply(event)}
+              disabled
+              className="py-2.5 px-3 rounded-xl bg-stone-100 text-stone-400 text-xs font-bold flex items-center justify-center gap-1.5 cursor-not-allowed"
+              title="매진된 회차에서만 신청할 수 있어요"
+            >
+              <Bell className="w-3.5 h-3.5 flex-shrink-0" />
+              <span className="truncate">취소표 대기 신청 [W-01]</span>
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 };
