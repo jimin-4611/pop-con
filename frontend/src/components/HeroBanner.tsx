@@ -158,18 +158,31 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   }, [baseCount, isSliding]);
 
   // Seamless wrap-around when reaching clone boundaries
+  // 여러 칸을 한 번에 이동한 경우(번호 클릭)도 있으므로, 경계를 넘은 만큼 baseCount를 더하거나 빼서
+  // 같은 카드의 진짜 위치(4 ~ baseCount+3)로 순간 이동한다.
   const handleTransitionEnd = () => {
     setIsSliding(false);
     if (baseCount <= 1) return;
 
     if (trackIndex >= baseCount + 4) {
       setEnableTransition(false);
-      setTrackIndex(4);
+      setTrackIndex(trackIndex - baseCount);
     } else if (trackIndex <= 3) {
       setEnableTransition(false);
-      setTrackIndex(baseCount + 3);
+      setTrackIndex(trackIndex + baseCount);
     }
   };
+
+  // 안전장치: transitionend가 오지 않으면(탭이 숨겨져 애니메이션이 멈춘 경우 등) 이동이 끝난 것으로 보고 마무리한다.
+  // 그렇지 않으면 isSliding이 계속 true로 남아 화살표·번호를 눌러도 움직이지 않는다.
+  const SLIDE_MS = 420;
+  const transitionEndRef = useRef(handleTransitionEnd);
+  transitionEndRef.current = handleTransitionEnd;
+  useEffect(() => {
+    if (!isSliding) return;
+    const timer = setTimeout(() => transitionEndRef.current(), SLIDE_MS + 150);
+    return () => clearTimeout(timer);
+  }, [isSliding, trackIndex]);
 
   // Touch swipe handlers
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -192,6 +205,22 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   // Determine current active original index for pagination dots
   const currentActiveSlide = slides[trackIndex] || slides[4] || slides[0];
   const activeDotIndex = currentActiveSlide ? currentActiveSlide.originalIndex : 0;
+
+  /**
+   * 번호(점) 클릭: 순환 큐처럼 더 짧은 방향으로 돈다.
+   * 예) 7개 중 7번 → 1번은 오른쪽(다음)으로 1칸, 1번 → 7번은 왼쪽(이전)으로 1칸.
+   * 이동 거리는 최대 total/2칸이고, 양쪽에 복제 카드가 4장씩 있어 경계를 넘어도 끊기지 않는다.
+   */
+  const goToDot = (targetIndex: number) => {
+    if (isSliding || total <= 1) return;
+    let delta = (((targetIndex - activeDotIndex) % total) + total) % total; // 0 ~ total-1 (오른쪽으로 몇 칸)
+    if (delta > total / 2) delta -= total; // 왼쪽이 더 가까우면 음수
+    if (delta === 0) return;
+    setIsCenterHovered(false);
+    setIsSliding(true);
+    setEnableTransition(true);
+    setTrackIndex((prev) => prev + delta);
+  };
 
   return (
     <div
@@ -285,13 +314,16 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
               opacity = 0.65;
               zIndex = 10;
               pointerEvents = 'pointer-events-auto';
-            } else if (diff === -3) {
+            } else if (diff <= -3) {
+              // 화면 밖(왼쪽) 대기 위치. 여러 칸을 한 번에 돌 때도 왼쪽 바깥에서 들어오고 나가도록
+              // 3칸보다 먼 카드도 가운데가 아니라 왼쪽 바깥에 둔다.
               xOffset = -step2 - 70;
               zOffset = -110;
               rotateY = 50;
               scale = 0.68;
               opacity = 0;
-            } else if (diff === 3) {
+            } else if (diff >= 3) {
+              // 화면 밖(오른쪽) 대기 위치
               xOffset = step2 + 70;
               zOffset = -110;
               rotateY = -50;
@@ -302,7 +334,15 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
             return (
               <div
                 key={item.slideKey}
-                onTransitionEnd={isCenter ? handleTransitionEnd : undefined}
+                onTransitionEnd={
+                  isCenter
+                    ? (e) => {
+                        // 카드 안 글자·배지의 짧은 애니메이션(0.2초) 종료 신호가 올라와도 무시하고,
+                        // 카드 자신의 회전(transform)이 끝났을 때만 이동 종료로 처리한다.
+                        if (e.target === e.currentTarget && e.propertyName === 'transform') handleTransitionEnd();
+                      }
+                    : undefined
+                }
                 onClick={() => {
                   if (isCenter) {
                     onSelectEvent(item.id);
@@ -451,11 +491,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
           return (
             <button
               key={b.id}
-              onClick={() => {
-                if (isSliding) return;
-                setEnableTransition(true);
-                setTrackIndex(4 + idx);
-              }}
+              onClick={() => goToDot(idx)}
               className={`h-2.5 transition-all duration-300 border cursor-pointer ${
                 isActive
                   ? 'w-7 bg-stone-900 border-stone-900 rounded-full'
