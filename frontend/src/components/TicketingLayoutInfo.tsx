@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { TicketingLayout } from '../api/ticketing';
 import { formatSeatPrice } from './ticketingSeat';
+import { seatPalette, tilePalette } from './ticketingMapPalette';
+import { TicketingMapViewport } from './TicketingMapViewport';
 
 const cellWidth = 76;
 const cellHeight = 44;
@@ -9,6 +11,8 @@ const countLabel = (count: number) => `${count.toLocaleString('ko-KR')}석`;
 const facilityLabels: Record<string, string> = {
   STAGE: '무대', WALL: '가벽', ENTRANCE: '입구', EXIT: '출구',
   PATH: '통로', PATH_ARROW_R: '→', PATH_ARROW_D: '↓', PATH_ARROW_L: '←', PATH_ARROW_U: '↑',
+  QUEUE: '대기선', BOOTH_MERCH: 'MD', BOOTH_PHOTO: '포토존', BOOTH_KIOSK: '발권기',
+  CAFE_TABLE: '카페 테이블', BOOTH_GACHA: '가챠', RESTROOM: '화장실',
 };
 
 export function TicketingLayoutInfo({ layout }: { layout: TicketingLayout | null }) {
@@ -27,8 +31,7 @@ export function TicketingLayoutInfo({ layout }: { layout: TicketingLayout | null
         <p className="text-sm text-stone-600">전체 {countLabel(layout.seats.length)}</p>
       </div>
 
-      <div tabIndex={0} role="region" aria-label="좌석 배치도, 스크롤로 이동"
-        className="max-h-96 overflow-auto rounded-lg border border-stone-200 bg-stone-50 p-2 focus-visible:outline-2 focus-visible:outline-amber-600">
+      <TicketingMapViewport width={layout.columns * cellWidth} height={layout.rows * cellHeight}>
         <div role="group" aria-label={`가로 ${layout.columns}칸, 세로 ${layout.rows}칸, 좌석 ${countLabel(layout.seats.length)}`}
           className="relative mx-auto grid"
           style={{
@@ -41,7 +44,8 @@ export function TicketingLayoutInfo({ layout }: { layout: TicketingLayout | null
           {layout.facilities.map(facility => (
             <span key={facility.id} title={facility.name}
               style={{ gridColumn: `${facility.x} / span ${facility.width}`, gridRow: `${facility.y} / span ${facility.height}` }}
-              className="m-0.5 grid min-w-0 place-items-center overflow-hidden rounded border border-stone-300 bg-stone-200 px-0.5 text-[10px] font-semibold text-stone-700">
+              className={`m-0.5 grid min-w-0 place-items-center overflow-hidden rounded border px-0.5 text-[10px] font-semibold ${tilePalette(facility.type)
+                ?? 'border-stone-300 bg-stone-200 text-stone-700'}`}>
               <span className="max-w-full truncate">{facilityLabels[facility.type] ?? facility.name}</span>
             </span>
           ))}
@@ -51,13 +55,13 @@ export function TicketingLayoutInfo({ layout }: { layout: TicketingLayout | null
               aria-pressed={inspectedSeatId === seat.id}
               onClick={() => setInspectedSeatId(seat.id)}
               style={{ gridColumn: seat.x, gridRow: seat.y }}
-              className="m-0.5 flex min-w-0 cursor-pointer flex-col justify-center overflow-hidden rounded border border-amber-300 bg-amber-100 px-1 text-[10px] leading-tight text-amber-950 hover:bg-amber-200 aria-pressed:border-amber-700 aria-pressed:bg-amber-200">
+              className={`m-0.5 flex min-w-0 cursor-pointer flex-col justify-center overflow-hidden rounded border px-1 text-[10px] leading-tight hover:brightness-95 aria-pressed:ring-2 aria-pressed:ring-stone-900 ${seatPalette(seat.name)}`}>
               <span className="block w-full truncate font-bold">{seat.name}</span>
               <span className="block w-full truncate tabular-nums">{formatSeatPrice(seat.price)}</span>
             </button>
           ))}
         </div>
-      </div>
+      </TicketingMapViewport>
       <div className="flex gap-4 text-xs text-stone-600">
         <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded border border-amber-300 bg-amber-100" />좌석</span>
         <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded border border-stone-300 bg-stone-200" />시설</span>

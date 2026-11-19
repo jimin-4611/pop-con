@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { formatSeatPrice, isTicketingSeat, ticketingSeatName } from './ticketingSeat';
+import { tilePalette } from './ticketingMapPalette';
 import {
   Grid,
   Footprints,
@@ -1710,13 +1711,14 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
       );
     } else {
       // STANDARD TILE RENDERING
+      baseBg = tilePalette(tile.type) ?? baseBg;
       switch (tile.type) {
         case 'empty':
           baseBg = 'bg-stone-50/70 border-dashed border-stone-300 hover:bg-stone-100/90';
           break;
 
         case 'entrance':
-          baseBg = 'bg-emerald-500 text-white border-emerald-700 animate-pulse';
+          baseBg += ' animate-pulse';
           content = (
             <div className="flex flex-col items-center justify-center text-xs font-black leading-none">
               <DoorOpen className="w-5 h-5 mb-0.5" />
@@ -1726,7 +1728,6 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'exit':
-          baseBg = 'bg-red-500 text-white border-red-700';
           content = (
             <div className="flex flex-col items-center justify-center text-xs font-black leading-none">
               <LogOut className="w-5 h-5 mb-0.5" />
@@ -1736,67 +1737,56 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'path':
-          baseBg = 'bg-stone-200 border-stone-300 text-stone-600 hover:bg-stone-300';
+          baseBg += ' hover:bg-stone-300';
           content = <Footprints className="w-4 h-4 opacity-70" />;
           break;
 
         case 'path_arrow_r':
-          baseBg = 'bg-amber-200 border-amber-400 text-amber-900';
           content = <ArrowRight className="w-5 h-5" />;
           break;
 
         case 'path_arrow_d':
-          baseBg = 'bg-amber-200 border-amber-400 text-amber-900';
           content = <ArrowDown className="w-5 h-5" />;
           break;
 
         case 'path_arrow_l':
-          baseBg = 'bg-amber-200 border-amber-400 text-amber-900';
           content = <ArrowLeft className="w-5 h-5" />;
           break;
 
         case 'path_arrow_u':
-          baseBg = 'bg-amber-200 border-amber-400 text-amber-900';
           content = <ArrowUp className="w-5 h-5" />;
           break;
 
         case 'queue':
-          baseBg = 'bg-orange-300 border-orange-500 text-orange-950 font-mono font-bold';
+          baseBg += ' font-mono font-bold';
           content = <div className="text-[10px] font-black tracking-tight">대기선</div>;
           break;
 
         case 'wall':
-          baseBg = 'bg-stone-900 border-black text-stone-500';
           content = <div className="w-full h-full bg-stone-900" />;
           break;
 
         case 'seat_vip':
-          baseBg = 'bg-amber-400 border-amber-600 text-amber-950';
           content = <span className="text-xs font-black">VIP</span>;
           break;
 
         case 'seat_r':
-          baseBg = 'bg-purple-300 border-purple-500 text-purple-950';
           content = <span className="text-xs font-black">R</span>;
           break;
 
         case 'seat_s':
-          baseBg = 'bg-emerald-300 border-emerald-500 text-emerald-950';
           content = <span className="text-xs font-black">S</span>;
           break;
 
         case 'seat_std':
-          baseBg = 'bg-blue-200 border-blue-400 text-blue-950';
           content = <span className="text-[11px] font-bold">일반</span>;
           break;
 
         case 'seat_wheelchair':
-          baseBg = 'bg-cyan-200 border-cyan-500 text-cyan-950';
           content = <span className="text-base">♿</span>;
           break;
 
         case 'booth_merch':
-          baseBg = 'bg-rose-400 border-rose-600 text-white';
           content = (
             <div className="flex flex-col items-center justify-center leading-none">
               <Store className="w-4 h-4 mb-0.5" />
@@ -1806,7 +1796,6 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'booth_photo':
-          baseBg = 'bg-yellow-400 border-yellow-600 text-stone-950';
           content = (
             <div className="flex flex-col items-center justify-center leading-none">
               <Camera className="w-4 h-4 mb-0.5" />
@@ -1816,27 +1805,23 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'booth_kiosk':
-          baseBg = 'bg-indigo-300 border-indigo-600 text-indigo-950';
           content = <span className="text-[11px] font-black">발권기</span>;
           break;
 
         case 'cafe_table':
-          baseBg = 'bg-amber-300 border-amber-600 text-amber-950 rounded-full scale-90';
+          baseBg += ' rounded-full scale-90';
           content = <Coffee className="w-4 h-4" />;
           break;
 
         case 'stage':
-          baseBg = 'bg-purple-950 border-amber-400 text-amber-300';
           content = <Mic2 className="w-4 h-4 text-amber-400" />;
           break;
 
         case 'booth_gacha':
-          baseBg = 'bg-pink-300 border-pink-500 text-pink-950';
           content = <Gift className="w-4 h-4" />;
           break;
 
         case 'restroom':
-          baseBg = 'bg-slate-300 border-slate-500 text-slate-800';
           content = <span className="text-[11px] font-bold">WC</span>;
           break;
       }
