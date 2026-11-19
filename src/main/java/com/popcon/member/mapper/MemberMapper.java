@@ -1,10 +1,13 @@
 package com.popcon.member.mapper;
 
+import com.popcon.common.dto.PageRequest;
 import com.popcon.member.domain.Member;
+import com.popcon.member.dto.AdminMemberRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Mapper
 public interface MemberMapper {
@@ -30,4 +33,23 @@ public interface MemberMapper {
                            @Param("now") LocalDateTime now,
                            @Param("maxFail") int maxFail,
                            @Param("lockUntil") LocalDateTime lockUntil);
+
+    /** [A-02] 관리자 회원 목록. status·role·keyword는 null이면 조건에서 뺀다 */
+    List<AdminMemberRow> findAdminPage(@Param("status") String status,
+                                       @Param("role") String role,
+                                       @Param("keyword") String keyword,
+                                       @Param("page") PageRequest page);
+
+    long countAdminPage(@Param("status") String status,
+                        @Param("role") String role,
+                        @Param("keyword") String keyword);
+
+    /** [A-02] 정지: ACTIVE인 비관리자만. 0행이면 대상이 아니다 */
+    int updateSuspended(Long memberId);
+
+    /** [A-02] 정지 해제: SUSPENDED만. 0행이면 대상이 아니다 */
+    int updateReleased(Long memberId);
+
+    /** [A-03] 관계자 승인: ROLE_USER만 ROLE_PARTNER로 올린다 (관리자·기존 관계자는 그대로) */
+    int updateRoleToPartner(Long memberId);
 }

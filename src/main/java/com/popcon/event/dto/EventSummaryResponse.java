@@ -1,5 +1,6 @@
 package com.popcon.event.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 /**
@@ -21,6 +22,9 @@ public record EventSummaryResponse(
         Integer maxPrice,
         String priceLabel,
         String venueName,
+        String venueAddress,
+        BigDecimal lat,
+        BigDecimal lng,
         String sidoName,
         String sigunguName,
         long viewCount,
@@ -43,6 +47,9 @@ public record EventSummaryResponse(
                 c.getMaxPrice(),
                 priceOrNull(c.getMinPrice(), c.getPriceText(), c.getPriceLabel()),
                 blankToNull(c.getVenueName()),
+                blankToNull(c.getVenueAddress()),
+                c.getVenueLat(),
+                c.getVenueLng(),
                 blankToNull(c.getSidoName()),
                 blankToNull(c.getSigunguName()),
                 c.getViewCount(),

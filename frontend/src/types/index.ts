@@ -23,6 +23,11 @@ export interface CultureEvent {
   location: string;
   /** 장소 이름 (없으면 빈 문자열) */
   spot: string;
+  /** 장소 도로명 주소. 없으면 undefined */
+  venueAddress?: string;
+  /** 장소 위도·경도 (venue.lat/lng). 좌표가 없는 장소는 둘 다 undefined */
+  lat?: number;
+  lng?: number;
   /** 표시용 기간 "2026.11.14 - 2026.11.28" */
   date: string;
   /** yyyy-MM-dd */
@@ -82,31 +87,6 @@ export interface CurrentUser {
 }
 
 export type SeatGrade = 'vip' | 'r' | 's' | 'empty';
-
-export type UserStatus = 'active' | 'suspended' | 'banned' | 'pending';
-export type UserRole = 'user' | 'organizer' | 'admin';
-
-export interface AdminMember {
-  id: string;
-  name: string;
-  nickname: string;
-  email: string;
-  phone: string;
-  role: UserRole;
-  status: UserStatus;
-  suspensionUntil?: string;
-  banReason?: string;
-  warningCount: number;
-  createdAt: string;
-  lastLoginAt: string;
-  lastLoginIp: string;
-  totalBookings: number;
-  totalSpent: number;
-  points: number;
-  passVerified: boolean;
-  memo?: string;
-  recentActionLog?: { date: string; action: string; adminName: string }[];
-}
 
 export interface SeatInfo {
   id: string;

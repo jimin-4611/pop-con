@@ -27,9 +27,9 @@
     }
     .venue-pin {
       position: absolute;
-      bottom: 0;
+      bottom: 6px;
       left: 50%;
-      transform: translate(-50%, -100%);
+      transform: translateX(-50%);
       background: #1c1917;
       color: #ffffff;
       padding: 7px 14px;
@@ -75,7 +75,7 @@
     }
     .pin-pulse {
       position: absolute;
-      bottom: -4px;
+      bottom: -8px;
       left: 50%;
       transform: translateX(-50%);
       width: 16px;
@@ -90,10 +90,18 @@
       100% { transform: translateX(-50%) scale(4.5); opacity: 0; }
     }
     @keyframes pinBounce {
-      0% { transform: translate(-50%, -140%); opacity: 0; }
-      60% { transform: translate(-50%, -90%); opacity: 1; }
-      100% { transform: translate(-50%, -100%); }
+      0% { transform: translate(-50%, -40%); opacity: 0; }
+      60% { transform: translate(-50%, 10%); opacity: 1; }
+      100% { transform: translateX(-50%); }
     }
+
+    /* 보기 전용 (행사 상세): 핀은 전달받은 좌표에 고정한다 */
+    .readonly, .readonly #map { cursor: grab; }
+    .readonly .venue-pin-container { cursor: default; }
+    .readonly #searchForm,
+    .readonly #pickerHint,
+    .readonly .drag-hint { display: none; }
+    .readonly .map-top-row { justify-content: flex-end; }
 
     /* Floating Top Bar with Search & Layers */
     .map-top-bar {
@@ -346,6 +354,8 @@
     }
 
     const params = new URLSearchParams(window.location.search);
+    const readOnly = params.get('readonly') === '1';
+    document.documentElement.classList.toggle('readonly', readOnly);
     let currentLat = parseFloat(params.get('lat') || '37.5089');
     let currentLng = parseFloat(params.get('lng') || '126.8891');
     let currentVenueName = params.get('name') || '디큐브 링크아트센터 대극장';
@@ -428,7 +438,7 @@
     // 드래그 가능한 마커 등록
     const marker = L.marker([currentLat, currentLng], {
       icon: pinIcon,
-      draggable: true
+      draggable: !readOnly
     }).addTo(map);
 
     updateExternalLinks();
@@ -464,6 +474,7 @@
 
     // 1. 지도 클릭 시 해당 위치로 핀 이동
     map.on('click', (e) => {
+      if (readOnly) return;
       const { lat, lng } = e.latlng;
       notifyParentLocation(lat, lng, currentVenueName, currentVenueAddr);
     });

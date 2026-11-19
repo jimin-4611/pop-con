@@ -410,7 +410,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
               <div className="relative w-full h-72 sm:h-84 rounded-2xl overflow-hidden border border-stone-300 bg-stone-100 flex items-center justify-center">
                 {hasCoords && venue ? (
                   <iframe
-                    src={`${import.meta.env.BASE_URL}venue-map.html?lat=${venue.lat}&lng=${venue.lng}&name=${encodeURIComponent(
+                    src={`${import.meta.env.BASE_URL}venue-map.html?readonly=1&lat=${venue.lat}&lng=${venue.lng}&name=${encodeURIComponent(
                       venue.name
                     )}&addr=${encodeURIComponent(venueAddress ?? '')}`}
                     className="w-full h-full border-0 block"
