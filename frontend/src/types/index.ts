@@ -86,31 +86,6 @@ export interface CurrentUser {
 
 export type SeatGrade = 'vip' | 'r' | 's' | 'empty';
 
-export type UserStatus = 'active' | 'suspended' | 'banned' | 'pending';
-export type UserRole = 'user' | 'organizer' | 'admin';
-
-export interface AdminMember {
-  id: string;
-  name: string;
-  nickname: string;
-  email: string;
-  phone: string;
-  role: UserRole;
-  status: UserStatus;
-  suspensionUntil?: string;
-  banReason?: string;
-  warningCount: number;
-  createdAt: string;
-  lastLoginAt: string;
-  lastLoginIp: string;
-  totalBookings: number;
-  totalSpent: number;
-  points: number;
-  passVerified: boolean;
-  memo?: string;
-  recentActionLog?: { date: string; action: string; adminName: string }[];
-}
-
 export interface SeatInfo {
   id: string;
   row: string;

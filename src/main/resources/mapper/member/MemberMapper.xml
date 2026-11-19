@@ -65,4 +65,57 @@
            AND (locked_until IS NULL OR locked_until &lt;= #{now})
     </update>
 
+    <sql id="adminWhere">
+        <where>
+            <if test="status != null">AND m.status = #{status}</if>
+            <if test="role != null">AND m.role = #{role}</if>
+            <if test="keyword != null">
+                AND (m.login_id LIKE CONCAT('%', #{keyword}, '%')
+                  OR m.name LIKE CONCAT('%', #{keyword}, '%')
+                  OR m.nickname LIKE CONCAT('%', #{keyword}, '%')
+                  OR m.email LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+        </where>
+    </sql>
+
+    <select id="findAdminPage" resultType="com.popcon.member.dto.AdminMemberRow">
+        SELECT m.member_id, m.login_id, m.name, m.nickname, m.email, m.email_verified, m.role, m.status,
+               (SELECT GROUP_CONCAT(t.partner_type ORDER BY t.partner_type)
+                  FROM member_partner_type t
+                 WHERE t.member_id = m.member_id) AS partner_types,
+               m.last_login_at, m.created_at
+          FROM member m
+        <include refid="adminWhere"/>
+         ORDER BY m.member_id DESC
+         LIMIT #{page.offset}, #{page.size}
+    </select>
+
+    <select id="countAdminPage" resultType="long">
+        SELECT COUNT(*)
+          FROM member m
+        <include refid="adminWhere"/>
+    </select>
+
+    <update id="updateSuspended">
+        UPDATE member
+           SET status = 'SUSPENDED'
+         WHERE member_id = #{memberId}
+           AND status = 'ACTIVE'
+           AND role != 'ROLE_ADMIN'
+    </update>
+
+    <update id="updateReleased">
+        UPDATE member
+           SET status = 'ACTIVE'
+         WHERE member_id = #{memberId}
+           AND status = 'SUSPENDED'
+    </update>
+
+    <update id="updateRoleToPartner">
+        UPDATE member
+           SET role = 'ROLE_PARTNER'
+         WHERE member_id = #{memberId}
+           AND role = 'ROLE_USER'
+    </update>
+
 </mapper>
