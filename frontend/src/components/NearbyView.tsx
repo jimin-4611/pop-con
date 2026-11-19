@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { CultureEvent, EventCategory } from '../types';
 import { EventCard } from './EventCard';
+import { Pagination } from './Pagination';
 import {
   MapPin,
   Navigation,
@@ -162,6 +163,20 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
 
     return list;
   }, [eventsWithDistance, categoryFilter, radiusMeters, sortBy]);
+
+  // 하단 추천 리스트 페이징: 3열 × 3행 = 9개 고정. 위치·반경·카테고리·정렬이 바뀌면 1페이지로
+  const RECOMMEND_PAGE_SIZE = 9;
+  const [recommendPage, setRecommendPage] = useState(1);
+  const recommendRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setRecommendPage(1);
+  }, [filteredItems]);
+  const recommendTotalPages = Math.max(1, Math.ceil(filteredItems.length / RECOMMEND_PAGE_SIZE));
+  const recommendCurrent = Math.min(recommendPage, recommendTotalPages);
+  const recommendItems = filteredItems.slice(
+    (recommendCurrent - 1) * RECOMMEND_PAGE_SIZE,
+    recommendCurrent * RECOMMEND_PAGE_SIZE
+  );
 
   // 현재 선택된 행사 (현재 필터된 목록 안에서 우선 선택)
   const selectedItem = useMemo(() => {
@@ -750,15 +765,15 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
         </div>
       </div>
 
-      {/* ===== 3. 하단 전체 카드 뷰 ===== */}
-      <div className="space-y-4">
+      {/* ===== 3. 하단 전체 카드 뷰 (3 × 3 페이징) ===== */}
+      <div ref={recommendRef} className="space-y-4 scroll-mt-20">
         <h3 className="text-base sm:text-lg font-black text-stone-900 flex items-center gap-1.5">
           <span>{myLocation.label} 주변 추천 리스트</span>
           <span className="text-xs font-semibold text-stone-400 font-mono">({filteredItems.length}개)</span>
         </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredItems.map((item) => (
+          {recommendItems.map((item) => (
             <EventCard
               key={item.event.id}
               event={item.event}
@@ -770,6 +785,15 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
             />
           ))}
         </div>
+
+        <Pagination
+          page={recommendCurrent}
+          totalPages={recommendTotalPages}
+          onChange={(next) => {
+            setRecommendPage(next);
+            recommendRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+        />
       </div>
     </div>
   );
