@@ -124,6 +124,13 @@ class EmailVerificationIntegrationTest {
         form.setName("테스트");
         form.setNickname("통합" + suffix);
         form.setEmail("it" + suffix + "@example.test");
+        form.setPhone("01012345678");
+        form.setBirthDate(java.time.LocalDate.of(2000, 1, 1));
+        form.setGender("M");
+        form.setAgreeAge(true);
+        form.setAgreeTerms(true);
+        form.setAgreePrivacy(true);
+        form.setAgreeIdentity(true);
         Long id = memberService.signup(form);
         createdMemberIds.add(id);
         Member m = memberMapper.findById(id);

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.member.mapper.MemberSuspensionMapper">
+
+    <insert id="insert">
+        INSERT INTO member_suspension (member_id, action, reason, admin_id)
+        VALUES (#{memberId}, #{action}, #{reason}, #{adminId})
+    </insert>
+
+    <select id="findByMemberId" resultType="com.popcon.member.dto.SuspensionHistoryRow">
+        SELECT s.suspension_id, s.action, s.reason, a.nickname AS admin_nickname, s.created_at
+          FROM member_suspension s
+          JOIN member a ON a.member_id = s.admin_id
+         WHERE s.member_id = #{memberId}
+         ORDER BY s.suspension_id DESC
+    </select>
+
+</mapper>

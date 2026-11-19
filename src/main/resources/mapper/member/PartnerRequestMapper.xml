@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.member.mapper.PartnerRequestMapper">
+
+    <!-- ===== [M-08] 신청 ===== -->
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="requestId">
+        INSERT INTO partner_request (member_id, organization, contact, biz_no, introduction,
+                                     manager_name, contact_email, planned_event_name, expected_daily_visitors,
+                                     privacy_agreed_at, status)
+        VALUES (#{memberId}, #{organization}, #{contact}, #{bizNo}, #{introduction},
+                #{managerName}, #{contactEmail}, #{plannedEventName}, #{expectedDailyVisitors},
+                #{privacyAgreedAt}, 'PENDING')
+    </insert>
+
+    <insert id="insertType">
+        INSERT INTO partner_request_type (request_id, partner_type)
+        VALUES (#{requestId}, #{partnerType})
+    </insert>
+
+    <select id="findLatestByMemberId" resultType="com.popcon.member.domain.PartnerRequest">
+        SELECT request_id, member_id, organization, contact, biz_no, introduction,
+               manager_name, contact_email, planned_event_name, expected_daily_visitors, privacy_agreed_at,
+               status, reject_reason, reviewed_by, reviewed_at, created_at
+          FROM partner_request
+         WHERE member_id = #{memberId}
+         ORDER BY request_id DESC
+         LIMIT 1
+    </select>
+
+    <!-- ===== [A-03] 관리자 승인·반려 ===== -->
+
+    <sql id="rowSelect">
+        SELECT r.request_id, r.member_id, m.login_id, m.name, m.nickname, m.email, m.status AS member_status,
+               r.organization, r.contact, r.biz_no, r.introduction,
+               r.manager_name, r.contact_email, r.planned_event_name, r.expected_daily_visitors,
+               r.status, r.reject_reason,
+               (SELECT GROUP_CONCAT(t.partner_type ORDER BY t.partner_type)
+                  FROM partner_request_type t
+                 WHERE t.request_id = r.request_id) AS partner_types,
+               a.nickname AS reviewer_nickname, r.reviewed_at, r.created_at
+          FROM partner_request r
+          JOIN member m ON m.member_id = r.member_id
+          LEFT JOIN member a ON a.member_id = r.reviewed_by
+    </sql>
+
+    <select id="findById" resultType="com.popcon.member.dto.PartnerRequestRow">
+        <include refid="rowSelect"/>
+         WHERE r.request_id = #{requestId}
+    </select>
+
+    <select id="findPage" resultType="com.popcon.member.dto.PartnerRequestRow">
+        <include refid="rowSelect"/>
+        <where>
+            <if test="status != null">r.status = #{status}</if>
+        </where>
+         ORDER BY r.created_at, r.request_id
+         LIMIT #{page.offset}, #{page.size}
+    </select>
+
+    <select id="countPage" resultType="long">
+        SELECT COUNT(*)
+          FROM partner_request r
+        <where>
+            <if test="status != null">r.status = #{status}</if>
+        </where>
+    </select>
+
+    <update id="updateApproved">
+        UPDATE partner_request
+           SET status = 'APPROVED', reviewed_by = #{adminId}, reviewed_at = #{now}
+         WHERE request_id = #{requestId}
+           AND status = 'PENDING'
+    </update>
+
+    <update id="updateRejected">
+        UPDATE partner_request
+           SET status = 'REJECTED', reject_reason = #{reason}, reviewed_by = #{adminId}, reviewed_at = #{now}
+         WHERE request_id = #{requestId}
+           AND status = 'PENDING'
+    </update>
+
+    <insert id="insertApprovedTypes">
+        INSERT INTO member_partner_type (member_id, partner_type, request_id, approved_at)
+        SELECT r.member_id, t.partner_type, r.request_id, #{now}
+          FROM partner_request r
+          JOIN partner_request_type t ON t.request_id = r.request_id
+         WHERE r.request_id = #{requestId}
+            ON DUPLICATE KEY UPDATE member_partner_type.member_id = member_partner_type.member_id
+    </insert>
+
+    <select id="countRequestedTypes" resultType="int">
+        SELECT COUNT(*) FROM partner_request_type WHERE request_id = #{requestId}
+    </select>
+
+</mapper>

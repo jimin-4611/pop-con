@@ -23,122 +23,11 @@ interface NearbyViewProps {
   onGoToGroupBooking: (event: CultureEvent) => void;
 }
 
-interface EventGeoMeta {
-  lat: number;
-  lng: number;
-  address: string;
-  subway: string;
-}
+/** 장소 좌표가 있는 행사. 좌표가 없는 행사는 지도에 올리지 않는다 (위치를 추측하지 않음). */
+type LocatedEvent = CultureEvent & { lat: number; lng: number };
 
-// 행사별 정밀 위경도 및 오시는 길 좌표 사전
-const EVENT_COORDS_MAP: Record<number, EventGeoMeta> = {
-  99: {
-    lat: 37.5089,
-    lng: 126.8891,
-    address: '서울 구로구 경인로 662 디큐브시티 7층',
-    subway: '1·2호선 신도림역 1·5번 출구 직결 (도보 2분)',
-  },
-  1: {
-    lat: 37.5408,
-    lng: 127.0598,
-    address: '서울 성동구 연무장15길 11 에스팩토리 D동',
-    subway: '2호선 성수역 3번 출구 (도보 4분)',
-  },
-  4: {
-    lat: 37.5254,
-    lng: 127.0355,
-    address: '서울 강남구 압구정로46길 50 (하우스 도산 · 한남 플래그십)',
-    subway: '수인분당선 압구정로데오역 5번 출구 (도보 7분)',
-  },
-  10: {
-    lat: 37.5446,
-    lng: 127.0578,
-    address: '서울 성동구 성수이로14길 14 성수연방',
-    subway: '2호선 성수역 3번 출구 (도보 3분)',
-  },
-  20: {
-    lat: 37.5113,
-    lng: 127.0998,
-    address: '서울 송파구 올림픽로 240 샤롯데씨어터',
-    subway: '2·8호선 잠실역 3번 출구 (도보 5분)',
-  },
-  21: {
-    lat: 37.4789,
-    lng: 127.0125,
-    address: '서울 서초구 남부순환로 2406 예술의전당 콘서트홀',
-    subway: '3호선 남부터미널역 5번 출구 (셔틀/도보 10분)',
-  },
-  22: {
-    lat: 37.5815,
-    lng: 127.0023,
-    address: '서울 종로구 대학로8가길 85 대학로 TOM 1관',
-    subway: '4호선 혜화역 2번 출구 (도보 4분)',
-  },
-  2: {
-    lat: 37.5453,
-    lng: 127.0655,
-    address: '서울 성동구 아차산로17길 49 생각공장 B1 그라운드시소 성수',
-    subway: '2호선 성수역 2번 출구 (도보 8분)',
-  },
-  5: {
-    lat: 37.5258,
-    lng: 126.9284,
-    address: '서울 영등포구 여의대로 108 더현대 서울 6F ALT.1',
-    subway: '5·9호선 여의도역 지하 무빙워크 연결 (도보 5분)',
-  },
-  6: {
-    lat: 37.5786,
-    lng: 126.9801,
-    address: '서울 종로구 삼청로 30 국립현대미술관 서울',
-    subway: '3호선 안국역 1번 출구 (도보 10분)',
-  },
-  30: {
-    lat: 37.5509,
-    lng: 126.9211,
-    address: '서울 마포구 어울마당로 65 KT&G 상상마당 시네마',
-    subway: '2호선 홍대입구역 9번 출구 (도보 8분)',
-  },
-  31: {
-    lat: 37.5697,
-    lng: 126.9721,
-    address: '서울 종로구 새문안로 68 흥국생명빌딩 B2 씨네큐브',
-    subway: '5호선 광화문역 6번 출구 (도보 3분)',
-  },
-  40: {
-    lat: 37.5462,
-    lng: 127.0496,
-    address: '서울 성동구 서울숲2길 18 성수 아틀리에 2F',
-    subway: '수인분당선 서울숲역 5번 출구 (도보 5분)',
-  },
-  41: {
-    lat: 37.5574,
-    lng: 126.9255,
-    address: '서울 마포구 양화로 188 AK PLAZA 홍대 4F',
-    subway: '2호선·공항철도 홍대입구역 4번 출구 직결',
-  },
-  50: {
-    lat: 37.5422,
-    lng: 127.0545,
-    address: '서울 성동구 연무장길 일대',
-    subway: '2호선 성수역 3·4번 출구 앞',
-  },
-  51: {
-    lat: 35.1532,
-    lng: 129.1186,
-    address: '부산 수영구 광안해변로 219 광안리 해변 일대',
-    subway: '부산 2호선 광안역 3번 출구 (도보 10분)',
-  },
-};
-
-function getEventGeo(ev: CultureEvent): EventGeoMeta {
-  if (EVENT_COORDS_MAP[ev.id]) return EVENT_COORDS_MAP[ev.id];
-  const loc = `${ev.location} ${ev.spot}`;
-  if (loc.includes('성수')) return { lat: 37.5425, lng: 127.0573, address: ev.spot, subway: '2호선 성수역 인근' };
-  if (loc.includes('더현대') || loc.includes('여의도')) return { lat: 37.5258, lng: 126.9284, address: ev.spot, subway: '5·9호선 여의도역' };
-  if (loc.includes('홍대')) return { lat: 37.5546, lng: 126.9235, address: ev.spot, subway: '2호선 홍대입구역' };
-  if (loc.includes('잠실')) return { lat: 37.5113, lng: 127.0998, address: ev.spot, subway: '2호선 잠실역' };
-  if (loc.includes('부산')) return { lat: 35.1532, lng: 129.1186, address: ev.spot, subway: '광안역 인근' };
-  return { lat: 37.5665, lng: 126.9780, address: ev.spot, subway: '서울 중심부' };
+function hasCoords(ev: CultureEvent): ev is LocatedEvent {
+  return ev.lat != null && ev.lng != null;
 }
 
 // Haversine distance (km)
@@ -243,19 +132,20 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
   const [mapReady, setMapReady] = useState(false);
 
   // 각 행사에 좌표 및 현재 기준점으로부터 거리 부여
+  const locatedEvents = useMemo(() => events.filter(hasCoords), [events]);
+  const unlocatedCount = events.length - locatedEvents.length;
+
   const eventsWithDistance = useMemo(() => {
-    return events.map((ev) => {
-      const geo = getEventGeo(ev);
-      const distanceKm = getDistanceKm(myLocation.lat, myLocation.lng, geo.lat, geo.lng);
+    return locatedEvents.map((ev) => {
+      const distanceKm = getDistanceKm(myLocation.lat, myLocation.lng, ev.lat, ev.lng);
       return {
         event: ev,
-        geo,
         distanceKm,
         distanceShort: formatShortDistance(distanceKm),
         distanceWalk: formatWalkOrTransit(distanceKm),
       };
     });
-  }, [events, myLocation]);
+  }, [locatedEvents, myLocation]);
 
   // 반경 · 카테고리 · 정렬 적용
   const filteredItems = useMemo(() => {
@@ -306,8 +196,8 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
               title: item.event.title,
               category: item.event.category,
               categoryName: item.event.categoryName,
-              lat: item.geo.lat,
-              lng: item.geo.lng,
+              lat: item.event.lat,
+              lng: item.event.lng,
               spot: item.event.spot,
               dDay: item.event.dDay,
               distanceText: item.distanceShort,
@@ -348,9 +238,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
         setMapCenter({ lat, lng });
 
         // 현재 GPS 주변 5km 내 행사가 없으면 전체 거리로 자동 확장하여 가장 가까운 곳을 보여줌
-        const nearbyCount = events.filter(
-          (ev) => getDistanceKm(lat, lng, getEventGeo(ev).lat, getEventGeo(ev).lng) <= 5
-        ).length;
+        const nearbyCount = locatedEvents.filter((ev) => getDistanceKm(lat, lng, ev.lat, ev.lng) <= 5).length;
 
         shouldFlyNextRef.current = true;
         if (nearbyCount === 0) {
@@ -375,7 +263,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
       },
       { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
     );
-  }, [events, myLocation, sendMapUpdate]);
+  }, [locatedEvents, myLocation, sendMapUpdate]);
 
   // iframe으로부터 오는 이벤트 수신
   useEffect(() => {
@@ -425,11 +313,10 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
   };
 
   // 리스트/카드에서 행사 선택 시 지도로 이동
-  const handleFocusEventOnMap = (ev: CultureEvent) => {
-    const geo = getEventGeo(ev);
+  const handleFocusEventOnMap = (ev: LocatedEvent) => {
     setSelectedEventId(ev.id);
     shouldFlyNextRef.current = true;
-    setMapCenter({ lat: geo.lat, lng: geo.lng, focusEvent: true });
+    setMapCenter({ lat: ev.lat, lng: ev.lng, focusEvent: true });
     setStatusMessage(`🎯 [${ev.title}] 위치(${ev.spot})로 지도를 이동했습니다.`);
   };
 
@@ -440,19 +327,18 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
     if (!q) return;
 
     // 1. 행사명 / 장소명 / 태그 매칭
-    const matchedEvent = events.find(
+    const matchedEvent = locatedEvents.find(
       (ev) =>
         ev.title.toLowerCase().includes(q) ||
         ev.spot.toLowerCase().includes(q) ||
         ev.tags.some((t) => t.toLowerCase().includes(q))
     );
     if (matchedEvent) {
-      const geo = getEventGeo(matchedEvent);
       setRadiusMeters(0);
       setCategoryFilter('all');
       setSelectedEventId(matchedEvent.id);
       shouldFlyNextRef.current = true;
-      setMapCenter({ lat: geo.lat, lng: geo.lng, focusEvent: true });
+      setMapCenter({ lat: matchedEvent.lat, lng: matchedEvent.lng, focusEvent: true });
       setStatusMessage(`🔍 [${matchedEvent.title}] 위치(${matchedEvent.spot})를 지도에서 찾았습니다.`);
       return;
     }
@@ -493,9 +379,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
         setActiveSpotId('search');
         setMyLocation({ lat, lng, label });
 
-        const nearbyCount = events.filter(
-          (ev) => getDistanceKm(lat, lng, getEventGeo(ev).lat, getEventGeo(ev).lng) <= 5
-        ).length;
+        const nearbyCount = locatedEvents.filter((ev) => getDistanceKm(lat, lng, ev.lat, ev.lng) <= 5).length;
 
         shouldFlyNextRef.current = true;
         setMapCenter({ lat, lng });
@@ -674,6 +558,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
           </div>
           <span className="font-mono font-bold text-emerald-800">
             결과 {filteredItems.length}건
+            {unlocatedCount > 0 ? ` · 위치 정보 없음 ${unlocatedCount}건 제외` : ''}
           </span>
         </div>
       </div>
@@ -733,10 +618,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
                     {selectedItem.event.title}
                   </h3>
                   <p className="text-[11px] text-stone-600 truncate">
-                    {selectedItem.geo.address}
-                  </p>
-                  <p className="text-[11px] text-stone-500 truncate">
-                    🚇 {selectedItem.geo.subway}
+                    {selectedItem.event.venueAddress ?? selectedItem.event.spot}
                   </p>
                 </div>
               </div>
@@ -751,7 +633,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
                   <span>상세 및 예매하기</span>
                 </button>
                 <a
-                  href={`https://map.kakao.com/link/to/${encodeURIComponent(selectedItem.event.spot)},${selectedItem.geo.lat},${selectedItem.geo.lng}`}
+                  href={`https://map.kakao.com/link/to/${encodeURIComponent(selectedItem.event.spot)},${selectedItem.event.lat},${selectedItem.event.lng}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="py-2 px-2.5 rounded-xl bg-[#fee500] text-[#191919] text-[11px] font-black flex items-center gap-1 hover:brightness-95"

@@ -4,7 +4,8 @@
 
     <sql id="columns">
         member_id, login_id, password, name, nickname, email, email_verified, role, status,
-        fail_count, locked_until, waitlist_banned_until, last_login_at, withdrawn_at, created_at, updated_at
+        fail_count, locked_until, waitlist_banned_until, last_login_at, withdrawn_at, created_at, updated_at,
+        phone, birth_date, gender, terms_agreed_at, marketing_agreed
     </sql>
 
     <select id="findById" resultType="com.popcon.member.domain.Member">
@@ -28,8 +29,10 @@
     </select>
 
     <insert id="insert" useGeneratedKeys="true" keyProperty="memberId">
-        INSERT INTO member (login_id, password, name, nickname, email, email_verified, role, status)
-        VALUES (#{loginId}, #{password}, #{name}, #{nickname}, #{email}, 0, 'ROLE_USER', 'ACTIVE')
+        INSERT INTO member (login_id, password, name, nickname, email, email_verified, role, status,
+                            phone, birth_date, gender, terms_agreed_at, marketing_agreed)
+        VALUES (#{loginId}, #{password}, #{name}, #{nickname}, #{email}, 0, 'ROLE_USER', 'ACTIVE',
+                #{phone}, #{birthDate}, #{gender}, #{termsAgreedAt}, #{marketingAgreed})
     </insert>
 
     <update id="updateEmailVerified">
@@ -63,6 +66,59 @@
                               END
          WHERE login_id = #{loginId}
            AND (locked_until IS NULL OR locked_until &lt;= #{now})
+    </update>
+
+    <sql id="adminWhere">
+        <where>
+            <if test="status != null">AND m.status = #{status}</if>
+            <if test="role != null">AND m.role = #{role}</if>
+            <if test="keyword != null">
+                AND (m.login_id LIKE CONCAT('%', #{keyword}, '%')
+                  OR m.name LIKE CONCAT('%', #{keyword}, '%')
+                  OR m.nickname LIKE CONCAT('%', #{keyword}, '%')
+                  OR m.email LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+        </where>
+    </sql>
+
+    <select id="findAdminPage" resultType="com.popcon.member.dto.AdminMemberRow">
+        SELECT m.member_id, m.login_id, m.name, m.nickname, m.email, m.email_verified, m.role, m.status,
+               (SELECT GROUP_CONCAT(t.partner_type ORDER BY t.partner_type)
+                  FROM member_partner_type t
+                 WHERE t.member_id = m.member_id) AS partner_types,
+               m.last_login_at, m.created_at
+          FROM member m
+        <include refid="adminWhere"/>
+         ORDER BY m.member_id DESC
+         LIMIT #{page.offset}, #{page.size}
+    </select>
+
+    <select id="countAdminPage" resultType="long">
+        SELECT COUNT(*)
+          FROM member m
+        <include refid="adminWhere"/>
+    </select>
+
+    <update id="updateSuspended">
+        UPDATE member
+           SET status = 'SUSPENDED'
+         WHERE member_id = #{memberId}
+           AND status = 'ACTIVE'
+           AND role != 'ROLE_ADMIN'
+    </update>
+
+    <update id="updateReleased">
+        UPDATE member
+           SET status = 'ACTIVE'
+         WHERE member_id = #{memberId}
+           AND status = 'SUSPENDED'
+    </update>
+
+    <update id="updateRoleToPartner">
+        UPDATE member
+           SET role = 'ROLE_PARTNER'
+         WHERE member_id = #{memberId}
+           AND role = 'ROLE_USER'
     </update>
 
 </mapper>

@@ -2,6 +2,7 @@ package com.popcon.member.controller;
 
 import com.popcon.common.constant.Policy;
 import com.popcon.member.domain.Member;
+import com.popcon.member.domain.PartnerRequest;
 import com.popcon.member.dto.SignupForm;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.security.LoginMember;
@@ -9,6 +10,7 @@ import com.popcon.member.service.EmailVerificationService;
 import com.popcon.member.service.EmailVerificationService.ResendResult;
 import com.popcon.member.service.EmailVerificationService.VerifyResult;
 import com.popcon.member.service.MemberService;
+import com.popcon.member.service.PartnerRequestService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -37,6 +39,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
+import java.time.Period;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -54,15 +58,21 @@ public class AuthApiController {
     private final MemberService memberService;
     private final MemberMapper memberMapper;
     private final EmailVerificationService verificationService;
+    private final PartnerRequestService partnerRequestService;
+
+    /** "만 14세 이상 이용 동의" 약관과 맞춘 가입 가능 나이 */
+    private static final int MIN_SIGNUP_AGE = 14;
 
     public AuthApiController(AuthenticationConfiguration authenticationConfiguration,
                              MemberService memberService,
                              MemberMapper memberMapper,
-                             EmailVerificationService verificationService) throws Exception {
+                             EmailVerificationService verificationService,
+                             PartnerRequestService partnerRequestService) throws Exception {
         this.authenticationManager = authenticationConfiguration.getAuthenticationManager();
         this.memberService = memberService;
         this.memberMapper = memberMapper;
         this.verificationService = verificationService;
+        this.partnerRequestService = partnerRequestService;
     }
 
     public record LoginRequest(String loginId, String password) {
@@ -73,16 +83,25 @@ public class AuthApiController {
 
     /** 로그인한 회원 정보. role: user / organizer / admin */
     public record MeResponse(Long memberId, String loginId, String name, String nickname, String email,
-                             String role, boolean emailVerified, boolean suspended) {
-        static MeResponse from(Member m) {
+                             String role, boolean emailVerified, boolean suspended, PartnerStatus partnerRequest) {
+        static MeResponse from(Member m, PartnerRequest latest) {
             String role = switch (m.getRole()) {
                 case "ROLE_ADMIN" -> "admin";
                 case "ROLE_PARTNER" -> "organizer";
                 default -> "user";
             };
             return new MeResponse(m.getMemberId(), m.getLoginId(), m.getName(), m.getNickname(), m.getEmail(),
-                    role, m.isEmailVerified(), "SUSPENDED".equals(m.getStatus()));
+                    role, m.isEmailVerified(), "SUSPENDED".equals(m.getStatus()),
+                    latest == null ? null : new PartnerStatus(latest.getStatus(), latest.getRejectReason()));
         }
+    }
+
+    /** [M-08] 가장 최근 관계자 신청 상태: PENDING / APPROVED / REJECTED(사유) */
+    public record PartnerStatus(String status, String rejectReason) {
+    }
+
+    private MeResponse meOf(Member member) {
+        return MeResponse.from(member, partnerRequestService.findLatest(member.getMemberId()));
     }
 
     /** CSRF 쿠키(XSRF-TOKEN)를 내려받는다. React가 첫 POST 전에 부른다 */
@@ -104,7 +123,7 @@ public class AuthApiController {
         if (member.isEmailVerified()) {
             loginMember.markEmailVerified();
         }
-        return ResponseEntity.ok(MeResponse.from(member));
+        return ResponseEntity.ok(meOf(member));
     }
 
     /** [M-02] 로그인. 5회 연속 실패 시 10분 잠금 (Policy) */
@@ -142,7 +161,7 @@ public class AuthApiController {
 
         LoginMember principal = (LoginMember) authentication.getPrincipal();
         memberService.recordLoginSuccess(principal.getMemberId());
-        return ResponseEntity.ok(MeResponse.from(memberMapper.findById(principal.getMemberId())));
+        return ResponseEntity.ok(meOf(memberMapper.findById(principal.getMemberId())));
     }
 
     /** [M-01] 회원가입. 인증이 켜져 있으면 인증 메일을 보낸다 (M-10) */
@@ -154,6 +173,16 @@ public class AuthApiController {
         }
         if (!fieldErrors.containsKey("password") && !isStrongPassword(form.getPassword())) {
             fieldErrors.put("password", "비밀번호는 8자 이상, 영문·숫자·특수문자 중 2종 이상이어야 합니다.");
+        }
+        if (form.getBirthDate() != null && !fieldErrors.containsKey("birthDate")
+                && Period.between(form.getBirthDate(), LocalDate.now(Policy.ZONE)).getYears() < MIN_SIGNUP_AGE) {
+            fieldErrors.put("birthDate", "만 " + MIN_SIGNUP_AGE + "세 이상만 가입할 수 있습니다.");
+        }
+        if (form.isOrganizer() && form.getOrganizer() == null) {
+            fieldErrors.put("organizer", "행사 주최사 신청 정보를 입력하세요.");
+        }
+        if (!form.isOrganizer()) {
+            form.setOrganizer(null); // 일반 관람객이면 주최사 입력값은 무시
         }
         if (form.getPassword() != null && !form.getPassword().equals(form.getPasswordConfirm())) {
             fieldErrors.putIfAbsent("passwordConfirm", "비밀번호가 서로 다릅니다.");
@@ -170,13 +199,16 @@ public class AuthApiController {
         }
         try {
             memberService.signup(form);
-        } catch (MemberService.DuplicateMemberException e) {
+        } catch (MemberService.DuplicateMemberException | PartnerRequestService.AlreadyPendingException e) {
             return error(HttpStatus.CONFLICT, e.getMessage());
         }
         boolean verificationRequired = verificationService.isEnabled();
         String message = verificationRequired
                 ? email + " 로 보낸 인증 메일의 링크를 " + Policy.EMAIL_TOKEN_MINUTES + "분 안에 눌러 주세요. 인증 전에는 예매할 수 없습니다."
                 : "가입이 끝났습니다. 로그인해 주세요.";
+        if (form.isOrganizer()) {
+            message += " 행사 주최사 신청은 관리자 승인 후 적용되며, 그 전까지는 일반 회원 기능을 쓸 수 있습니다.";
+        }
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(Map.of("message", message, "emailVerificationRequired", verificationRequired));
     }

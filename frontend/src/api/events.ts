@@ -17,6 +17,9 @@ export interface EventSummaryDto {
   maxPrice: number | null;
   priceLabel: string | null;
   venueName: string | null;
+  venueAddress: string | null;
+  lat: number | null;
+  lng: number | null;
   sidoName: string | null;
   sigunguName: string | null;
   viewCount: number;
@@ -25,7 +28,7 @@ export interface EventSummaryDto {
 }
 
 /** 서버 /api/events/{id} 상세 응답 (EventDetailResponse) */
-export interface EventDetailDto extends Omit<EventSummaryDto, 'venueName' | 'sidoName' | 'sigunguName'> {
+export interface EventDetailDto extends Omit<EventSummaryDto, 'venueName' | 'venueAddress' | 'lat' | 'lng' | 'sidoName' | 'sigunguName'> {
   saleTypeLabel: string;
   source: string | null;
   description: string | null;
@@ -141,6 +144,9 @@ export function toCultureEvent(dto: EventSummaryDto, ranking?: number): CultureE
     genreName: dto.genreName ?? undefined,
     location: dto.sigunguName ?? dto.sidoName ?? '',
     spot: dto.venueName ?? '',
+    venueAddress: dto.venueAddress ?? undefined,
+    lat: dto.lat ?? undefined,
+    lng: dto.lng ?? undefined,
     date: dto.periodLabel,
     startDate: dto.startDate,
     endDate: dto.endDate,
