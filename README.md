@@ -84,6 +84,30 @@ DB 접근 기술로 JPA 대신 MyBatis를 고른 이유는 `팝콘_DB기술선�
 
 ## 시작하기
 
+### 팀원용 로컬 실행
+
+이 브랜치로 전환한 뒤 Docker Desktop을 실행하고, 저장소 루트에서 다음 명령을 실행합니다.
+
+```powershell
+docker compose -f compose.team-dev.yaml up -d --build --wait
+```
+
+Spring Boot와 React, MySQL, Redis, Elasticsearch가 함께 실행됩니다. 처음 실행하면 개발용 DB `popcon_dev`에 테이블과 지정석 티켓팅 데모가 자동으로 생성됩니다. 별도의 `.env`나 팀 DB 접속 정보 없이 [티켓팅 화면](http://localhost:8080/popspot/index.html?tab=ticketing)을 열 수 있습니다.
+
+| 개발용 계정 | 아이디 |
+|---|---|
+| 관람객 | `demo_buyer` |
+| 행사 주최사 | `demo_organizer` |
+| 관리자 | `demo_admin` |
+
+세 계정의 비밀번호는 `PopconDev!2026`입니다. 관람객으로 로그인하면 데모에서 대기실과 좌석 선택을 확인할 수 있습니다. MySQL GUI는 `127.0.0.1:3308`, DB와 사용자 `popcon_dev`, 비밀번호 `popcon-dev-db`로 접속합니다. 모두 이 로컬 개발 스택에서만 쓰는 공개 테스트 값입니다.
+
+개인용 Compose가 이미 8080 포트를 쓰고 있다면, 실행 전에 `$env:POPCON_DEV_PORT = '8081'`로 바꿉니다. MySQL 호스트 포트도 필요하면 `POPCON_DEV_MYSQL_PORT`로 바꿀 수 있습니다.
+
+종료는 `docker compose -f compose.team-dev.yaml down`을 사용합니다. 로컬 볼륨에 데이터가 남으며, 초기 SQL은 **빈 DB 볼륨을 처음 만들 때**만 실행됩니다. 개발용 초기 스키마와 샘플은 [team-dev/mysql](docker/team-dev/mysql)에 있습니다.
+
+### 기존 팀 DB 또는 개인 복제본으로 실행
+
 개인 로컬 DB 복사본을 구성한 환경에서는 Git에서 제외된 `compose.override.yaml`이 자동 적용됩니다. 이 경우 `.env`는 `127.0.0.1:3307/popcon_local`을 가리키며, Compose의 Spring은 `mysql-local:3306/popcon_local`로 접속합니다. 기존 팀 접속 설정과 복사 SQL은 Git에서 제외된 `.local-db/`에 보관합니다. 로컬 데이터는 `mysql-local-data` 볼륨에 유지됩니다.
 
 Docker Desktop을 실행합니다. 팀 DB를 사용하는 새 환경에서는 저장소 루트의 `.env.example`을 `.env`로 복사하고 팀에서 받은 `MYSQL_PASSWORD`를 입력합니다. 개인 로컬 복사본을 구성한 환경은 기존 `.env`와 `compose.override.yaml`로 실행합니다.
