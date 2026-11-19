@@ -1,0 +1,341 @@
+-- =====================================================================
+-- 팝콘(Pop-Connect) 부분 생성 스크립트: 회원가입 + 크롤링·공공 API 수집
+-- 기준: 팝콘_DB설계서_v1.1.docx (상세 기능설계서 v1.6 기준)
+-- 규모: 테이블 15개 · 컬럼 147개 · 외래 키 23개
+-- DBMS: MySQL 8.0 / InnoDB / utf8mb4 / utf8mb4_0900_ai_ci / Asia/Seoul
+--
+-- 사용법:
+--   mysql -u root -p -e "CREATE DATABASE popcorn DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
+--   mysql -u root -p popcorn < popcorn_schema_member_collect.txt
+-- 순환 참조(event <-> seat_layout 등) 때문에 테이블을 모두 만든 뒤 마지막에 ALTER TABLE로 외래 키를 추가한다.
+-- =====================================================================
+
+SET NAMES utf8mb4;
+SET time_zone = '+09:00';
+SET FOREIGN_KEY_CHECKS = 0;
+
+-- =====================================================================
+-- 6-1. 회원 · 권한 · 관리자 (파트 1)
+-- =====================================================================
+
+-- member : 회원
+-- 모든 사용자 계정. 탈퇴 시 개인정보 컬럼을 비우고 행은 남겨 예매·결제 집계를 유지한다.
+DROP TABLE IF EXISTS member;
+CREATE TABLE member (
+  member_id                BIGINT NOT NULL AUTO_INCREMENT COMMENT '회원 ID (AUTO_INCREMENT)',
+  login_id                 VARCHAR(20) NULL COMMENT '아이디. 영문·숫자 4~20자. 탈퇴 시 NULL',
+  password                 VARCHAR(100) NULL COMMENT 'BCrypt 해시. 소셜 전용 계정·탈퇴 시 NULL',
+  name                     VARCHAR(50) NULL COMMENT '이름. 탈퇴 시 NULL',
+  nickname                 VARCHAR(30) NOT NULL COMMENT '닉네임 (결산 공유·리뷰 표시용)',
+  email                    VARCHAR(100) NULL COMMENT '이메일. 탈퇴 시 NULL',
+  email_verified           TINYINT(1) NOT NULL DEFAULT 0 COMMENT '이메일 인증 여부. 0이면 예매·응모·펀딩 개설 불가',
+  role                     VARCHAR(20) NOT NULL DEFAULT 'ROLE_USER' COMMENT 'ROLE_USER / ROLE_PARTNER / ROLE_ADMIN',
+  status                   VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE / SUSPENDED(제한 모드) / WITHDRAWN',
+  fail_count               TINYINT NOT NULL DEFAULT 0 COMMENT '연속 로그인 실패 횟수',
+  locked_until             DATETIME NULL COMMENT '로그인 잠금 해제 시각 (5회 실패 시 +10분)',
+  waitlist_banned_until    DATETIME NULL COMMENT '대기 신청 제한 종료 시각 (W-07)',
+  last_login_at            DATETIME NULL COMMENT '마지막 로그인 시각',
+  withdrawn_at             DATETIME NULL COMMENT '탈퇴 시각',
+  created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '생성 시각',
+  updated_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '수정 시각',
+  PRIMARY KEY (member_id),
+  UNIQUE KEY uk_member_login_id (login_id),
+  UNIQUE KEY uk_member_email (email),
+  KEY idx_member_status (status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='회원';
+
+-- email_verification : 이메일 인증 토큰
+-- 가입 인증과 비밀번호 재설정 링크의 1회용 토큰. 유효 30분.
+DROP TABLE IF EXISTS email_verification;
+CREATE TABLE email_verification (
+  verification_id          BIGINT NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  member_id                BIGINT NOT NULL COMMENT '회원',
+  token                    CHAR(64) NOT NULL COMMENT '추측 불가능한 토큰 (SecureRandom 32바이트 hex)',
+  purpose                  VARCHAR(10) NOT NULL COMMENT 'SIGNUP / RESET',
+  expires_at               DATETIME NOT NULL COMMENT '만료 시각 (발급 + 30분)',
+  used_at                  DATETIME NULL COMMENT '사용 시각. 사용 후 재사용 불가',
+  created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '생성 시각',
+  PRIMARY KEY (verification_id),
+  UNIQUE KEY uk_email_verification_token (token),
+  KEY idx_email_verification_member (member_id, purpose)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='이메일 인증 토큰';
+
+-- =====================================================================
+-- 6-4. 행사 · 장소 · 회차 (파트 2)
+-- =====================================================================
+
+-- region : 지역 코드
+-- 시·도와 시·군·구 2단계 지역 코드. 행정구역 코드를 그대로 쓴다.
+DROP TABLE IF EXISTS region;
+CREATE TABLE region (
+  region_code              VARCHAR(10) NOT NULL COMMENT '지역 코드 (시·도 2자리, 시·군·구 5자리)',
+  parent_code              VARCHAR(10) NULL COMMENT '상위 시·도 코드. 시·도는 NULL',
+  name                     VARCHAR(30) NOT NULL COMMENT '지역 이름',
+  level                    TINYINT NOT NULL COMMENT '1=시·도, 2=시·군·구',
+  aliases                  VARCHAR(200) NULL COMMENT '별칭 (자연어 검색 S-05용, 쉼표 구분)',
+  PRIMARY KEY (region_code),
+  KEY idx_region_parent (parent_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='지역 코드';
+
+-- genre : 세부 장르
+-- 카테고리별 세부 장르. 관리자가 추가한다.
+DROP TABLE IF EXISTS genre;
+CREATE TABLE genre (
+  genre_id                 INT NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  category                 VARCHAR(20) NOT NULL COMMENT 'PERFORMANCE / MOVIE / EXHIBITION / POPUP / COLLAB_CAFE / FESTIVAL',
+  name                     VARCHAR(30) NOT NULL COMMENT '장르 이름',
+  sort_order               SMALLINT NOT NULL DEFAULT 0 COMMENT '표시 순서',
+  enabled                  TINYINT(1) NOT NULL DEFAULT 1 COMMENT '사용 여부',
+  PRIMARY KEY (genre_id),
+  UNIQUE KEY uk_genre_category_name (category, name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='세부 장르';
+
+-- venue : 장소
+-- 공연장·전시장 등 장소. 좌석 배치도의 부모.
+DROP TABLE IF EXISTS venue;
+CREATE TABLE venue (
+  venue_id                 BIGINT NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  name                     VARCHAR(100) NOT NULL COMMENT '장소 이름',
+  address                  VARCHAR(200) NOT NULL COMMENT '주소',
+  sido_code                VARCHAR(10) NULL COMMENT '시·도 코드',
+  sigungu_code             VARCHAR(10) NULL COMMENT '시·군·구 코드',
+  lat                      DECIMAL(10,7) NULL COMMENT '위도',
+  lng                      DECIMAL(10,7) NULL COMMENT '경도',
+  created_by               BIGINT NULL COMMENT '등록한 회원 (수집 장소는 NULL)',
+  created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '생성 시각',
+  updated_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '수정 시각',
+  PRIMARY KEY (venue_id),
+  KEY idx_venue_region (sido_code, sigungu_code),
+  KEY idx_venue_name (name),
+  KEY idx_venue_lat_lng (lat, lng)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='장소';
+
+-- event : 행사
+-- 카테고리·판매 유형·출처 세 축으로 분류하는 행사. 자체 등록과 수집 행사를 같은 테이블에 둔다.
+DROP TABLE IF EXISTS event;
+CREATE TABLE event (
+  event_id                 BIGINT NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  title                    VARCHAR(200) NOT NULL COMMENT '제목',
+  normalized_title         VARCHAR(200) NOT NULL COMMENT '공백·특수문자를 뺀 제목 (중복 판별 D-05)',
+  category                 VARCHAR(20) NOT NULL COMMENT 'PERFORMANCE / MOVIE / EXHIBITION / POPUP / COLLAB_CAFE / FESTIVAL',
+  genre_id                 INT NULL COMMENT '세부 장르',
+  sale_type                VARCHAR(10) NOT NULL COMMENT 'SEAT / ENTRY / INFO',
+  source                   VARCHAR(10) NOT NULL COMMENT 'INTERNAL / API / CRAWL (최초 출처)',
+  status                   VARCHAR(10) NOT NULL DEFAULT 'DRAFT' COMMENT 'DRAFT / PENDING / APPROVED / ENDED / REJECTED / HIDDEN / SUSPENDED',
+  description              MEDIUMTEXT NULL COMMENT '소개 (크롤링 행사는 저장하지 않음)',
+  poster_url               VARCHAR(500) NULL COMMENT '포스터 주소',
+  poster_source            VARCHAR(10) NOT NULL DEFAULT 'NONE' COMMENT 'UPLOAD / API_URL / NONE',
+  age_rating               VARCHAR(20) NULL COMMENT '관람 등급',
+  running_minutes          SMALLINT NULL COMMENT '소요 시간(분)',
+  start_date               DATE NOT NULL COMMENT '운영 시작일',
+  end_date                 DATE NOT NULL COMMENT '운영 종료일',
+  min_price                INT NULL COMMENT '최저가 (무료=0)',
+  max_price                INT NULL COMMENT '최고가',
+  price_text               VARCHAR(200) NULL COMMENT '가격 파싱 실패 시 원문',
+  venue_id                 BIGINT NULL COMMENT '장소',
+  owner_member_id          BIGINT NULL COMMENT '등록 관계자 (수집 행사는 NULL)',
+  layout_id                BIGINT NULL COMMENT '사용 배치도 (SEAT만)',
+  grade_layout_version     INT NULL COMMENT '등급을 마지막으로 저장한 시점의 배치도 version',
+  max_per_member           TINYINT NOT NULL DEFAULT 4 COMMENT '회차당 1인 최대 매수 (1~4)',
+  organizer_name           VARCHAR(100) NULL COMMENT '주최·출연 표시 (검색 대상)',
+  source_url               VARCHAR(500) NULL COMMENT '정보 출처 원문 링크',
+  locked_fields            JSON NULL COMMENT '관리자가 고친 항목 이름 배열. 수집 갱신이 덮어쓰지 않음',
+  view_count               BIGINT NOT NULL DEFAULT 0 COMMENT '누적 조회 수',
+  wish_count               INT NOT NULL DEFAULT 0 COMMENT '찜 수',
+  reject_reason            VARCHAR(500) NULL COMMENT '반려·숨김 사유',
+  approved_at              DATETIME NULL COMMENT '승인 시각 (발견 슬롯 R-05의 신규 판단)',
+  created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '생성 시각',
+  updated_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '수정 시각',
+  PRIMARY KEY (event_id),
+  KEY idx_event_list (status, category, end_date),
+  KEY idx_event_period (status, start_date, end_date),
+  KEY idx_event_owner (owner_member_id, status),
+  KEY idx_event_dedup (normalized_title, venue_id, start_date),
+  KEY idx_event_venue (venue_id),
+  CONSTRAINT chk_event_period CHECK (start_date <= end_date),
+  CONSTRAINT chk_event_max_per_member CHECK (max_per_member BETWEEN 1 AND 4)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='행사';
+
+-- event_source_map : 행사 출처 연결
+-- 수집 출처의 외부 ID와 행사의 연결. 병합된 행사는 출처마다 행이 하나씩 있다.
+DROP TABLE IF EXISTS event_source_map;
+CREATE TABLE event_source_map (
+  source_map_id            BIGINT NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  event_id                 BIGINT NOT NULL COMMENT '행사',
+  source_id                BIGINT NOT NULL COMMENT '수집 출처',
+  external_id              VARCHAR(100) NOT NULL COMMENT '출처 측 행사 ID',
+  missing_count            TINYINT NOT NULL DEFAULT 0 COMMENT '연속 미수집 횟수. 3이면 검수 목록으로 (D-09)',
+  last_seen_at             DATETIME NOT NULL COMMENT '마지막으로 수집된 시각',
+  merge_type               VARCHAR(10) NOT NULL DEFAULT 'ORIGIN' COMMENT 'ORIGIN(최초) / AUTO(자동 병합) / MANUAL(관리자 병합)',
+  created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '생성 시각',
+  PRIMARY KEY (source_map_id),
+  UNIQUE KEY uk_event_source_external (source_id, external_id),
+  KEY idx_event_source_map_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='행사 출처 연결';
+
+-- event_operating_hour : 행사 운영 시간
+-- 회차 없이 운영 시간만 있는 행사(전시·팝업 등)의 요일별 운영 시간.
+DROP TABLE IF EXISTS event_operating_hour;
+CREATE TABLE event_operating_hour (
+  operating_hour_id        BIGINT NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  event_id                 BIGINT NOT NULL COMMENT '행사',
+  day_of_week              TINYINT NOT NULL COMMENT '1~7',
+  open_time                TIME NOT NULL COMMENT '개장',
+  close_time               TIME NOT NULL COMMENT '폐장 (자정을 넘기면 다음 날 시각)',
+  PRIMARY KEY (operating_hour_id),
+  KEY idx_operating_hour_event (event_id, day_of_week)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='행사 운영 시간';
+
+-- event_link : 예매처 링크
+-- 외부 예매처 링크. 병합된 행사는 출처별 링크가 여러 개.
+DROP TABLE IF EXISTS event_link;
+CREATE TABLE event_link (
+  link_id                  BIGINT NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  event_id                 BIGINT NOT NULL COMMENT '행사',
+  provider                 VARCHAR(50) NOT NULL COMMENT '예매처 이름',
+  url                      VARCHAR(1000) NOT NULL COMMENT '링크',
+  source_id                BIGINT NULL COMMENT '이 링크를 가져온 수집 출처 (수동 등록은 NULL)',
+  sort_order               TINYINT NOT NULL DEFAULT 0 COMMENT '표시 순서',
+  created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '생성 시각',
+  PRIMARY KEY (link_id),
+  KEY idx_event_link_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='예매처 링크';
+
+-- event_tag : 행사 태그
+-- "혼자", "아이와", "소극장" 같은 태그. 자연어 검색 조건과 취향 월드컵 가중치에 쓴다.
+DROP TABLE IF EXISTS event_tag;
+CREATE TABLE event_tag (
+  event_id                 BIGINT NOT NULL COMMENT '행사',
+  tag                      VARCHAR(30) NOT NULL COMMENT '태그',
+  PRIMARY KEY (event_id, tag),
+  KEY idx_event_tag_tag (tag)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='행사 태그';
+
+-- =====================================================================
+-- 6-5. 수집 파이프라인 (파트 2)
+-- =====================================================================
+
+-- collect_source : 수집 출처
+-- 공공 API·크롤링 출처. EventCollector 구현체와 code로 연결한다.
+DROP TABLE IF EXISTS collect_source;
+CREATE TABLE collect_source (
+  source_id                BIGINT NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  code                     VARCHAR(30) NOT NULL COMMENT '출처 코드 (EventCollector.sourceCode())',
+  name                     VARCHAR(100) NOT NULL COMMENT '이름',
+  source_type              VARCHAR(10) NOT NULL COMMENT 'API / CRAWL',
+  target                   VARCHAR(10) NOT NULL DEFAULT 'EVENT' COMMENT 'EVENT / STAY (B-01 숙소 수집)',
+  target_categories        VARCHAR(200) NULL COMMENT '대상 카테고리 (쉼표 구분)',
+  cron_expr                VARCHAR(50) NOT NULL COMMENT '실행 주기',
+  enabled                  TINYINT(1) NOT NULL DEFAULT 1 COMMENT '사용 여부',
+  running                  TINYINT(1) NOT NULL DEFAULT 0 COMMENT '실행 중 플래그 (동시 실행 방지)',
+  running_since            DATETIME NULL COMMENT '실행 시작 시각 (멈춘 플래그 정리용)',
+  last_run_at              DATETIME NULL COMMENT '마지막 실행 시각',
+  last_collected_count     INT NULL COMMENT '직전 수집 건수 (급감 감지)',
+  created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '생성 시각',
+  updated_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '수정 시각',
+  PRIMARY KEY (source_id),
+  UNIQUE KEY uk_collect_source_code (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='수집 출처';
+
+-- collect_log : 수집 이력
+-- 수집 실행 1회의 결과.
+DROP TABLE IF EXISTS collect_log;
+CREATE TABLE collect_log (
+  log_id                   BIGINT NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  source_id                BIGINT NOT NULL COMMENT '출처',
+  trigger_type             VARCHAR(10) NOT NULL COMMENT 'SCHEDULED / MANUAL',
+  started_at               DATETIME NOT NULL COMMENT '시작',
+  ended_at                 DATETIME NULL COMMENT '종료',
+  status                   VARCHAR(10) NOT NULL DEFAULT 'RUNNING' COMMENT 'RUNNING / SUCCESS / FAILED',
+  collected_count          INT NOT NULL DEFAULT 0 COMMENT '수집',
+  new_count                INT NOT NULL DEFAULT 0 COMMENT '신규',
+  updated_count            INT NOT NULL DEFAULT 0 COMMENT '갱신',
+  merged_count             INT NOT NULL DEFAULT 0 COMMENT '병합',
+  failed_count             INT NOT NULL DEFAULT 0 COMMENT '실패',
+  error_message            TEXT NULL COMMENT '오류 메시지',
+  PRIMARY KEY (log_id),
+  KEY idx_collect_log_source (source_id, started_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='수집 이력';
+
+-- raw_event : 수집 원본
+-- 출처에서 받은 원본. 정규화 전 단계. 오래된 행은 주기적으로 지운다(보관 30일 권장).
+DROP TABLE IF EXISTS raw_event;
+CREATE TABLE raw_event (
+  raw_id                   BIGINT NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  source_id                BIGINT NOT NULL COMMENT '출처',
+  log_id                   BIGINT NULL COMMENT '수집 실행',
+  external_id              VARCHAR(100) NOT NULL COMMENT '외부 ID',
+  payload                  JSON NOT NULL COMMENT '원본 데이터 (사실 정보만)',
+  payload_hash             CHAR(64) NOT NULL COMMENT '원본 해시. 직전과 같으면 처리 생략',
+  collected_at             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '수집 시각',
+  processed                TINYINT(1) NOT NULL DEFAULT 0 COMMENT '처리 여부',
+  process_result           VARCHAR(10) NULL COMMENT 'NEW / UPDATED / MERGED / CANDIDATE / SKIPPED / FAILED',
+  event_id                 BIGINT NULL COMMENT '반영된 행사',
+  error_message            VARCHAR(1000) NULL COMMENT '처리 실패 사유',
+  PRIMARY KEY (raw_id),
+  KEY idx_raw_event_unprocessed (processed, collected_at),
+  KEY idx_raw_event_external (source_id, external_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='수집 원본';
+
+-- category_mapping : 출처 분류 매핑
+-- 출처별 분류값을 팝콘 카테고리·장르로 바꾸는 표.
+DROP TABLE IF EXISTS category_mapping;
+CREATE TABLE category_mapping (
+  mapping_id               BIGINT NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  source_id                BIGINT NOT NULL COMMENT '출처',
+  source_value             VARCHAR(100) NOT NULL COMMENT '출처의 분류값',
+  category                 VARCHAR(20) NOT NULL COMMENT '팝콘 카테고리',
+  genre_id                 INT NULL COMMENT '팝콘 장르',
+  PRIMARY KEY (mapping_id),
+  UNIQUE KEY uk_category_mapping (source_id, source_value)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='출처 분류 매핑';
+
+-- merge_candidate : 병합 후보
+-- 제목 유사도로 찾은 애매한 중복. 관리자가 병합 여부를 정한다. 병합 해제 기록도 남긴다.
+DROP TABLE IF EXISTS merge_candidate;
+CREATE TABLE merge_candidate (
+  candidate_id             BIGINT NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  event_id                 BIGINT NOT NULL COMMENT '새로 들어온 행사',
+  target_event_id          BIGINT NOT NULL COMMENT '같다고 의심되는 기존 행사',
+  similarity               DECIMAL(4,3) NOT NULL COMMENT '제목 유사도 0~1',
+  status                   VARCHAR(10) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING / MERGED / REJECTED / UNMERGED',
+  reviewed_by              BIGINT NULL COMMENT '처리 관리자',
+  reviewed_at              DATETIME NULL COMMENT '처리 시각',
+  created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '생성 시각',
+  PRIMARY KEY (candidate_id),
+  UNIQUE KEY uk_merge_candidate_pair (event_id, target_event_id),
+  KEY idx_merge_candidate_status (status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='병합 후보';
+
+-- =====================================================================
+-- 외래 키 (설계서 5-2)
+-- =====================================================================
+
+ALTER TABLE email_verification ADD CONSTRAINT fk_email_verification_member_id FOREIGN KEY (member_id) REFERENCES member (member_id) ON DELETE CASCADE;  -- 1:N
+ALTER TABLE region ADD CONSTRAINT fk_region_parent_code FOREIGN KEY (parent_code) REFERENCES region (region_code) ON DELETE RESTRICT;  -- 1:N 선택
+ALTER TABLE venue ADD CONSTRAINT fk_venue_sido_code FOREIGN KEY (sido_code) REFERENCES region (region_code) ON DELETE RESTRICT;  -- 1:N 선택
+ALTER TABLE venue ADD CONSTRAINT fk_venue_sigungu_code FOREIGN KEY (sigungu_code) REFERENCES region (region_code) ON DELETE RESTRICT;  -- 1:N 선택
+ALTER TABLE venue ADD CONSTRAINT fk_venue_created_by FOREIGN KEY (created_by) REFERENCES member (member_id) ON DELETE RESTRICT;  -- 1:N 선택
+ALTER TABLE event ADD CONSTRAINT fk_event_genre_id FOREIGN KEY (genre_id) REFERENCES genre (genre_id) ON DELETE RESTRICT;  -- 1:N 선택
+ALTER TABLE event ADD CONSTRAINT fk_event_venue_id FOREIGN KEY (venue_id) REFERENCES venue (venue_id) ON DELETE RESTRICT;  -- 1:N 선택
+ALTER TABLE event ADD CONSTRAINT fk_event_owner_member_id FOREIGN KEY (owner_member_id) REFERENCES member (member_id) ON DELETE RESTRICT;  -- 1:N 선택
+ALTER TABLE event_source_map ADD CONSTRAINT fk_event_source_map_event_id FOREIGN KEY (event_id) REFERENCES event (event_id) ON DELETE RESTRICT;  -- 1:N
+ALTER TABLE event_source_map ADD CONSTRAINT fk_event_source_map_source_id FOREIGN KEY (source_id) REFERENCES collect_source (source_id) ON DELETE RESTRICT;  -- 1:N
+ALTER TABLE event_operating_hour ADD CONSTRAINT fk_event_operating_hour_event_id FOREIGN KEY (event_id) REFERENCES event (event_id) ON DELETE CASCADE;  -- 1:N
+ALTER TABLE event_link ADD CONSTRAINT fk_event_link_event_id FOREIGN KEY (event_id) REFERENCES event (event_id) ON DELETE CASCADE;  -- 1:N
+ALTER TABLE event_link ADD CONSTRAINT fk_event_link_source_id FOREIGN KEY (source_id) REFERENCES collect_source (source_id) ON DELETE RESTRICT;  -- 1:N 선택
+ALTER TABLE event_tag ADD CONSTRAINT fk_event_tag_event_id FOREIGN KEY (event_id) REFERENCES event (event_id) ON DELETE CASCADE;  -- 1:N
+ALTER TABLE collect_log ADD CONSTRAINT fk_collect_log_source_id FOREIGN KEY (source_id) REFERENCES collect_source (source_id) ON DELETE RESTRICT;  -- 1:N
+ALTER TABLE raw_event ADD CONSTRAINT fk_raw_event_source_id FOREIGN KEY (source_id) REFERENCES collect_source (source_id) ON DELETE RESTRICT;  -- 1:N
+ALTER TABLE raw_event ADD CONSTRAINT fk_raw_event_log_id FOREIGN KEY (log_id) REFERENCES collect_log (log_id) ON DELETE RESTRICT;  -- 1:N 선택
+ALTER TABLE raw_event ADD CONSTRAINT fk_raw_event_event_id FOREIGN KEY (event_id) REFERENCES event (event_id) ON DELETE RESTRICT;  -- 1:N 선택
+ALTER TABLE category_mapping ADD CONSTRAINT fk_category_mapping_source_id FOREIGN KEY (source_id) REFERENCES collect_source (source_id) ON DELETE RESTRICT;  -- 1:N
+ALTER TABLE category_mapping ADD CONSTRAINT fk_category_mapping_genre_id FOREIGN KEY (genre_id) REFERENCES genre (genre_id) ON DELETE RESTRICT;  -- 1:N 선택
+ALTER TABLE merge_candidate ADD CONSTRAINT fk_merge_candidate_event_id FOREIGN KEY (event_id) REFERENCES event (event_id) ON DELETE RESTRICT;  -- 1:N
+ALTER TABLE merge_candidate ADD CONSTRAINT fk_merge_candidate_target_event_id FOREIGN KEY (target_event_id) REFERENCES event (event_id) ON DELETE RESTRICT;  -- 1:N
+ALTER TABLE merge_candidate ADD CONSTRAINT fk_merge_candidate_reviewed_by FOREIGN KEY (reviewed_by) REFERENCES member (member_id) ON DELETE RESTRICT;  -- 1:N 선택
+
+-- 아래 외래 키는 참조 대상 테이블이 이 파일에 없어서 뺐다. 전체 스키마를 만들 때 함께 추가된다.
+--   event.layout_id -> seat_layout.layout_id (ON DELETE RESTRICT)
+
+SET FOREIGN_KEY_CHECKS = 1;

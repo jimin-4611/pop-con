@@ -22,11 +22,10 @@ import {
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
 
-export type MainNavTab = 'explore' | 'calendar' | 'map' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search';
+export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'admin' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search';
 
 interface NavbarProps {
   activeTab: MainNavTab;
-  onOpenWaitingRoom: () => void;
   setActiveTab: (tab: MainNavTab) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
@@ -42,7 +41,6 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
-  onOpenWaitingRoom,
   setActiveTab,
   searchQuery,
   setSearchQuery,
@@ -116,7 +114,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     >
       {/* 1. Main Clean Top Bar */}
       <header className="px-4 lg:px-8 py-3 bg-white relative z-30">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3 sm:gap-6">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-start gap-3 sm:flex-nowrap">
           
           {/* Left: Brand Logo & Interactive Top Navigation (글자 줄바꿈 방지: whitespace-nowrap) */}
           <div className="flex items-center gap-4 sm:gap-7 min-w-0">
@@ -168,14 +166,14 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
 
               <button
-                onClick={() => handleNavigate('gatherings')}
+                type="button"
+                onClick={() => handleNavigate('ticketing')}
+                aria-current={activeTab === 'ticketing' ? 'page' : undefined}
                 className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap flex-shrink-0 ${
-                  activeTab === 'gatherings'
-                    ? 'bg-stone-900 text-white'
-                    : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
+                  activeTab === 'ticketing' ? 'bg-stone-900 text-white' : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
                 }`}
               >
-                <span className="whitespace-nowrap">동행 모임</span>
+                <span className="whitespace-nowrap">티켓팅</span>
               </button>
 
               <button
@@ -190,7 +188,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Right: Search Button (검색 버튼을 누르면 검색창으로 전환) + 찜 + 알림 + 내 티켓 + 프로필 */}
-          <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3">
             <button type="button"
               onClick={() => setIsMegaMenuOpen((open) => !open)}
               aria-expanded={isMegaMenuOpen}
@@ -198,12 +196,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               전체 서비스 <ChevronDown className="size-3.5" />
             </button>
             
-            <button type="button" onClick={onOpenWaitingRoom}
-              className="cursor-pointer rounded-xl border border-stone-900 bg-amber-300 px-2.5 py-2 text-xs font-bold whitespace-nowrap"
-              aria-label="예매 대기실 실습">
-              <span className="hidden sm:inline">예매 </span>대기실
-            </button>
-
             {/* 돋보기 버튼만 제공 (클릭 시 중앙 화면이 검색창으로 전환) */}
             <button
               onClick={() => handleNavigate('search')}
@@ -433,20 +425,28 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
               <ul className="space-y-1.5 text-xs">
                 <li>
+                  <button type="button" onClick={() => handleNavigate('event-registration')}
+                    aria-current={activeTab === 'event-registration' ? 'page' : undefined}
+                    className={`w-full text-left px-3 py-2 rounded-xl transition-colors flex items-center justify-between cursor-pointer font-bold ${activeTab === 'event-registration' ? 'bg-stone-900 text-white' : 'hover:bg-stone-100 text-stone-800'}`}>
+                    행사등록
+                    <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                  </button>
+                </li>
+                <li>
                   <button
-                    onClick={() => handleNavigate('calendar')}
+                    onClick={() => handleNavigate('ticketing')}
                     className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
-                      activeTab === 'calendar'
+                      activeTab === 'ticketing'
                         ? 'bg-stone-900 text-white font-bold'
                         : 'hover:bg-stone-100 text-stone-800'
                     }`}
                   >
                     <span className="font-bold flex items-center justify-between">
-                      일정 캘린더
+                      티켓팅
                       <ChevronRight className="w-3.5 h-3.5 opacity-60" />
                     </span>
-                    <span className={`text-[11px] ${activeTab === 'calendar' ? 'text-stone-300' : 'text-stone-500'}`}>
-                      날짜별 전시 &amp; 오픈 D-Day 일정표
+                    <span className={`text-[11px] ${activeTab === 'ticketing' ? 'text-stone-300' : 'text-stone-500'}`}>
+                      진행 중 · 오픈 예정 · 날짜별 티켓팅 검색
                     </span>
                   </button>
                 </li>

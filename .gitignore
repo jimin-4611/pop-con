@@ -34,3 +34,7 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
+
+# 개인 로컬 DB 복사본 설정 (test01)
+/.local-db/
+/compose.override.yaml

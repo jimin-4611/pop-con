@@ -58,6 +58,7 @@ import { UniversalSpaceStudio } from './UniversalSpaceStudio';
 interface AdminConsoleProps {
   onClose?: () => void;
   isStandalonePage?: boolean;
+  page?: 'admin' | 'event-registration';
 }
 
 export type CustomSeatGrade = 'op' | 'vip' | 'r' | 's' | 'a' | 'wheelchair' | 'empty';
@@ -68,9 +69,10 @@ export type AdminMainSection = 'wizard' | 'users' | 'audit';
 export const AdminConsole: React.FC<AdminConsoleProps> = ({
   onClose,
   isStandalonePage = false,
+  page = 'admin',
 }) => {
   // Navigation Tabs & Stepper State
-  const [mainSection, setMainSection] = useState<'wizard' | 'users' | 'audit'>('wizard');
+  const [mainSection, setMainSection] = useState<AdminMainSection>(page === 'event-registration' ? 'wizard' : 'users');
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [isWideView, setIsWideView] = useState<boolean>(true);
 
@@ -78,11 +80,11 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     if (typeof window !== 'undefined') {
       const p = new URLSearchParams(window.location.search);
       const tabParam = p.get('adminTab');
-      if (tabParam === 'users') {
-        setMainSection('users');
-      } else if (tabParam === 'audit') {
-        setMainSection('audit');
-      } else if (tabParam === 'event') {
+      if (page === 'admin') {
+        setMainSection(tabParam === 'audit' ? 'audit' : 'users');
+        return;
+      }
+      if (tabParam === 'event') {
         setMainSection('wizard');
         setWizardStep(1);
       } else if (tabParam === 'map') {
@@ -107,7 +109,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         setIsKopisModalOpen(true);
       }
     }
-  }, []);
+  }, [page]);
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -252,30 +254,30 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-lg sm:text-xl font-black tracking-tight text-white">
-                  POP-CON 주최사 &amp; 통합 관리자 콘솔
+                  {page === 'event-registration' ? '행사등록' : '통합 관리자 콘솔'}
                 </h1>
-                <span className="bg-amber-400 text-stone-950 font-black text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wider">
+                {page === 'admin' && <span className="bg-amber-400 text-stone-950 font-black text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wider">
                   Admin v2.5
-                </span>
-                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-emerald-400 font-bold bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-500/40">
+                </span>}
+                {page === 'admin' && <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-emerald-400 font-bold bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-500/40">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                   관리자 화면 데모
-                </span>
+                </span>}
               </div>
               <p className="text-xs text-stone-300 mt-0.5">
-                회원 이용정지 및 제재 관리 · 행사 콘텐츠 및 지도 위치 실시간 피커 · 부채꼴/비정형 자유 좌석 배치도 · 티켓팅 워룸 정책
+                {page === 'event-registration' ? '기본정보 · 장소 · 좌석 · 티켓팅 설정 · 최종검토' : '회원 관리 · 제재 · 보안 감사 로그'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <button
+            {page === 'event-registration' && <button
               onClick={() => setIsKopisModalOpen(true)}
               className="flex items-center gap-1.5 px-3.5 py-2 bg-stone-800 hover:bg-stone-700 text-amber-300 font-bold text-xs sm:text-sm rounded-xl border border-amber-400/40 cursor-pointer transition-all"
             >
               <Radio className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
               <span>KOPIS API 연동 안내</span>
-            </button>
+            </button>}
 
             <button
               type="button"
@@ -352,49 +354,37 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         {/* Primary Section Switcher & Stepper */}
         <div className="bg-stone-50 border-b-2 border-stone-900 px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
           
-          {/* Main 3 Sections */}
+          {/* 관리자 화면의 회원 관리와 감사 로그 */}
           <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-1">
-            <button
-              type="button"
-              onClick={() => setMainSection('wizard')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap transition-all cursor-pointer ${
-                mainSection === 'wizard'
-                  ? 'bg-amber-400 text-stone-950 border-2 border-stone-900'
-                  : 'text-stone-700 hover:bg-stone-200/70 border border-transparent'
-              }`}
-            >
-              <Sparkles className="w-4 h-4 text-stone-950" />
-              <span>🎪 행사 등록 &amp; 공간 스튜디오</span>
-              <span className="px-2 py-0.5 rounded-full text-[9px] bg-stone-900 text-amber-300 font-mono font-bold">
-                5단계 순차 등록
-              </span>
-            </button>
+            {page === 'admin' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setMainSection('users')}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap transition-all cursor-pointer ${
+                    mainSection === 'users'
+                      ? 'bg-rose-500 text-white border-2 border-stone-900'
+                      : 'text-stone-700 hover:bg-stone-200/70 border border-transparent'
+                  }`}
+                >
+                  <Users className="w-4 h-4" />
+                  <span>👥 회원 관리 &amp; 제재</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setMainSection('users')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap transition-all cursor-pointer ${
-                mainSection === 'users'
-                  ? 'bg-rose-500 text-white border-2 border-stone-900'
-                  : 'text-stone-700 hover:bg-stone-200/70 border border-transparent'
-              }`}
-            >
-              <Users className="w-4 h-4" />
-              <span>👥 회원 관리 &amp; 제재</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMainSection('audit')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap transition-all cursor-pointer ${
-                mainSection === 'audit'
-                  ? 'bg-stone-800 text-white border-2 border-stone-900'
-                  : 'text-stone-700 hover:bg-stone-200/70 border border-transparent'
-              }`}
-            >
-              <Shield className="w-4 h-4" />
-              <span>📜 보안 감사 로그</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setMainSection('audit')}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap transition-all cursor-pointer ${
+                    mainSection === 'audit'
+                      ? 'bg-stone-800 text-white border-2 border-stone-900'
+                      : 'text-stone-700 hover:bg-stone-200/70 border border-transparent'
+                  }`}
+                >
+                  <Shield className="w-4 h-4" />
+                  <span>📜 보안 감사 로그</span>
+                </button>
+              </>
+            )}
           </div>
 
           {mainSection === 'wizard' && (
