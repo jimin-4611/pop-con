@@ -196,7 +196,9 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   return (
     <div
       ref={rootRef}
-      className="w-full flex flex-col items-center justify-center overflow-x-clip select-none my-2"
+      // isolate: 캐러셀 안의 z-index(카드 최대 35, 화살표 40)를 이 안에서만 쓰게 묶는다.
+      // 그래서 스크롤할 때 화살표가 상단 고정 메뉴(Navbar z-40) 위로 올라오지 않고 그 아래로 가려진다.
+      className="isolate w-full flex flex-col items-center justify-center overflow-x-clip select-none my-2"
     >
       {/* 1. Carousel Row: 3D Cylindrical Revolving Stage + Floating Arrows */}
       <div className="relative w-full max-w-5xl lg:max-w-6xl flex items-center justify-center">
