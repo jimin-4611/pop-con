@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Ticket } from 'lucide-react';
 import { fetchTicketingDetail } from '../api/ticketing';
 import { categoryName, priceLabel } from './ticketingDisplay';
 import { TicketingLayoutInfo } from './TicketingLayoutInfo';
+import { TicketingWaitingRoomDialog } from './TicketingWaitingRoomDialog';
 
 const dateTime = new Intl.DateTimeFormat('ko-KR', {
   year: 'numeric', month: 'long', day: 'numeric', weekday: 'short',
@@ -11,12 +12,25 @@ const dateTime = new Intl.DateTimeFormat('ko-KR', {
 
 type Detail = Awaited<ReturnType<typeof fetchTicketingDetail>>;
 
-export function TicketingDetailPage({ ticketingId, onBack }: { ticketingId: string; onBack: () => void }) {
+interface Props {
+  ticketingId: string;
+  signedIn: boolean;
+  onLogin: () => void;
+  onBack: () => void;
+}
+
+export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack }: Props) {
   const [detail, setDetail] = useState<Detail>();
   const [now, setNow] = useState<number>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const [bookingNotice, setBookingNotice] = useState(false);
+  const [waitingRoomOpen, setWaitingRoomOpen] = useState(false);
+  const [admitted, setAdmitted] = useState(false);
+  const handleAdmitted = useCallback(() => {
+    setWaitingRoomOpen(false);
+    setAdmitted(true);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -62,6 +76,22 @@ export function TicketingDetailPage({ ticketingId, onBack }: { ticketingId: stri
       : now < Date.parse(event.opensAt) ? 'upcoming' : 'open'
     : null;
 
+  if (admitted && signedIn && event && state === 'open') {
+    return (
+      <article className="space-y-5 pb-8">
+        <button type="button" onClick={() => setAdmitted(false)}
+          className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-stone-600">
+          <ArrowLeft size={16} /> 티켓팅 상세
+        </button>
+        <div>
+          <h1 className="text-2xl font-black">좌석 지정</h1>
+          <p className="mt-1 break-words text-sm text-stone-600">{event.title} · 1인 {event.maxPerMember}매</p>
+        </div>
+        <TicketingLayoutInfo layout={detail?.layout ?? null} selectionLimit={event.maxPerMember} />
+      </article>
+    );
+  }
+
   return (
     <article className="space-y-5 pb-8">
       <button type="button" onClick={onBack}
@@ -92,14 +122,11 @@ export function TicketingDetailPage({ ticketingId, onBack }: { ticketingId: stri
               <dd><time dateTime={event.closesAt}>{dateTime.format(new Date(event.closesAt))}</time></dd>
             </dl>
             <div className="space-y-2 border-t border-stone-100 pt-4">
-              <button type="button" disabled={state !== 'open'} onClick={() => setBookingNotice(true)}
+              <button type="button" disabled={state !== 'open'} onClick={() => signedIn ? setWaitingRoomOpen(true) : onLogin()}
                 className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-3 text-sm font-bold text-white hover:bg-stone-700 disabled:cursor-default disabled:bg-stone-100 disabled:text-stone-500">
                 <Ticket size={16} />
                 {state === 'closed' ? '판매 종료' : state === 'upcoming' ? '오픈 예정' : '예매하기'}
               </button>
-              <p role="status" className="text-sm text-stone-600">
-                {state === 'open' && bookingNotice && '좌석 예매 기능은 아직 연결되지 않았어요.'}
-              </p>
             </div>
           </section>
         </div>
@@ -108,6 +135,8 @@ export function TicketingDetailPage({ ticketingId, onBack }: { ticketingId: stri
           <p className="whitespace-pre-wrap break-words text-sm leading-6 text-stone-700">{event.description}</p>
         </section>}
         <TicketingLayoutInfo layout={detail?.layout ?? null} />
+        {waitingRoomOpen && signedIn && <TicketingWaitingRoomDialog ticketingId={ticketingId} title={event.title}
+          onClose={() => setWaitingRoomOpen(false)} onAdmitted={handleAdmitted} />}
       </>}
     </article>
   );

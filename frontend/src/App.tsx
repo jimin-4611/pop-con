@@ -629,7 +629,8 @@ export default function Home() {
         )}
 
         {activeTab === 'ticketing' && !selectedEvent && (ticketingId
-          ? <TicketingDetailPage key={ticketingId} ticketingId={ticketingId} onBack={() => navigateTicketing(null)} />
+          ? <TicketingDetailPage key={ticketingId} ticketingId={ticketingId} signedIn={Boolean(currentUser)}
+            onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }} onBack={() => navigateTicketing(null)} />
           : <TicketingView onOpen={id => navigateTicketing(String(id))} />)}
 
         {/* ================= VIEW 4: 모임 방 (GATHERINGS / 언제 볼래) ================= */}

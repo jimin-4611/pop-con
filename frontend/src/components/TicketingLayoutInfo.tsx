@@ -15,14 +15,32 @@ const facilityLabels: Record<string, string> = {
   CAFE_TABLE: '카페 테이블', BOOTH_GACHA: '가챠', RESTROOM: '화장실',
 };
 
-export function TicketingLayoutInfo({ layout }: { layout: TicketingLayout | null }) {
+export function TicketingLayoutInfo({ layout, selectionLimit }: { layout: TicketingLayout | null; selectionLimit?: number }) {
   const [inspectedSeatId, setInspectedSeatId] = useState<number>();
+  const [pickedIds, setPickedIds] = useState<number[]>([]);
+  const [selectionMessage, setSelectionMessage] = useState('');
   if (!layout || (!layout.seats.length && !layout.facilities.length)) return null;
 
   const inspected = layout.seats.find(seat => seat.id === inspectedSeatId);
+  const selectedSeats = selectionLimit === undefined ? [] : layout.seats.filter(seat => pickedIds.includes(seat.id));
+  const selectedTotal = selectedSeats.reduce((total, seat) => total + seat.price, 0);
   const prices = new Map<number, number>();
   for (const seat of layout.seats) prices.set(seat.price, (prices.get(seat.price) ?? 0) + 1);
   const priceGroups = [...prices.entries()].sort(([left], [right]) => left - right);
+
+  function pickSeat(id: number) {
+    if (selectionLimit === undefined) {
+      setInspectedSeatId(id);
+    } else if (pickedIds.includes(id)) {
+      setPickedIds(pickedIds.filter(pickedId => pickedId !== id));
+      setSelectionMessage('');
+    } else if (pickedIds.length >= selectionLimit) {
+      setSelectionMessage(`최대 ${selectionLimit}석까지 선택할 수 있어요.`);
+    } else {
+      setPickedIds([...pickedIds, id]);
+      setSelectionMessage('');
+    }
+  }
 
   return (
     <section aria-labelledby="ticketing-layout-title" className="min-w-0 space-y-4 rounded-xl border border-stone-200 bg-white p-5">
@@ -52,8 +70,8 @@ export function TicketingLayoutInfo({ layout }: { layout: TicketingLayout | null
           {layout.seats.map(seat => (
             <button key={seat.id} type="button" title={`${seat.name} · ${formatSeatPrice(seat.price)}`}
               aria-label={`${seat.name}, ${formatSeatPrice(seat.price)}`}
-              aria-pressed={inspectedSeatId === seat.id}
-              onClick={() => setInspectedSeatId(seat.id)}
+              aria-pressed={selectionLimit === undefined ? inspectedSeatId === seat.id : pickedIds.includes(seat.id)}
+              onClick={() => pickSeat(seat.id)}
               style={{ gridColumn: seat.x, gridRow: seat.y }}
               className={`m-0.5 flex min-w-0 cursor-pointer flex-col justify-center overflow-hidden rounded border px-1 text-[10px] leading-tight hover:brightness-95 aria-pressed:ring-2 aria-pressed:ring-stone-900 ${seatPalette(seat.name)}`}>
               <span className="block w-full truncate font-bold">{seat.name}</span>
@@ -70,6 +88,12 @@ export function TicketingLayoutInfo({ layout }: { layout: TicketingLayout | null
         {inspected && <p className="break-words rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
           <strong>{inspected.name}</strong> · {formatSeatPrice(inspected.price)}
         </p>}
+        {selectionLimit !== undefined && <div className="space-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
+          <p className="font-semibold">선택 {countLabel(selectedSeats.length)} · {formatSeatPrice(selectedTotal)}</p>
+          {selectedSeats.length > 0 && <p className="break-words">{selectedSeats.map(seat => seat.name).join(', ')}</p>}
+          {selectionMessage && <p className="text-rose-800">{selectionMessage}</p>}
+          <p className="text-xs text-stone-600">선택한 좌석은 아직 선점되지 않아요.</p>
+        </div>}
       </div>
 
       {priceGroups.length > 0 && <div>
