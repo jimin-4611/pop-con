@@ -6,6 +6,8 @@ interface CategoryPillsProps {
   onSelectCategory: (cat: string) => void;
   selectedLocation: string;
   onSelectLocation: (loc: string) => void;
+  /** 카테고리 줄 오른쪽 끝에 붙는 요소 (예: 한 페이지 표시 개수 선택) */
+  trailing?: React.ReactNode;
 }
 
 export const CategoryPills: React.FC<CategoryPillsProps> = ({
@@ -13,6 +15,7 @@ export const CategoryPills: React.FC<CategoryPillsProps> = ({
   onSelectCategory,
   selectedLocation,
   onSelectLocation,
+  trailing,
 }) => {
   // C-08: 상단 카테고리 6개 (공연·영화·전시·팝업스토어·콜라보카페·축제) 동일 비중 원천 분리
   const categories = [
@@ -99,7 +102,7 @@ export const CategoryPills: React.FC<CategoryPillsProps> = ({
         </div>
 
         {/* Hotspot Region / Venue Filter */}
-        <div className="flex items-center gap-1.5 text-xs text-stone-500 overflow-x-auto scrollbar-none">
+        <div className="flex items-center gap-1.5 text-xs text-stone-500 overflow-x-auto scrollbar-none min-w-0">
           <span className="text-stone-700 font-bold flex items-center gap-1 mr-0.5 flex-shrink-0">
             <MapPin className="w-3.5 h-3.5 text-stone-600" /> 지역/공간:
           </span>
@@ -120,6 +123,9 @@ export const CategoryPills: React.FC<CategoryPillsProps> = ({
             );
           })}
         </div>
+
+        {/* 줄 오른쪽 끝: 한 페이지 표시 개수 등 */}
+        {trailing && <div className="flex-shrink-0 self-end lg:self-auto lg:ml-auto">{trailing}</div>}
 
       </div>
     </div>
