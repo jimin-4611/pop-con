@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X, Check, Mail, Lock, User, Phone, Building2, ShieldCheck, Eye, EyeOff,
   AlertCircle, CheckCircle2, Gift, ArrowRight, MailCheck, IdCard,
@@ -7,6 +7,7 @@ import { PopcornLogo } from './PopcornLogo';
 import { CurrentUser } from '../types';
 import { ApiError } from '../api/http';
 import { isEmailAvailable, isLoginIdAvailable, login, signup } from '../api/auth';
+import { formatPhone, phoneDigits } from '../utils/phone';
 
 /**
  * [M-01] 회원가입, [M-02] 로그인 모달. 서버 /api/auth 를 호출한다.
@@ -55,6 +56,14 @@ function toBirthDate(yymmdd: string): string | null {
   return `${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
 }
 
+/** 오류가 난 칸 중 화면에서 가장 위에 있는 칸으로 커서를 보내기 위한 순서 */
+const FIELD_ORDER = [
+  'loginId', 'name', 'nickname', 'phone', 'email', 'password', 'passwordConfirm', 'birthDate', 'gender',
+  'organizer.organization', 'organizer.managerName', 'organizer.contactEmail', 'organizer.contact',
+  'organizer.plannedEventName', 'organizer.expectedDailyVisitors', 'organizer.introduction', 'organizer.privacyAgreed',
+  'agreeAge', 'agreeTerms', 'agreePrivacy', 'agreeIdentity',
+];
+
 const TERMS = [
   { key: 'agreeAge', label: '만 14세 이상 이용 동의', required: true },
   { key: 'agreeTerms', label: 'POP-CON 서비스 이용약관', required: true, doc: true },
@@ -99,6 +108,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // 칸 이름 → 입력 요소. 빠진 칸으로 커서를 보낼 때 쓴다
+  const fieldRefs = useRef<Record<string, HTMLElement | null>>({});
+  const reg = (key: string) => (el: HTMLElement | null) => {
+    fieldRefs.current[key] = el;
+  };
+  const focusFirstError = (errs: FieldErrors) => {
+    const keys = Object.keys(errs).filter((k) => errs[k]);
+    // 약관 오류는 체크하지 않은 첫 필수 약관으로
+    if (keys.includes('terms')) {
+      const firstUnchecked = TERMS.find((t) => t.required && !terms[t.key]);
+      if (firstUnchecked) keys.push(firstUnchecked.key);
+    }
+    const target = FIELD_ORDER.find((k) => keys.includes(k) && fieldRefs.current[k]);
+    const el = target ? fieldRefs.current[target] : null;
+    if (el) {
+      // 오류 문구가 그려진 뒤에 이동
+      requestAnimationFrame(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.focus({ preventScroll: true });
+      });
+    }
+  };
 
   useEffect(() => {
     if (isOpen) {
@@ -150,7 +182,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
   /** 서버에 보내기 전 화면에서 먼저 확인 (서버도 같은 규칙으로 다시 검사) */
   const validateSignup = (birthDate: string | null): FieldErrors => {
     const errs: FieldErrors = {};
-    if (!/^01[016789]\d{7,8}$/.test(phone)) errs.phone = '휴대폰 번호를 숫자만 정확히 입력하세요. (예: 01012345678)';
+    if (!LOGIN_ID_RULE.test(loginId.trim())) errs.loginId = '아이디는 영문·숫자 4~20자입니다.';
+    // 중복확인: 확인을 안 했거나(입력을 바꾸면 다시 해야 함) 이미 쓰는 값이면 막는다
+    else if (loginIdChecked === false) errs.loginId = '이미 사용 중인 아이디입니다.';
+    else if (loginIdChecked !== true) errs.loginId = '아이디 중복확인을 해 주세요.';
+    if (!name.trim()) errs.name = '이름을 입력하세요.';
+    if (!nickname.trim()) errs.nickname = '닉네임을 입력하세요.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errs.email = '이메일을 정확히 입력하세요.';
+    else if (emailChecked === false) errs.email = '이미 가입된 이메일입니다.';
+    else if (emailChecked !== true) errs.email = '이메일 중복확인을 해 주세요.';
+    if (password.length < 8 || [/[A-Za-z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((r) => r.test(password)).length < 2) {
+      errs.password = '비밀번호는 8자 이상, 영문·숫자·특수문자 중 2종 이상이어야 합니다.';
+    }
+    if (!passwordConfirm) errs.passwordConfirm = '비밀번호 확인을 입력하세요.';
+    else if (password !== passwordConfirm) errs.passwordConfirm = '비밀번호가 서로 다릅니다.';
+    if (!/^01[016789]\d{7,8}$/.test(phone)) errs.phone = '휴대폰 번호를 정확히 입력하세요. (예: 010-1234-5678)';
     if (!birthDate) errs.birthDate = '생년월일 6자리를 정확히 입력하세요. (예: 981225)';
     if (!gender) errs.gender = '성별을 선택하세요.';
     const missing = TERMS.filter((t) => t.required && !terms[t.key]);
@@ -159,7 +205,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
       if (!org.organization.trim()) errs['organizer.organization'] = '회사명을 입력하세요.';
       if (!org.managerName.trim()) errs['organizer.managerName'] = '담당자명을 입력하세요.';
       if (!org.contactEmail.includes('@')) errs['organizer.contactEmail'] = '답변을 받을 이메일을 입력하세요.';
-      if (!/^[0-9-]{9,15}$/.test(org.contact)) errs['organizer.contact'] = '연락처를 확인하세요. (예: 010-0000-0000)';
+      if (!/^\d{8,11}$/.test(org.contact)) errs['organizer.contact'] = '연락처를 확인하세요. (예: 010-0000-0000, 02-123-4567)';
       if (!org.introduction.trim()) errs['organizer.introduction'] = '문의 내용을 입력하세요.';
       if (!org.privacyAgreed) errs['organizer.privacyAgreed'] = '개인정보처리방침에 동의해 주세요.';
     }
@@ -171,12 +217,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
     setFormError(null);
     setFieldErrors({});
 
+    if (tab === 'login') {
+      const errs: FieldErrors = {};
+      if (!loginId.trim()) errs.loginId = '아이디를 입력하세요.';
+      if (!password) errs.password = '비밀번호를 입력하세요.';
+      if (Object.keys(errs).length > 0) {
+        setFieldErrors(errs);
+        focusFirstError(errs);
+        return;
+      }
+    }
+
     if (tab === 'signup') {
       const birthDate = toBirthDate(birth);
       const errs = validateSignup(birthDate);
       if (Object.keys(errs).length > 0) {
         setFieldErrors(errs);
         setFormError('입력값을 확인해 주세요.');
+        focusFirstError(errs);
         return;
       }
     }
@@ -224,7 +282,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
         const fe = (err.body as { fieldErrors: FieldErrors }).fieldErrors;
         // 약관 오류는 약관 영역 한 곳에 모아서 보여준다
         const termErr = TERMS.map((t) => fe[t.key]).find(Boolean);
-        setFieldErrors(termErr ? { ...fe, terms: termErr } : fe);
+        const merged = termErr ? { ...fe, terms: termErr } : fe;
+        setFieldErrors(merged);
+        focusFirstError(merged);
       }
       setFormError(err instanceof Error ? err.message : '요청을 처리하지 못했어요.');
     } finally {
@@ -412,6 +472,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                       setLoginId(e.target.value);
                       setLoginIdChecked(null);
                     }}
+                    ref={reg('loginId')}
                     autoComplete="username"
                     maxLength={20}
                     placeholder={tab === 'signup' ? '영문·숫자 4~20자' : '아이디'}
@@ -434,7 +495,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-stone-700">이름{required}</label>
                   <div className="relative">
-                    <input type="text" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={50} placeholder="예: 홍길동" className={inputClass} />
+                    <input ref={reg('name')} type="text" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={50} placeholder="예: 홍길동" className={inputClass} />
                     <IdCard className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
                   </div>
                   {errorText('name')}
@@ -442,7 +503,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-stone-700">닉네임{required}</label>
                   <div className="relative">
-                    <input type="text" value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={30} placeholder="리뷰·결산에 표시" className={inputClass} />
+                    <input ref={reg('nickname')} type="text" value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={30} placeholder="리뷰·결산에 표시" className={inputClass} />
                     <User className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
                   </div>
                   {errorText('nickname')}
@@ -457,11 +518,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 <div className="flex gap-2">
                   <div className="relative flex-1">
                     <input
+                      ref={reg('phone')}
                       type="tel"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 11))}
+                      value={formatPhone(phone)}
+                      onChange={(e) => setPhone(phoneDigits(e.target.value))}
                       autoComplete="tel"
-                      placeholder="숫자만 입력 (예: 01012345678)"
+                      placeholder="010-1234-5678 (숫자만 입력하면 - 자동)"
                       className={inputClass + ' font-mono'}
                     />
                     <Phone className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
@@ -493,6 +555,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 <div className="flex gap-2">
                   <div className="relative flex-1">
                     <input
+                      ref={reg('email')}
                       type="email"
                       value={email}
                       onChange={(e) => {
@@ -526,6 +589,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
               </div>
               <div className="relative">
                 <input
+                  ref={reg('password')}
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -568,6 +632,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 </div>
                 <div className="relative">
                   <input
+                    ref={reg('passwordConfirm')}
                     type={showPassword ? 'text' : 'password'}
                     value={passwordConfirm}
                     onChange={(e) => setPasswordConfirm(e.target.value)}
@@ -590,6 +655,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 <div className="space-y-1">
                   <label className="font-bold text-stone-700">생년월일 6자리{required}</label>
                   <input
+                    ref={reg('birthDate')}
                     type="text"
                     inputMode="numeric"
                     value={birth}
@@ -608,6 +674,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                     ] as const).map(([value, label]) => (
                       <button
                         key={value}
+                        ref={value === 'M' ? reg('gender') : undefined}
                         type="button"
                         onClick={() => setGender(value)}
                         className={`py-2 rounded-xl border text-xs font-bold transition-all ${
@@ -632,33 +699,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-stone-700">회사명{required}</label>
-                    <input value={org.organization} onChange={(e) => setOrg({ ...org, organization: e.target.value })} maxLength={100} placeholder="회사명을 입력해주세요" className={plainInput} />
+                    <input ref={reg('organizer.organization')} value={org.organization} onChange={(e) => setOrg({ ...org, organization: e.target.value })} maxLength={100} placeholder="회사명을 입력해주세요" className={plainInput} />
                     {errorText('organizer.organization')}
                   </div>
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-stone-700">담당자명{required}</label>
-                    <input value={org.managerName} onChange={(e) => setOrg({ ...org, managerName: e.target.value })} maxLength={50} placeholder="담당자명을 입력해주세요" className={plainInput} />
+                    <input ref={reg('organizer.managerName')} value={org.managerName} onChange={(e) => setOrg({ ...org, managerName: e.target.value })} maxLength={50} placeholder="담당자명을 입력해주세요" className={plainInput} />
                     {errorText('organizer.managerName')}
                   </div>
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-stone-700">이메일{required}</label>
-                    <input type="email" value={org.contactEmail} onChange={(e) => setOrg({ ...org, contactEmail: e.target.value })} maxLength={100} placeholder="답변을 받을 이메일을 입력해주세요" className={plainInput} />
+                    <input ref={reg('organizer.contactEmail')} type="email" value={org.contactEmail} onChange={(e) => setOrg({ ...org, contactEmail: e.target.value })} maxLength={100} placeholder="답변을 받을 이메일을 입력해주세요" className={plainInput} />
                     {errorText('organizer.contactEmail')}
                   </div>
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-stone-700">연락처{required}</label>
-                    <input type="tel" value={org.contact} onChange={(e) => setOrg({ ...org, contact: e.target.value.replace(/[^0-9-]/g, '').slice(0, 15) })} placeholder="010-0000-0000" className={plainInput + ' font-mono'} />
+                    <input ref={reg('organizer.contact')} type="tel" value={formatPhone(org.contact)} onChange={(e) => setOrg({ ...org, contact: phoneDigits(e.target.value) })} placeholder="010-0000-0000" className={plainInput + ' font-mono'} />
                     {errorText('organizer.contact')}
                   </div>
                 </div>
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-stone-700">팝업 이름</label>
-                  <input value={org.plannedEventName} onChange={(e) => setOrg({ ...org, plannedEventName: e.target.value })} maxLength={100} placeholder="팝업 이름을 입력해주세요" className={plainInput} />
+                  <input ref={reg('organizer.plannedEventName')} value={org.plannedEventName} onChange={(e) => setOrg({ ...org, plannedEventName: e.target.value })} maxLength={100} placeholder="팝업 이름을 입력해주세요" className={plainInput} />
                   {errorText('organizer.plannedEventName')}
                 </div>
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-stone-700">예상 방문자 수</label>
                   <input
+                    ref={reg('organizer.expectedDailyVisitors')}
                     inputMode="numeric"
                     value={org.expectedDailyVisitors}
                     onChange={(e) => setOrg({ ...org, expectedDailyVisitors: e.target.value.replace(/[^0-9]/g, '').slice(0, 8) })}
@@ -677,6 +745,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-stone-700">문의 내용{required}</label>
                   <textarea
+                    ref={reg('organizer.introduction')}
                     value={org.introduction}
                     onChange={(e) => setOrg({ ...org, introduction: e.target.value })}
                     maxLength={1000}
@@ -689,6 +758,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 </div>
                 <label className="flex items-center gap-2 text-[11.5px] font-bold text-stone-700 cursor-pointer">
                   <input
+                    ref={reg('organizer.privacyAgreed')}
                     type="checkbox"
                     checked={org.privacyAgreed}
                     onChange={(e) => setOrg({ ...org, privacyAgreed: e.target.checked })}
@@ -724,6 +794,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                     >
                       <div className="flex items-center gap-2">
                         <input
+                          ref={reg(t.key)}
                           type="checkbox"
                           checked={terms[t.key]}
                           onChange={(e) => setTerms({ ...terms, [t.key]: e.target.checked })}
