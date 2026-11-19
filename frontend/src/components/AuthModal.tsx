@@ -11,13 +11,14 @@ import { isEmailAvailable, isLoginIdAvailable, login, signup } from '../api/auth
 /**
  * [M-01] 회원가입, [M-02] 로그인 모달. 서버 /api/auth 를 호출한다.
  *
- * 실제로 저장하는 항목: 아이디, 비밀번호, 이름, 닉네임, 이메일 (member 테이블).
- * 원래 화면에 있던 나머지 항목은 자리와 모양을 그대로 두되 비활성화했다 (입력·선택 불가, "준비 중" 표시).
- *  - 소셜 로그인: M-09 확장 기능, member_social 테이블 미사용
- *  - 회원 유형(행사 주최사): 가입 후 관계자 신청(M-08 → A-03)으로 바뀐다
- *  - 휴대폰 본인인증: 범위 밖 (AGENTS.md 12장, 이메일 인증만)
- *  - 생년월일·성별, 약관 동의, 포인트: 저장할 컬럼·기능 없음
- *  TODO(확인 필요): 약관 동의를 실제로 받으려면 저장 컬럼(동의 시각 등)이 필요하다. 스키마 담당자와 논의.
+ * 저장하는 항목: 아이디, 비밀번호, 이름, 닉네임, 이메일, 휴대폰, 생년월일, 성별, 약관 동의 (member)
+ * 행사 주최사를 고르면 관계자 신청(M-08, partner_request)도 함께 저장한다. 승인(A-03) 전까지는 일반 회원이다.
+ *
+ * 비활성(준비 중)으로 남긴 항목
+ *  - 소셜 로그인: M-09 확장
+ *  - 휴대폰 "인증요청": 본인인증은 범위 밖 (AGENTS.md 12장). 번호는 형식만 검사한다
+ *  - 가입 혜택 배너(포인트): 포인트 기능 없음
+ *  - 사업자등록번호: 화면만 두고 입력은 막음
  */
 export interface AuthModalProps {
   isOpen: boolean;
@@ -26,7 +27,8 @@ export interface AuthModalProps {
   initialTab?: 'login' | 'signup';
 }
 
-type FieldErrors = Partial<Record<'loginId' | 'password' | 'passwordConfirm' | 'name' | 'nickname' | 'email', string>>;
+type MemberType = 'USER' | 'ORGANIZER';
+type FieldErrors = Record<string, string | undefined>;
 
 const LOGIN_ID_RULE = /^[A-Za-z0-9]{4,20}$/;
 
@@ -40,15 +42,56 @@ const Soon: React.FC<{ text?: string }> = ({ text = '준비 중' }) => (
 const disabledInput =
   'w-full bg-stone-100 border border-stone-200 rounded-xl px-3.5 py-2.5 text-xs text-stone-400 cursor-not-allowed outline-none';
 
+/** YYMMDD → yyyy-MM-dd. 올해 연도 뒤 두 자리보다 크면 1900년대로 본다. 잘못된 날짜면 null */
+function toBirthDate(yymmdd: string): string | null {
+  if (!/^\d{6}$/.test(yymmdd)) return null;
+  const yy = Number(yymmdd.slice(0, 2));
+  const mm = Number(yymmdd.slice(2, 4));
+  const dd = Number(yymmdd.slice(4, 6));
+  const thisYY = new Date().getFullYear() % 100;
+  const yyyy = (yy <= thisYY ? 2000 : 1900) + yy;
+  const d = new Date(yyyy, mm - 1, dd);
+  if (d.getFullYear() !== yyyy || d.getMonth() !== mm - 1 || d.getDate() !== dd) return null;
+  return `${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+}
+
+const TERMS = [
+  { key: 'agreeAge', label: '만 14세 이상 이용 동의', required: true },
+  { key: 'agreeTerms', label: 'POP-CON 서비스 이용약관', required: true, doc: true },
+  { key: 'agreePrivacy', label: '개인정보 수집 및 이용 동의', required: true, doc: true },
+  { key: 'agreeIdentity', label: '모바일 티켓 본인확인 서비스 동의', required: true, doc: true },
+  { key: 'agreeMarketing', label: '티켓팅 오픈 D-1 및 취소표 알림톡/SMS 수신', required: false },
+] as const;
+type TermKey = (typeof TERMS)[number]['key'];
+
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSuccess, initialTab = 'signup' }) => {
   const [tab, setTab] = useState<'login' | 'signup'>(initialTab);
+  const [memberType, setMemberType] = useState<MemberType>('USER');
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [name, setName] = useState('');
   const [nickname, setNickname] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [birth, setBirth] = useState('');
+  const [gender, setGender] = useState<'M' | 'F' | ''>('');
   const [showPassword, setShowPassword] = useState(false);
+  const [terms, setTerms] = useState<Record<TermKey, boolean>>({
+    agreeAge: false, agreeTerms: false, agreePrivacy: false, agreeIdentity: false, agreeMarketing: false,
+  });
+
+  // 행사 주최사 신청 정보 (M-08)
+  const [org, setOrg] = useState({
+    organization: '',
+    managerName: '',
+    contactEmail: '',
+    contact: '',
+    plannedEventName: '',
+    expectedDailyVisitors: '',
+    introduction: '',
+    privacyAgreed: false,
+  });
 
   const [loginIdChecked, setLoginIdChecked] = useState<boolean | null>(null);
   const [emailChecked, setEmailChecked] = useState<boolean | null>(null);
@@ -66,6 +109,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
   }, [isOpen, initialTab]);
 
   if (!isOpen) return null;
+
+  const isOrganizer = memberType === 'ORGANIZER';
+  const allAgreed = TERMS.every((t) => terms[t.key]);
 
   const switchTab = (next: 'login' | 'signup') => {
     setTab(next);
@@ -101,10 +147,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
     }
   };
 
+  /** 서버에 보내기 전 화면에서 먼저 확인 (서버도 같은 규칙으로 다시 검사) */
+  const validateSignup = (birthDate: string | null): FieldErrors => {
+    const errs: FieldErrors = {};
+    if (!/^01[016789]\d{7,8}$/.test(phone)) errs.phone = '휴대폰 번호를 숫자만 정확히 입력하세요. (예: 01012345678)';
+    if (!birthDate) errs.birthDate = '생년월일 6자리를 정확히 입력하세요. (예: 981225)';
+    if (!gender) errs.gender = '성별을 선택하세요.';
+    const missing = TERMS.filter((t) => t.required && !terms[t.key]);
+    if (missing.length > 0) errs.terms = '필수 약관에 모두 동의해 주세요.';
+    if (isOrganizer) {
+      if (!org.organization.trim()) errs['organizer.organization'] = '회사명을 입력하세요.';
+      if (!org.managerName.trim()) errs['organizer.managerName'] = '담당자명을 입력하세요.';
+      if (!org.contactEmail.includes('@')) errs['organizer.contactEmail'] = '답변을 받을 이메일을 입력하세요.';
+      if (!/^[0-9-]{9,15}$/.test(org.contact)) errs['organizer.contact'] = '연락처를 확인하세요. (예: 010-0000-0000)';
+      if (!org.introduction.trim()) errs['organizer.introduction'] = '문의 내용을 입력하세요.';
+      if (!org.privacyAgreed) errs['organizer.privacyAgreed'] = '개인정보처리방침에 동의해 주세요.';
+    }
+    return errs;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     setFieldErrors({});
+
+    if (tab === 'signup') {
+      const birthDate = toBirthDate(birth);
+      const errs = validateSignup(birthDate);
+      if (Object.keys(errs).length > 0) {
+        setFieldErrors(errs);
+        setFormError('입력값을 확인해 주세요.');
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       if (tab === 'login') {
@@ -113,7 +189,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
         onLoginSuccess(user);
         onClose();
       } else {
-        const result = await signup({ loginId: loginId.trim(), password, passwordConfirm, name, nickname, email });
+        const result = await signup({
+          memberType,
+          loginId: loginId.trim(),
+          password,
+          passwordConfirm,
+          name,
+          nickname,
+          email,
+          phone,
+          birthDate: toBirthDate(birth),
+          gender,
+          ...terms,
+          organizer: isOrganizer
+            ? {
+                organization: org.organization,
+                managerName: org.managerName,
+                contactEmail: org.contactEmail,
+                contact: org.contact,
+                plannedEventName: org.plannedEventName,
+                expectedDailyVisitors: org.expectedDailyVisitors ? Number(org.expectedDailyVisitors) : null,
+                introduction: org.introduction,
+                privacyAgreed: org.privacyAgreed,
+              }
+            : null,
+        });
         setNotice(result.message);
         setPassword('');
         setPasswordConfirm('');
@@ -121,7 +221,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
       }
     } catch (err) {
       if (err instanceof ApiError && err.body && typeof err.body === 'object' && 'fieldErrors' in err.body) {
-        setFieldErrors((err.body as { fieldErrors: FieldErrors }).fieldErrors);
+        const fe = (err.body as { fieldErrors: FieldErrors }).fieldErrors;
+        // 약관 오류는 약관 영역 한 곳에 모아서 보여준다
+        const termErr = TERMS.map((t) => fe[t.key]).find(Boolean);
+        setFieldErrors(termErr ? { ...fe, terms: termErr } : fe);
       }
       setFormError(err instanceof Error ? err.message : '요청을 처리하지 못했어요.');
     } finally {
@@ -141,8 +244,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
 
   const inputClass =
     'w-full bg-stone-50 border border-stone-300 rounded-xl px-3.5 py-2.5 pl-9 text-xs font-medium focus:ring-2 focus:ring-amber-400 focus:bg-white outline-none text-stone-900 transition-all';
-  const errorText = (key: keyof FieldErrors) =>
+  const plainInput =
+    'w-full bg-stone-50 border border-stone-300 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:ring-2 focus:ring-amber-400 focus:bg-white outline-none text-stone-900 transition-all';
+  const errorText = (key: string) =>
     fieldErrors[key] ? <p className="text-[11px] font-bold text-rose-600">{fieldErrors[key]}</p> : null;
+  const required = <span className="text-rose-500 ml-0.5">*</span>;
 
   const socialButtons = [
     { key: 'kakao', label: '카카오로 시작', cls: 'bg-[#fee500] text-[#191919]' },
@@ -224,7 +330,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             </div>
           </div>
 
-          {/* Divider */}
           <div className="flex items-center gap-3">
             <div className="flex-1 h-px bg-stone-200" />
             <span className="text-[11px] font-bold text-stone-400">
@@ -248,15 +353,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
 
           {/* 5. Main Form */}
           <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
-            {/* 회원 유형 선택 (일반 관람객 고정, 주최사는 가입 후 관계자 신청) */}
+            {/* 회원 유형 선택 */}
             {tab === 'signup' && (
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold text-stone-600 block">가입 회원 유형</label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    disabled
-                    className="p-3 rounded-xl border-2 border-amber-400 bg-amber-50 text-amber-950 text-xs font-bold flex items-center justify-center gap-2 cursor-default"
+                    onClick={() => setMemberType('USER')}
+                    className={`p-3 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-2 transition-all ${
+                      !isOrganizer ? 'border-amber-400 bg-amber-50 text-amber-950' : 'border-stone-200 text-stone-600 hover:bg-stone-50'
+                    }`}
                   >
                     <User className="w-4 h-4 text-amber-600" />
                     <div className="text-left">
@@ -266,26 +373,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                   </button>
                   <button
                     type="button"
-                    disabled
-                    title="행사 주최사는 가입 후 관계자 신청으로 전환할 수 있어요"
-                    className="p-3 rounded-xl border-2 border-stone-200 bg-stone-100 text-stone-400 text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed"
+                    onClick={() => setMemberType('ORGANIZER')}
+                    className={`p-3 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-2 transition-all ${
+                      isOrganizer ? 'border-purple-400 bg-purple-50 text-purple-950' : 'border-stone-200 text-stone-600 hover:bg-stone-50'
+                    }`}
                   >
-                    <Building2 className="w-4 h-4" />
+                    <Building2 className="w-4 h-4 text-purple-600" />
                     <div className="text-left">
                       <p className="font-black text-xs">행사 주최사</p>
-                      <p className="text-[10px]">가입 후 관계자 신청</p>
+                      <p className="text-[10px] text-stone-500">관리자 승인 후 적용</p>
                     </div>
                   </button>
                 </div>
+                {isOrganizer && (
+                  <p className="text-[11px] text-purple-800 font-bold">
+                    관리자 승인 전까지는 일반 회원 기능만 쓸 수 있어요. 아래에 주최사 정보를 함께 입력해 주세요.
+                  </p>
+                )}
               </div>
             )}
 
             {/* 아이디 */}
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <label className="font-bold text-stone-700">
-                  아이디<span className="text-rose-500 ml-0.5">*</span>
-                </label>
+                <label className="font-bold text-stone-700">아이디{required}</label>
                 {tab === 'signup' && loginIdChecked && (
                   <span className="text-emerald-600 font-bold flex items-center gap-0.5 text-[10.5px]">
                     <CheckCircle2 className="w-3 h-3" /> 확인완료
@@ -309,11 +420,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                   <User className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
                 </div>
                 {tab === 'signup' && (
-                  <button
-                    type="button"
-                    onClick={checkLoginId}
-                    className="px-3 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs flex-shrink-0 border border-stone-300"
-                  >
+                  <button type="button" onClick={checkLoginId} className="px-3 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs flex-shrink-0 border border-stone-300">
                     중복확인
                   </button>
                 )}
@@ -325,9 +432,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             {tab === 'signup' && (
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-stone-700">
-                    이름<span className="text-rose-500 ml-0.5">*</span>
-                  </label>
+                  <label className="text-[11px] font-bold text-stone-700">이름{required}</label>
                   <div className="relative">
                     <input type="text" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={50} placeholder="예: 홍길동" className={inputClass} />
                     <IdCard className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
@@ -335,9 +440,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                   {errorText('name')}
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-stone-700">
-                    닉네임<span className="text-rose-500 ml-0.5">*</span>
-                  </label>
+                  <label className="text-[11px] font-bold text-stone-700">닉네임{required}</label>
                   <div className="relative">
                     <input type="text" value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={30} placeholder="리뷰·결산에 표시" className={inputClass} />
                     <User className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
@@ -347,22 +450,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
               </div>
             )}
 
-            {/* 휴대폰 번호 & 본인인증 (범위 밖, 비활성) */}
+            {/* 휴대폰 번호 (필수). 인증요청은 범위 밖이라 비활성 */}
             {tab === 'signup' && (
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-stone-400">
-                  휴대폰 번호 (모바일 티켓팅 본인확인용)
-                  <Soon />
-                </label>
+                <label className="text-[11px] font-bold text-stone-700">휴대폰 번호 (모바일 티켓팅 본인확인용){required}</label>
                 <div className="flex gap-2">
                   <div className="relative flex-1">
-                    <input type="tel" disabled placeholder="휴대폰 본인인증은 준비 중이에요" className={disabledInput + ' pl-9'} />
-                    <Phone className="w-4 h-4 absolute left-3 top-2.5 text-stone-300" />
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 11))}
+                      autoComplete="tel"
+                      placeholder="숫자만 입력 (예: 01012345678)"
+                      className={inputClass + ' font-mono'}
+                    />
+                    <Phone className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
                   </div>
-                  <button type="button" disabled className="px-3 py-2.5 rounded-xl bg-stone-200 text-stone-400 font-bold text-xs flex-shrink-0 cursor-not-allowed">
+                  <button
+                    type="button"
+                    disabled
+                    title="휴대폰 본인인증은 준비 중이에요"
+                    className="px-3 py-2.5 rounded-xl bg-stone-200 text-stone-400 font-bold text-xs flex-shrink-0 cursor-not-allowed"
+                  >
                     인증요청
                   </button>
                 </div>
+                {errorText('phone')}
               </div>
             )}
 
@@ -370,9 +483,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             {tab === 'signup' && (
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px]">
-                  <label className="font-bold text-stone-700">
-                    이메일 주소 (인증 메일을 받을 주소)<span className="text-rose-500 ml-0.5">*</span>
-                  </label>
+                  <label className="font-bold text-stone-700">이메일 주소 (인증 메일을 받을 주소){required}</label>
                   {emailChecked && (
                     <span className="text-emerald-600 font-bold flex items-center gap-0.5 text-[10.5px]">
                       <CheckCircle2 className="w-3 h-3" /> 확인완료
@@ -395,11 +506,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                     />
                     <Mail className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
                   </div>
-                  <button
-                    type="button"
-                    onClick={checkEmail}
-                    className="px-3 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs flex-shrink-0 border border-stone-300"
-                  >
+                  <button type="button" onClick={checkEmail} className="px-3 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs flex-shrink-0 border border-stone-300">
                     중복확인
                   </button>
                 </div>
@@ -410,9 +517,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             {/* 비밀번호 */}
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <label className="font-bold text-stone-700">
-                  비밀번호<span className="text-rose-500 ml-0.5">*</span>
-                </label>
+                <label className="font-bold text-stone-700">비밀번호{required}</label>
                 {tab === 'signup' && password && (
                   <span className={`text-[10px] font-bold ${strength.level === 3 ? 'text-emerald-600' : strength.level === 2 ? 'text-amber-600' : 'text-red-500'}`}>
                     보안: {strength.text}
@@ -453,9 +558,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             {tab === 'signup' && (
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px]">
-                  <label className="font-bold text-stone-700">
-                    비밀번호 확인<span className="text-rose-500 ml-0.5">*</span>
-                  </label>
+                  <label className="font-bold text-stone-700">비밀번호 확인{required}</label>
                   {isPasswordMatch && (
                     <span className="text-emerald-600 font-bold flex items-center gap-0.5 text-[10.5px]">
                       <Check className="w-3 h-3" /> 일치합니다
@@ -481,57 +584,165 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
               </div>
             )}
 
-            {/* 생년월일 & 성별 (저장 컬럼 없음, 비활성) */}
+            {/* 생년월일 & 성별 (필수) */}
             {tab === 'signup' && (
               <div className="grid grid-cols-2 gap-2 text-[11px]">
                 <div className="space-y-1">
-                  <label className="font-bold text-stone-400">
-                    생년월일 6자리 (선택)
-                    <Soon />
-                  </label>
-                  <input type="text" disabled placeholder="YYMMDD" className={disabledInput + ' font-mono'} />
+                  <label className="font-bold text-stone-700">생년월일 6자리{required}</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={birth}
+                    onChange={(e) => setBirth(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                    placeholder="YYMMDD (예: 981225)"
+                    className="w-full bg-stone-50 border border-stone-300 rounded-xl px-3 py-2 text-xs font-mono text-stone-900 outline-none focus:ring-2 focus:ring-amber-400"
+                  />
+                  {errorText('birthDate')}
                 </div>
                 <div className="space-y-1">
-                  <label className="font-bold text-stone-400">
-                    성별 (선택)
-                    <Soon />
-                  </label>
+                  <label className="font-bold text-stone-700">성별{required}</label>
                   <div className="grid grid-cols-2 gap-1">
-                    {['남성', '여성'].map((g) => (
-                      <button key={g} type="button" disabled className="py-2 rounded-xl border border-stone-200 bg-stone-100 text-xs font-bold text-stone-400 cursor-not-allowed">
-                        {g}
+                    {([
+                      ['M', '남성'],
+                      ['F', '여성'],
+                    ] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setGender(value)}
+                        className={`py-2 rounded-xl border text-xs font-bold transition-all ${
+                          gender === value ? 'border-amber-400 bg-amber-50 text-amber-950 font-black' : 'border-stone-200 text-stone-600'
+                        }`}
+                      >
+                        {label}
                       </button>
                     ))}
                   </div>
+                  {errorText('gender')}
                 </div>
               </div>
             )}
 
-            {/* 약관 동의 (저장 기능 없음, 비활성) */}
-            {tab === 'signup' && (
-              <fieldset disabled className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200/90 space-y-2.5 text-xs text-stone-400 mt-2 cursor-not-allowed">
-                <label className="flex items-center gap-2 font-black pb-2 border-b border-stone-200">
-                  <input type="checkbox" className="w-4 h-4 rounded border-stone-300" />
-                  <span>
-                    약관 전체 동의 (선택 항목 포함)
+            {/* 행사 주최사 신청 정보 (M-08) */}
+            {tab === 'signup' && isOrganizer && (
+              <div className="p-3.5 rounded-2xl bg-purple-50/60 border-2 border-purple-200 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-black text-purple-950">
+                  <Building2 className="w-4 h-4 text-purple-600" /> 행사 주최사 신청 정보
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-stone-700">회사명{required}</label>
+                    <input value={org.organization} onChange={(e) => setOrg({ ...org, organization: e.target.value })} maxLength={100} placeholder="회사명을 입력해주세요" className={plainInput} />
+                    {errorText('organizer.organization')}
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-stone-700">담당자명{required}</label>
+                    <input value={org.managerName} onChange={(e) => setOrg({ ...org, managerName: e.target.value })} maxLength={50} placeholder="담당자명을 입력해주세요" className={plainInput} />
+                    {errorText('organizer.managerName')}
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-stone-700">이메일{required}</label>
+                    <input type="email" value={org.contactEmail} onChange={(e) => setOrg({ ...org, contactEmail: e.target.value })} maxLength={100} placeholder="답변을 받을 이메일을 입력해주세요" className={plainInput} />
+                    {errorText('organizer.contactEmail')}
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-stone-700">연락처{required}</label>
+                    <input type="tel" value={org.contact} onChange={(e) => setOrg({ ...org, contact: e.target.value.replace(/[^0-9-]/g, '').slice(0, 15) })} placeholder="010-0000-0000" className={plainInput + ' font-mono'} />
+                    {errorText('organizer.contact')}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-stone-700">팝업 이름</label>
+                  <input value={org.plannedEventName} onChange={(e) => setOrg({ ...org, plannedEventName: e.target.value })} maxLength={100} placeholder="팝업 이름을 입력해주세요" className={plainInput} />
+                  {errorText('organizer.plannedEventName')}
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-stone-700">예상 방문자 수</label>
+                  <input
+                    inputMode="numeric"
+                    value={org.expectedDailyVisitors}
+                    onChange={(e) => setOrg({ ...org, expectedDailyVisitors: e.target.value.replace(/[^0-9]/g, '').slice(0, 8) })}
+                    placeholder="일일 예상 방문자 수를 입력해주세요"
+                    className={plainInput + ' font-mono'}
+                  />
+                  {errorText('organizer.expectedDailyVisitors')}
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-stone-400">
+                    사업자등록번호 (선택)
                     <Soon />
+                  </label>
+                  <input disabled placeholder="사업자등록번호 입력은 준비 중이에요" className={disabledInput} />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-stone-700">문의 내용{required}</label>
+                  <textarea
+                    value={org.introduction}
+                    onChange={(e) => setOrg({ ...org, introduction: e.target.value })}
+                    maxLength={1000}
+                    rows={4}
+                    placeholder="문의하실 내용을 입력해주세요"
+                    className={plainInput + ' resize-none'}
+                  />
+                  <p className="text-right text-[10px] text-stone-400 font-mono">{org.introduction.length}/1000</p>
+                  {errorText('organizer.introduction')}
+                </div>
+                <label className="flex items-center gap-2 text-[11.5px] font-bold text-stone-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={org.privacyAgreed}
+                    onChange={(e) => setOrg({ ...org, privacyAgreed: e.target.checked })}
+                    className="w-4 h-4 rounded border-stone-300 accent-purple-600"
+                  />
+                  <span>
+                    <strong className="text-purple-800">[필수]</strong> 주최사 신청 정보 개인정보처리방침에 동의합니다.
                   </span>
                 </label>
-                <div className="space-y-1.5 pl-1 text-[11.5px]">
-                  {[
-                    '[필수] 만 14세 이상 이용 동의',
-                    '[필수] POP-CON 서비스 이용약관',
-                    '[필수] 개인정보 수집 및 이용 동의',
-                    '[필수] 모바일 티켓 본인확인 서비스 동의',
-                    '[선택] 티켓팅 오픈 D-1 및 취소표 알림톡/SMS 수신 (+500P 적립)',
-                  ].map((label) => (
-                    <label key={label} className="flex items-center gap-2">
-                      <input type="checkbox" className="w-3.5 h-3.5 rounded border-stone-300" />
-                      <span>{label}</span>
+                {errorText('organizer.privacyAgreed')}
+              </div>
+            )}
+
+            {/* 약관 동의 (기존 양식) */}
+            {tab === 'signup' && (
+              <div className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200/90 space-y-2.5 text-xs text-stone-700 mt-2">
+                <label className="flex items-center gap-2 cursor-pointer font-black text-stone-900 pb-2 border-b border-stone-200">
+                  <input
+                    type="checkbox"
+                    checked={allAgreed}
+                    onChange={(e) =>
+                      setTerms(Object.fromEntries(TERMS.map((t) => [t.key, e.target.checked])) as Record<TermKey, boolean>)
+                    }
+                    className="w-4 h-4 rounded border-stone-300 accent-amber-500"
+                  />
+                  <span>약관 전체 동의 (선택 항목 포함)</span>
+                </label>
+                <div className="space-y-1.5 pl-1 text-[11.5px] text-stone-600">
+                  {TERMS.map((t) => (
+                    <label
+                      key={t.key}
+                      className={`flex items-center justify-between cursor-pointer ${!t.required ? 'pt-1 border-t border-stone-200/60 text-stone-500' : ''}`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={terms[t.key]}
+                          onChange={(e) => setTerms({ ...terms, [t.key]: e.target.checked })}
+                          className="w-3.5 h-3.5 rounded border-stone-300 accent-amber-500"
+                        />
+                        <span>
+                          {t.required ? <strong className="text-amber-800">[필수]</strong> : '[선택]'} {t.label}
+                        </span>
+                      </div>
+                      {'doc' in t && t.doc && (
+                        <span className="text-[10px] text-stone-400" title="약관 전문은 준비 중이에요">
+                          전문
+                        </span>
+                      )}
                     </label>
                   ))}
                 </div>
-              </fieldset>
+                {errorText('terms')}
+              </div>
             )}
 
             {/* Submit */}
@@ -541,12 +752,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 disabled={submitting}
                 className="w-full py-3.5 px-4 rounded-2xl bg-stone-950 hover:bg-stone-800 disabled:opacity-60 text-white font-black text-sm flex items-center justify-center gap-2 transition-all"
               >
-                <span>{submitting ? '처리 중…' : tab === 'signup' ? '가입 완료하기' : '팝콘 로그인하기'}</span>
+                <span>
+                  {submitting ? '처리 중…' : tab === 'signup' ? (isOrganizer ? '가입하고 주최사 신청하기' : '가입 완료하기') : '팝콘 로그인하기'}
+                </span>
                 <ArrowRight className="w-4 h-4 text-amber-400" />
               </button>
             </div>
 
-            {/* Footer switcher */}
             <div className="text-center pt-2 text-xs text-stone-500">
               {tab === 'signup' ? (
                 <p>

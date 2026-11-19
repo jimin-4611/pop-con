@@ -18,13 +18,38 @@ export async function logout(): Promise<void> {
   await apiFetch<void>('/api/auth/logout', { method: 'POST' });
 }
 
+export interface OrganizerApplicationInput {
+  organization: string;
+  managerName: string;
+  /** 답변을 받을 이메일 (회원 이메일과 별개) */
+  contactEmail: string;
+  contact: string;
+  plannedEventName: string;
+  expectedDailyVisitors: number | null;
+  introduction: string;
+  privacyAgreed: boolean;
+}
+
 export interface SignupInput {
+  memberType: 'USER' | 'ORGANIZER';
   loginId: string;
   password: string;
   passwordConfirm: string;
   name: string;
   nickname: string;
   email: string;
+  /** 숫자만 */
+  phone: string;
+  /** yyyy-MM-dd */
+  birthDate: string | null;
+  gender: 'M' | 'F' | '';
+  agreeAge: boolean;
+  agreeTerms: boolean;
+  agreePrivacy: boolean;
+  agreeIdentity: boolean;
+  agreeMarketing: boolean;
+  /** 행사 주최사로 가입할 때만 */
+  organizer: OrganizerApplicationInput | null;
 }
 
 export interface SignupResult {

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.member.mapper.PartnerRequestMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="requestId">
+        INSERT INTO partner_request (member_id, organization, contact, biz_no, introduction,
+                                     manager_name, contact_email, planned_event_name, expected_daily_visitors,
+                                     privacy_agreed_at, status)
+        VALUES (#{memberId}, #{organization}, #{contact}, #{bizNo}, #{introduction},
+                #{managerName}, #{contactEmail}, #{plannedEventName}, #{expectedDailyVisitors},
+                #{privacyAgreedAt}, 'PENDING')
+    </insert>
+
+    <insert id="insertType">
+        INSERT INTO partner_request_type (request_id, partner_type)
+        VALUES (#{requestId}, #{partnerType})
+    </insert>
+
+    <select id="findLatestByMemberId" resultType="com.popcon.member.domain.PartnerRequest">
+        SELECT request_id, member_id, organization, contact, biz_no, introduction,
+               manager_name, contact_email, planned_event_name, expected_daily_visitors, privacy_agreed_at,
+               status, reject_reason, reviewed_by, reviewed_at, created_at
+          FROM partner_request
+         WHERE member_id = #{memberId}
+         ORDER BY request_id DESC
+         LIMIT 1
+    </select>
+
+</mapper>

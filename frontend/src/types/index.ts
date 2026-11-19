@@ -77,6 +77,8 @@ export interface CurrentUser {
   role: 'user' | 'organizer' | 'admin';
   emailVerified: boolean;
   suspended: boolean;
+  /** [M-08] 가장 최근 관계자 신청. 신청한 적 없으면 null */
+  partnerRequest: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; rejectReason: string | null } | null;
 }
 
 export type SeatGrade = 'vip' | 'r' | 's' | 'empty';

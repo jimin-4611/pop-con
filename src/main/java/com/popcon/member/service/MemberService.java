@@ -18,12 +18,15 @@ public class MemberService {
     private final MemberMapper memberMapper;
     private final PasswordEncoder passwordEncoder;
     private final EmailVerificationService emailVerificationService;
+    private final PartnerRequestService partnerRequestService;
 
     public MemberService(MemberMapper memberMapper, PasswordEncoder passwordEncoder,
-                         EmailVerificationService emailVerificationService) {
+                         EmailVerificationService emailVerificationService,
+                         PartnerRequestService partnerRequestService) {
         this.memberMapper = memberMapper;
         this.passwordEncoder = passwordEncoder;
         this.emailVerificationService = emailVerificationService;
+        this.partnerRequestService = partnerRequestService;
     }
 
     public boolean isLoginIdTaken(String loginId) {
@@ -37,6 +40,8 @@ public class MemberService {
     /**
      * [M-01] 회원가입. 아이디·이메일 중복은 UNIQUE 키가 최종 판정한다 (동시 가입 대비).
      * [M-10] 같은 트랜잭션에서 인증 메일을 발송함에 넣고, 커밋 후 발송한다.
+     * [M-08] 행사 주최사로 가입하면 같은 트랜잭션에서 관계자 신청(PENDING)도 만든다.
+     *        회원은 ROLE_USER로 저장되어 승인 전까지 일반 회원 기능만 쓴다.
      *
      * @throws DuplicateMemberException 아이디나 이메일이 이미 쓰이는 경우
      */
@@ -48,10 +53,18 @@ public class MemberService {
         member.setName(form.getName().trim());
         member.setNickname(form.getNickname().trim());
         member.setEmail(form.getEmail().trim().toLowerCase());
+        member.setPhone(form.getPhone().trim());
+        member.setBirthDate(form.getBirthDate());
+        member.setGender(form.getGender());
+        member.setTermsAgreedAt(now().withNano(0));
+        member.setMarketingAgreed(form.isAgreeMarketing());
         try {
             memberMapper.insert(member);
         } catch (DuplicateKeyException e) {
             throw new DuplicateMemberException("이미 사용 중인 아이디 또는 이메일입니다.", e);
+        }
+        if (form.isOrganizer()) {
+            partnerRequestService.applyOrganizer(member.getMemberId(), form.getOrganizer());
         }
         emailVerificationService.issueSignupVerification(member);
         return member.getMemberId();
