@@ -12,7 +12,6 @@ import {
   Ticket,
   RotateCcw,
   Loader2,
-  Map as MapIcon,
   LocateFixed,
 } from 'lucide-react';
 
@@ -522,12 +521,8 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
       <div className="bg-white border-2 border-stone-900 rounded-3xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
-              <MapIcon className="w-3.5 h-3.5 text-emerald-600" />
-              <span>실시간 지도 탐색 · GPS 반경 검색</span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight mt-1">
-              지도 찾기 &amp; 내 주변 팝업·공연
+            <h2 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight">
+              내 주변 이벤트 찾기
             </h2>
           </div>
 

@@ -1,6 +1,6 @@
 import React, { lazy, useState, useMemo } from 'react';
 import { Navbar, MainNavTab } from './components/Navbar';
-import { WaitingRoomDialog } from './components/WaitingRoomDialog';
+import { TicketingView } from './components/TicketingView';
 import { CategoryPills } from './components/CategoryPills';
 import { CategoryRemote } from './components/CategoryRemote';
 import { HeroBanner } from './components/HeroBanner';
@@ -27,6 +27,7 @@ import { CultureEvent, CurrentUser, SpecScreenItem } from './types';
 import { X, ChevronDown, Loader2 } from 'lucide-react';
 
 const AdminConsole = lazy(() => import('./components/AdminConsole').then((module) => ({ default: module.AdminConsole })));
+const EventRegistrationPage = lazy(() => import('./components/EventRegistrationPage').then((module) => ({ default: module.EventRegistrationPage })));
 
 const EventDetailPage = lazy(() => import('./components/EventDetailPage').then((module) => ({ default: module.EventDetailPage })));
 
@@ -86,12 +87,10 @@ export default function Home() {
   const [bookingFlowEvent, setBookingFlowEvent] = useState<CultureEvent | null>(null);
   const [mobileTicketEvent, setMobileTicketEvent] = useState<CultureEvent | null>(null);
   const [mobileTicketOpen, setMobileTicketOpen] = useState<boolean>(false);
-  const [studioOpen, setStudioOpen] = useState<boolean>(false);
   const [recipeOpen, setRecipeOpen] = useState<boolean>(false);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [authModalTab, setAuthModalTab] = useState<'login' | 'signup'>('signup');
   const [tasteWorldcupOpen, setTasteWorldcupOpen] = useState<boolean>(false);
-  const [showWaitingRoom, setShowWaitingRoom] = useState(false);
   const [specDrawerOpen, setSpecDrawerOpen] = useState<boolean>(false);
 
   // 유저 요청: "티켓팅 예매 여기선 새로고침해도 그페이지에 머물게해줘"
@@ -138,7 +137,7 @@ export default function Home() {
         pendingEventRef.current = { id: String(savedEventId), booking: savedBooking };
       } else if (
         tabParam &&
-        ['explore', 'calendar', 'map', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search'].includes(tabParam)
+        ['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search'].includes(tabParam)
       ) {
         setActiveTab(tabParam);
       }
@@ -165,7 +164,9 @@ export default function Home() {
       }
       setSelectedEvent(null);
       setBookingFlowEvent(null);
-      if (tb && ['explore', 'calendar', 'map', 'gatherings', 'ticketbook', 'waitlist', 'wishlist'].includes(tb)) {
+      if (!tb) {
+        setActiveTab('explore');
+      } else if (['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist'].includes(tb)) {
         setActiveTab(tb);
       }
     };
@@ -257,6 +258,12 @@ export default function Home() {
   };
 
   const handleTabChange = (tab: MainNavTab) => {
+    if (tab !== activeTab || selectedEvent) {
+      const url = new URL(window.location.href);
+      url.search = '';
+      if (tab !== 'explore') url.searchParams.set('tab', tab);
+      window.history.pushState(null, '', url);
+    }
     setSelectedEvent(null);
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -323,7 +330,7 @@ export default function Home() {
     } else if (url.includes('wishlist')) {
       setActiveTab('wishlist');
     } else if (url.includes('layouts') || url.includes('grades') || url.includes('partner/events')) {
-      setStudioOpen(true);
+      handleTabChange('event-registration');
     } else if (url.includes('group')) {
       const target = events.find((e) => e.bookingType === 'seat');
       if (target) setGroupBookingEvent(target);
@@ -344,7 +351,6 @@ export default function Home() {
       
       {/* Top Navbar (Common Header with S-04 Autocomplete, N-05 SSE Badge, M-10 Banner, Role switcher) */}
       <Navbar
-        onOpenWaitingRoom={() => setShowWaitingRoom(true)}
         activeTab={activeTab}
         setActiveTab={handleTabChange}
         searchQuery={searchQuery}
@@ -360,7 +366,7 @@ export default function Home() {
             .catch(() => undefined)
             .finally(() => setCurrentUser(null));
         }}
-        onOpenOrganizerStudio={() => setStudioOpen(true)}
+        onOpenOrganizerStudio={() => handleTabChange('admin')}
         onOpenTicketPocket={() => {
           // TODO(확인 필요): 예매·티켓(T 파트) API가 생기면 내 티켓 목록으로 연결
           alert(currentUser ? '예매한 티켓이 없어요.' : '로그인 후 확인할 수 있어요.');
@@ -392,7 +398,6 @@ export default function Home() {
         />
       )}
 
-      {showWaitingRoom && <WaitingRoomDialog onClose={() => setShowWaitingRoom(false)} />}
 
       {/* Left Wing Remote: 유저 요청 - 두번째사진은 저 영역은 내리면 왼쪽에 리모콘처럼 붙게해보자 */}
       <CategoryRemote
@@ -404,10 +409,14 @@ export default function Home() {
       />
 
       {/* Main Container (전체 여백을 살짝 더 넓혀 시원하게 배치) */}
-      <main className="max-w-5xl w-full mx-auto px-5 sm:px-8 lg:px-10 py-7 sm:py-9 flex-1">
+      <main className={`w-full mx-auto flex-1 ${activeTab === 'admin' ? 'max-w-[1720px]' : activeTab === 'event-registration' ? 'max-w-5xl' : 'max-w-5xl px-5 sm:px-8 lg:px-10 py-7 sm:py-9'}`}>
         
         {/* Dedicated Event Detail Page (C-05, C-10, T-05: 모달이 아닌 독립 상세 페이지) */}
-        {selectedEvent ? (
+        {activeTab === 'admin' ? (
+          <AdminConsole isStandalonePage />
+        ) : activeTab === 'event-registration' ? (
+          <EventRegistrationPage />
+        ) : selectedEvent ? (
           <EventDetailPage
             event={selectedEvent}
             onBack={() => {
@@ -602,6 +611,8 @@ export default function Home() {
           />
         )}
 
+        {activeTab === 'ticketing' && !selectedEvent && <TicketingView />}
+
         {/* ================= VIEW 4: 모임 방 (GATHERINGS / 언제 볼래) ================= */}
         {activeTab === 'gatherings' && (
           <GatheringsView
@@ -713,15 +724,6 @@ export default function Home() {
         onClose={() => setMobileTicketOpen(false)}
         event={mobileTicketEvent}
       />
-
-      {/* 5. Organizer & Admin Studio Modal (T-01, T-02) */}
-      {studioOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-          <div className="relative w-full max-w-7xl max-h-[96vh] overflow-y-auto rounded-3xl">
-            <AdminConsole onClose={() => setStudioOpen(false)} />
-          </div>
-        </div>
-      )}
 
       {/* 6. Taste Worldcup Modal (R-08) */}
       <TasteWorldcupModal

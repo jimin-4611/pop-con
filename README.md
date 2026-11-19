@@ -84,7 +84,9 @@ DB 접근 기술로 JPA 대신 MyBatis를 고른 이유는 `팝콘_DB기술선�
 
 ## 시작하기
 
-Docker Desktop을 실행합니다. 처음 세팅할 때 저장소 루트에서 `.env.example`을 `.env`로 복사하고 팀에서 받은 `MYSQL_PASSWORD`를 입력합니다. 이전에 로컬 MySQL용 `.env`를 만들었다면 현재 `.env.example`에 맞춰 접속 설정과 비밀번호를 갱신합니다.
+개인 로컬 DB 복사본을 구성한 환경에서는 Git에서 제외된 `compose.override.yaml`이 자동 적용됩니다. 이 경우 `.env`는 `127.0.0.1:3307/popcon_local`을 가리키며, Compose의 Spring은 `mysql-local:3306/popcon_local`로 접속합니다. 기존 팀 접속 설정과 복사 SQL은 Git에서 제외된 `.local-db/`에 보관합니다. 로컬 데이터는 `mysql-local-data` 볼륨에 유지됩니다.
+
+Docker Desktop을 실행합니다. 팀 DB를 사용하는 새 환경에서는 저장소 루트의 `.env.example`을 `.env`로 복사하고 팀에서 받은 `MYSQL_PASSWORD`를 입력합니다. 개인 로컬 복사본을 구성한 환경은 기존 `.env`와 `compose.override.yaml`로 실행합니다.
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
@@ -93,7 +95,7 @@ docker compose up --build --wait
 docker compose ps
 ```
 
-위 명령으로 Spring Boot, Redis, Elasticsearch가 실행됩니다. Spring Boot는 `.env`에 지정된 팀 MySQL의 `popcon` 데이터베이스에 접속합니다. 브라우저에서 [로그인 화면](http://localhost:8080/login)을 열 수 있습니다. 앱 소스를 수정한 뒤에는 `docker compose up --build --wait`로 앱 이미지를 다시 빌드합니다.
+위 명령으로 Spring Boot, Redis, Elasticsearch가 실행됩니다. 개인 로컬 복사본 환경에서는 MySQL도 함께 실행되고 Spring은 `popcon_local`에 접속합니다. 팀 DB 환경에서는 `.env`의 접속 설정을 사용합니다. 브라우저에서 [로그인 화면](http://localhost:8080/login)을 열 수 있습니다. 앱 소스를 수정한 뒤에는 `docker compose up --build --wait`로 앱 이미지를 다시 빌드합니다.
 
 Windows 사용자별 설치에서 `docker` 명령을 찾을 수 없다면 Docker CLI 디렉터리를 현재 PowerShell의 `PATH`에 추가한 뒤 위 명령을 다시 실행합니다.
 
