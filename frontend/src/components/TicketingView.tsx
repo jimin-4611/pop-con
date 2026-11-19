@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Clock3, Search, X } from 'lucide-react';
-import { createTicketingExamples, type TicketingEvent } from '../data/ticketingEvents';
+import { useEffect, useState } from 'react';
+import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Clock3, Search } from 'lucide-react';
+import { fetchTicketing, type TicketingEvent } from '../api/ticketing';
+import { categoryName, priceLabel } from './ticketingDisplay';
 
 type Filter = 'all' | 'live' | 'upcoming';
 const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' });
@@ -14,54 +15,47 @@ const shortDate = new Intl.DateTimeFormat('ko-KR', {
 const weekday = new Intl.DateTimeFormat('ko-KR', { weekday: 'short', timeZone: 'Asia/Seoul' });
 const filterLabels: Record<Filter, string> = { all: '전체 티켓팅', live: '진행 중', upcoming: '오픈 예정' };
 const dayMilliseconds = 86_400_000;
-
-function TicketingDetail({ event, onClose }: { event: TicketingEvent; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  return (
-    <dialog ref={dialog} onClose={onClose} aria-labelledby="ticketing-detail-title"
-      className="m-auto w-[min(32rem,calc(100%-2rem))] rounded-2xl border border-stone-300 bg-white p-6 text-stone-900 backdrop:bg-black/40">
-      <form method="dialog" className="float-right">
-        <button type="submit" aria-label="닫기" className="cursor-pointer rounded-full p-2 hover:bg-stone-100"><X size={18} /></button>
-      </form>
-      <p className="mb-2 text-xs font-bold text-stone-500">{event.category}</p>
-      <h2 id="ticketing-detail-title" className="clear-both text-2xl font-black tracking-tight">{event.title}</h2>
-      <dl className="my-6 grid grid-cols-[auto_1fr] gap-x-5 gap-y-4 text-sm">
-        <dt className="text-stone-500">티켓 오픈</dt><dd>{dateFormat.format(new Date(event.opensAt))}</dd>
-        <dt className="text-stone-500">판매 종료</dt><dd>{dateFormat.format(new Date(event.closesAt))}</dd>
-        <dt className="text-stone-500">장소</dt><dd>{event.venue}</dd>
-        <dt className="text-stone-500">가격</dt><dd className="font-bold">{event.price}</dd>
-      </dl>
-      <p className="rounded-xl bg-amber-50 p-4 text-sm leading-relaxed text-stone-600">
-        화면 확인을 위한 예시 일정입니다. 대기실 입장과 예매는 추후 연결됩니다.
-      </p>
-    </dialog>
-  );
-}
-
-export function TicketingView() {
-  const [events] = useState(createTicketingExamples);
+export function TicketingView({ onOpen }: { onOpen: (id: number) => void }) {
+  const [events, setEvents] = useState<TicketingEvent[] | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [reload, setReload] = useState(0);
   const [now, setNow] = useState(Date.now);
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [date, setDate] = useState('');
   const [weekOffset, setWeekOffset] = useState(0);
-  const [selected, setSelected] = useState<TicketingEvent | null>(null);
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    setLoadError('');
+    fetchTicketing(controller.signal).then(({ events, serverNow }) => {
+      if (controller.signal.aborted) return;
+      const start = performance.now();
+      const base = Date.parse(serverNow);
+      setNow(base);
+      setEvents(events);
+      timer = setInterval(() => setNow(base + performance.now() - start), 30_000);
+    }).catch(error => {
+      if (!controller.signal.aborted) {
+        setLoadError(error instanceof Error ? error.message : '티켓팅을 불러오지 못했어요.');
+      }
+    });
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [reload]);
 
   const today = dayFormat.format(new Date(now));
   const weekStart = new Date(today + 'T00:00:00+09:00').getTime() + weekOffset * 7 * dayMilliseconds;
   const days = Array.from({ length: 7 }, (_, index) => new Date(weekStart + index * dayMilliseconds));
-  const live = events.filter(event => Date.parse(event.opensAt) <= now && now < Date.parse(event.closesAt));
-  const upcoming = events.filter(event => now < Date.parse(event.opensAt));
+  const live = (events ?? []).filter(event => Date.parse(event.opensAt) <= now && now < Date.parse(event.closesAt));
+  const upcoming = (events ?? []).filter(event => now < Date.parse(event.opensAt));
   const search = query.trim().toLocaleLowerCase('ko-KR');
   function matches(event: TicketingEvent) {
     return (!date || dayFormat.format(new Date(event.opensAt)) === date)
-      && (!search || [event.title, event.category, event.venue].join(' ').toLocaleLowerCase('ko-KR').includes(search));
+      && (!search || [event.title, categoryName(event.category), event.venue].join(' ').toLocaleLowerCase('ko-KR').includes(search));
   }
   const liveMatches = live.filter(matches).sort((a, b) => a.closesAt.localeCompare(b.closesAt));
   const upcomingMatches = upcoming.filter(matches).sort((a, b) => a.opensAt.localeCompare(b.opensAt));
@@ -86,21 +80,22 @@ export function TicketingView() {
             {list.map(event => (
               <article key={event.id} className="overflow-hidden rounded-2xl border border-stone-200 bg-white">
                 <div className="relative aspect-[16/10] overflow-hidden bg-stone-100">
-                  <img src={event.imageUrl} alt="" loading="lazy" className="size-full object-cover" />
+                  {event.imageUrl && <img src={event.imageUrl} alt="" loading="lazy"
+                    referrerPolicy="no-referrer" className="size-full object-cover" />}
                   <span className={`absolute left-3 top-3 rounded-md px-2.5 py-1 text-xs font-bold ${isLive ? 'bg-rose-600 text-white' : 'bg-amber-200 text-stone-900'}`}>
                     {isLive ? '진행 중' : '오픈 예정'}
                   </span>
                 </div>
                 <div className="space-y-3 p-4">
-                  <p className="text-xs text-stone-500">{event.category} · {event.venue}</p>
+                  <p className="text-xs text-stone-500">{categoryName(event.category)}{event.venue && ` · ${event.venue}`}</p>
                   <h3 className="min-h-12 text-base font-extrabold leading-6 tracking-tight">{event.title}</h3>
                   <p className="flex items-center gap-1.5 text-sm font-bold">
                     <CalendarDays size={15} aria-hidden="true" />
                     {dateFormat.format(new Date(event.opensAt))}
                   </p>
                   <div className="flex items-center justify-between gap-3 border-t border-stone-100 pt-3">
-                    <span className="text-sm font-bold">{event.price}</span>
-                    <button type="button" onClick={() => setSelected(event)}
+                    <span className="text-sm font-bold">{priceLabel(event)}</span>
+                    <button type="button" onClick={() => onOpen(event.id)}
                       className="flex cursor-pointer items-center gap-1 rounded-lg bg-stone-900 px-3 py-2 text-xs font-bold text-white hover:bg-stone-700">
                       티켓팅 보기 <ArrowRight size={14} />
                     </button>
@@ -165,12 +160,16 @@ export function TicketingView() {
         <button type="button" className="cursor-pointer text-xs text-stone-500 underline underline-offset-4"
           onClick={() => { setFilter('all'); setQuery(''); setDate(''); setWeekOffset(0); }}>필터 초기화</button>
       </div>
-      <p role="status" className="text-sm text-stone-500">
-        {date ? date + ' 오픈 · ' : ''}총 {visibleCount}개의 티켓팅
-      </p>
-      {filter !== 'upcoming' && renderSection('지금 진행 중인 티켓팅', liveMatches, true)}
-      {filter !== 'live' && renderSection('곧 오픈하는 티켓팅', upcomingMatches, false)}
-      {selected && <TicketingDetail event={selected} onClose={() => setSelected(null)} />}
+      {loadError ? <div role="alert" className="flex items-center gap-3 text-sm text-stone-700">
+        {loadError}
+        <button type="button" onClick={() => setReload(value => value + 1)} className="cursor-pointer underline">다시 시도</button>
+      </div> : events === null ? <p role="status" className="text-sm text-stone-500">티켓팅 불러오는 중…</p> : <>
+        <p role="status" className="text-sm text-stone-500">
+          {date ? date + ' 오픈 · ' : ''}총 {visibleCount}개의 티켓팅
+        </p>
+        {filter !== 'upcoming' && renderSection('지금 진행 중인 티켓팅', liveMatches, true)}
+        {filter !== 'live' && renderSection('곧 오픈하는 티켓팅', upcomingMatches, false)}
+      </>}
     </div>
   );
 }

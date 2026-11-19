@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.ticketing.mapper.TicketingReviewMapper">
+    <sql id="reviewScope">
+        e.source = 'INTERNAL' AND e.sale_type = 'SEAT' AND e.status = #{status}
+    </sql>
+
+    <select id="findPage" resultType="com.popcon.ticketing.dto.TicketingReviewRow">
+        SELECT e.event_id, e.title, e.category, e.status, m.nickname AS organizer,
+               v.name AS venue, v.address, e.description, e.poster_url,
+               e.start_date, e.end_date, t.booking_opens_at, t.booking_closes_at,
+               e.min_price, e.max_price, t.max_per_member,
+               (SELECT COUNT(*) FROM layout_seat s WHERE s.layout_id = t.seat_layout_id) AS seat_count,
+               e.created_at, e.approved_at, e.reject_reason
+          FROM ticketing t
+          JOIN event e ON e.event_id = t.event_id
+          LEFT JOIN member m ON m.member_id = e.owner_member_id
+          LEFT JOIN venue v ON v.venue_id = e.venue_id
+         WHERE <include refid="reviewScope"/>
+         ORDER BY e.event_id DESC
+         LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM ticketing t JOIN event e ON e.event_id = t.event_id
+         WHERE <include refid="reviewScope"/>
+    </select>
+
+    <sql id="pendingScope">
+        e.event_id = #{eventId} AND e.source = 'INTERNAL' AND e.sale_type = 'SEAT' AND e.status = 'PENDING'
+        AND EXISTS (SELECT 1 FROM ticketing t WHERE t.event_id = e.event_id)
+    </sql>
+
+    <update id="approve">
+        UPDATE event e SET e.status = 'APPROVED', e.approved_at = #{approvedAt}, e.reject_reason = NULL
+         WHERE <include refid="pendingScope"/>
+    </update>
+
+    <update id="reject">
+        UPDATE event e SET e.status = 'REJECTED', e.reject_reason = #{reason}, e.approved_at = NULL
+         WHERE <include refid="pendingScope"/>
+    </update>
+</mapper>

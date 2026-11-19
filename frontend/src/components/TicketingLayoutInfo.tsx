@@ -1,0 +1,83 @@
+import { useState } from 'react';
+import type { TicketingLayout } from '../api/ticketing';
+import { formatSeatPrice } from './ticketingSeat';
+
+const cellWidth = 76;
+const cellHeight = 44;
+const countLabel = (count: number) => `${count.toLocaleString('ko-KR')}석`;
+
+const facilityLabels: Record<string, string> = {
+  STAGE: '무대', WALL: '가벽', ENTRANCE: '입구', EXIT: '출구',
+  PATH: '통로', PATH_ARROW_R: '→', PATH_ARROW_D: '↓', PATH_ARROW_L: '←', PATH_ARROW_U: '↑',
+};
+
+export function TicketingLayoutInfo({ layout }: { layout: TicketingLayout | null }) {
+  const [inspectedSeatId, setInspectedSeatId] = useState<number>();
+  if (!layout || (!layout.seats.length && !layout.facilities.length)) return null;
+
+  const inspected = layout.seats.find(seat => seat.id === inspectedSeatId);
+  const prices = new Map<number, number>();
+  for (const seat of layout.seats) prices.set(seat.price, (prices.get(seat.price) ?? 0) + 1);
+  const priceGroups = [...prices.entries()].sort(([left], [right]) => left - right);
+
+  return (
+    <section aria-labelledby="ticketing-layout-title" className="min-w-0 space-y-4 rounded-xl border border-stone-200 bg-white p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="ticketing-layout-title" className="text-base font-bold">좌석 및 시설 안내</h2>
+        <p className="text-sm text-stone-600">전체 {countLabel(layout.seats.length)}</p>
+      </div>
+
+      <div tabIndex={0} role="region" aria-label="좌석 배치도, 스크롤로 이동"
+        className="max-h-96 overflow-auto rounded-lg border border-stone-200 bg-stone-50 p-2 focus-visible:outline-2 focus-visible:outline-amber-600">
+        <div role="group" aria-label={`가로 ${layout.columns}칸, 세로 ${layout.rows}칸, 좌석 ${countLabel(layout.seats.length)}`}
+          className="relative mx-auto grid"
+          style={{
+            width: layout.columns * cellWidth, height: layout.rows * cellHeight,
+            gridTemplateColumns: `repeat(${layout.columns}, ${cellWidth}px)`,
+            gridTemplateRows: `repeat(${layout.rows}, ${cellHeight}px)`,
+            backgroundImage: 'linear-gradient(to right, #e7e5e4 1px, transparent 1px), linear-gradient(to bottom, #e7e5e4 1px, transparent 1px)',
+            backgroundSize: `${cellWidth}px ${cellHeight}px`,
+          }}>
+          {layout.facilities.map(facility => (
+            <span key={facility.id} title={facility.name}
+              style={{ gridColumn: `${facility.x} / span ${facility.width}`, gridRow: `${facility.y} / span ${facility.height}` }}
+              className="m-0.5 grid min-w-0 place-items-center overflow-hidden rounded border border-stone-300 bg-stone-200 px-0.5 text-[10px] font-semibold text-stone-700">
+              <span className="max-w-full truncate">{facilityLabels[facility.type] ?? facility.name}</span>
+            </span>
+          ))}
+          {layout.seats.map(seat => (
+            <button key={seat.id} type="button" title={`${seat.name} · ${formatSeatPrice(seat.price)}`}
+              aria-label={`${seat.name}, ${formatSeatPrice(seat.price)}`}
+              aria-pressed={inspectedSeatId === seat.id}
+              onClick={() => setInspectedSeatId(seat.id)}
+              style={{ gridColumn: seat.x, gridRow: seat.y }}
+              className="m-0.5 flex min-w-0 cursor-pointer flex-col justify-center overflow-hidden rounded border border-amber-300 bg-amber-100 px-1 text-[10px] leading-tight text-amber-950 hover:bg-amber-200 aria-pressed:border-amber-700 aria-pressed:bg-amber-200">
+              <span className="block w-full truncate font-bold">{seat.name}</span>
+              <span className="block w-full truncate tabular-nums">{formatSeatPrice(seat.price)}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex gap-4 text-xs text-stone-600">
+        <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded border border-amber-300 bg-amber-100" />좌석</span>
+        <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded border border-stone-300 bg-stone-200" />시설</span>
+      </div>
+      <div aria-live="polite">
+        {inspected && <p className="break-words rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
+          <strong>{inspected.name}</strong> · {formatSeatPrice(inspected.price)}
+        </p>}
+      </div>
+
+      {priceGroups.length > 0 && <div>
+        <h3 className="mb-2 text-sm font-semibold">가격별 좌석 수</h3>
+        <ul className="flex flex-wrap gap-2">
+          {priceGroups.map(([price, count]) => (
+            <li key={price} className="rounded-md border border-stone-200 px-2.5 py-1 text-sm">
+              {formatSeatPrice(price)} <span className="ml-1 text-stone-500">{countLabel(count)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>}
+    </section>
+  );
+}

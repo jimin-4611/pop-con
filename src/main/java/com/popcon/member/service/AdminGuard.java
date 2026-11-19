@@ -18,14 +18,14 @@ public class AdminGuard {
         this.memberMapper = memberMapper;
     }
 
-    void requireActiveAdmin(Long adminId) {
+    public void requireActiveAdmin(Long adminId) {
         Member admin = adminId == null ? null : memberMapper.findById(adminId);
         if (admin == null || !"ROLE_ADMIN".equals(admin.getRole()) || !"ACTIVE".equals(admin.getStatus())) {
             throw new AdminActionException(HttpStatus.FORBIDDEN, "관리자 권한이 없습니다.");
         }
     }
 
-    static String requireReason(String reason) {
+    public static String requireReason(String reason) {
         String trimmed = reason == null ? "" : reason.trim();
         if (trimmed.isEmpty()) {
             throw new AdminActionException(HttpStatus.BAD_REQUEST, "사유를 입력해 주세요.");

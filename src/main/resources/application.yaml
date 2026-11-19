@@ -1,6 +1,10 @@
 spring:
   application:
     name: pop-con
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
   # [N-04] Gmail SMTP. 계정은 환경변수(.env)로만 받는다.
   mail:
     host: smtp.gmail.com

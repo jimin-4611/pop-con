@@ -2,6 +2,8 @@ import { useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Ticket } from 'lucide-react';
 import { ReservationSlotsEditor, isValidReservationSlot, type ReservationSlot } from './ReservationSlotsEditor';
 import { UniversalSpaceStudio } from './UniversalSpaceStudio';
+import { CustomGridSandboxStudio, type SandboxLayout } from './CustomGridSandboxStudio';
+import { registerTicketing, ticketingLayout } from '../api/ticketingRegistration';
 
 type RegistrationMode = 'ticketing' | 'general';
 type ReservationUnit = 'seat' | 'quantity';
@@ -62,6 +64,9 @@ export function EventRegistrationPage() {
   const [scheduleTime, setScheduleTime] = useState('');
   const [slots, setSlots] = useState<ReservationSlot[]>([]);
   const [studioOpen, setStudioOpen] = useState(false);
+  const [layout, setLayout] = useState<SandboxLayout>();
+  const [submitting, setSubmitting] = useState(false);
+  const [registeredId, setRegisteredId] = useState<number>();
   const [message, setMessage] = useState('');
   const [hasDraft, setHasDraft] = useState(() => {
     try { return localStorage.getItem(draftKey) !== null; } catch { return false; }
@@ -74,6 +79,8 @@ export function EventRegistrationPage() {
     setMode(value);
     setUnit(value === 'ticketing' ? 'seat' : 'quantity');
     setStep(0);
+    setStudioOpen(false);
+    setRegisteredId(undefined);
     setMessage('');
   }
 
@@ -101,7 +108,11 @@ export function EventRegistrationPage() {
         setMessage('방문 날짜는 행사 기간 안에서 선택하세요.');
         return;
       }
-      if (unit === 'seat' && (scheduleDate < startDate || scheduleDate > endDate)) {
+      if (isTicketing && (studioOpen || !layout)) {
+        setMessage('좌석을 배치하고 배치 적용을 눌러 주세요.');
+        return;
+      }
+      if (!isTicketing && unit === 'seat' && (scheduleDate < startDate || scheduleDate > endDate)) {
         setMessage('회차 날짜는 행사 기간 안에서 선택하세요.');
         return;
       }
@@ -111,7 +122,6 @@ export function EventRegistrationPage() {
   }
 
   function saveDraft() {
-    // P/T 행사등록 프론트 초안. 정식 등록 API가 확정되면 서버 저장으로 연결한다.
     const draft = {
       mode, unit, title: title.trim(), category, description, poster, venue, address,
       startDate, endDate, price, opensAt, closesAt, maxPerMember,
@@ -123,6 +133,37 @@ export function EventRegistrationPage() {
       setMessage('등록 내용을 이 브라우저에 임시 저장했습니다.');
     } catch {
       setMessage('임시 저장에 실패했습니다. 브라우저 저장 공간을 확인해 주세요.');
+    }
+  }
+
+  function applyLayout(snapshot: SandboxLayout) {
+    try {
+      ticketingLayout(snapshot);
+      setLayout(snapshot);
+      setStudioOpen(false);
+      setMessage('좌석 배치를 적용했어요.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '좌석 배치를 확인해 주세요.');
+    }
+  }
+
+  async function submitTicketing() {
+    if (!layout || submitting || registeredId) return;
+    setSubmitting(true);
+    setMessage('');
+    try {
+      const result = await registerTicketing({
+        ...ticketingLayout(layout),
+        title: title.trim(), category: category.toUpperCase(), description: description.trim(),
+        posterUrl: poster.trim(), venue: venue.trim(), address: address.trim(), startDate, endDate,
+        bookingOpensAt: opensAt, bookingClosesAt: closesAt, maxPerMember: Number(maxPerMember),
+      });
+      setRegisteredId(result.ticketingId);
+      setMessage(`티켓팅을 등록했어요. 등록 번호 ${result.ticketingId} · 승인 대기`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '티켓팅 등록에 실패했어요.');
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -147,7 +188,7 @@ export function EventRegistrationPage() {
 
       fields.forEach(([key, setter]) => setter(data[key]));
       setMode(data.mode);
-      setUnit(data.unit);
+      setUnit(data.mode === 'ticketing' ? 'seat' : data.unit);
       setCategory(data.category);
       if (data.unit === 'quantity') setSlots(data.schedule);
       else {
@@ -167,7 +208,8 @@ export function EventRegistrationPage() {
         <h1 className="text-2xl font-black tracking-tight">
           {mode ? (isTicketing ? '티켓팅 행사등록' : '일반예매 행사등록') : '행사등록'}
         </h1>
-        {mode && <button type="button" onClick={() => { setMode(null); setMessage(''); }}
+        {mode && <button type="button" disabled={submitting}
+          onClick={() => { setMode(null); setMessage(''); if (registeredId) setLayout(undefined); }}
           className="cursor-pointer text-sm text-stone-500 underline underline-offset-4">예매 방식 변경</button>}
       </div>
 
@@ -179,7 +221,7 @@ export function EventRegistrationPage() {
               className="group cursor-pointer rounded-2xl border border-stone-200 bg-white p-6 text-left hover:border-stone-900">
               <Ticket className="mb-5 size-6 text-stone-500" />
               <span className="flex items-center justify-between text-xl font-extrabold">티켓팅<ArrowRight size={18} /></span>
-              <span className="mt-2 block text-sm text-stone-500">티켓 오픈 시각과 회차·좌석 설정</span>
+              <span className="mt-2 block text-sm text-stone-500">티켓 오픈 시각과 좌석 배치 설정</span>
             </button>
             <button type="button" onClick={() => selectMode('general')}
               className="group cursor-pointer rounded-2xl border border-stone-200 bg-white p-6 text-left hover:border-stone-900">
@@ -201,7 +243,12 @@ export function EventRegistrationPage() {
             </li>)}
           </ol>
 
-          <form ref={form} onSubmit={event => { event.preventDefault(); if (step < 2) next(); else saveDraft(); }}
+          <form ref={form} onSubmit={event => {
+            event.preventDefault();
+            if (step < 2) next();
+            else if (isTicketing) void submitTicketing();
+            else saveDraft();
+          }}
             className="space-y-6">
             {step === 0 && (
               <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -212,16 +259,16 @@ export function EventRegistrationPage() {
                   <Field label="카테고리"><select value={category} onChange={e => setCategory(e.target.value as Category)} className={inputClass}>
                     {(Object.entries(categories) as [Category, string][]).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select></Field>
-                  <Field label="가격 (원)"><input type="number" required min="0" step="1" value={price} onChange={e => setPrice(e.target.value)}
-                    placeholder="무료 행사는 0" className={inputClass} /></Field>
+                  {!isTicketing && <Field label="가격 (원)"><input type="number" required min="0" step="1" value={price} onChange={e => setPrice(e.target.value)}
+                    placeholder="무료 행사는 0" className={inputClass} /></Field>}
                   <Field label="행사 시작일"><input type="date" required value={startDate} onChange={e => setStartDate(e.target.value)} className={inputClass} /></Field>
                   <Field label="행사 종료일"><input type="date" required min={startDate} value={endDate} onChange={e => setEndDate(e.target.value)} className={inputClass} /></Field>
-                  <Field label="장소명"><input required value={venue} onChange={e => setVenue(e.target.value)} placeholder="행사가 열리는 장소" className={inputClass} /></Field>
-                  <Field label="주소"><input required value={address} onChange={e => setAddress(e.target.value)} placeholder="도로명 주소" className={inputClass} /></Field>
+                  <Field label="장소명"><input required maxLength={100} value={venue} onChange={e => setVenue(e.target.value)} placeholder="행사가 열리는 장소" className={inputClass} /></Field>
+                  <Field label="주소"><input required maxLength={200} value={address} onChange={e => setAddress(e.target.value)} placeholder="도로명 주소" className={inputClass} /></Field>
                 </div>
-                <Field label="포스터 이미지 URL"><input type="url" value={poster} onChange={e => setPoster(e.target.value)}
+                <Field label="포스터 이미지 URL"><input type="url" maxLength={500} value={poster} onChange={e => setPoster(e.target.value)}
                   placeholder="https://" className={inputClass} /></Field>
-                <Field label="행사 설명"><textarea required rows={5} value={description} onChange={e => setDescription(e.target.value)}
+                <Field label="행사 설명"><textarea required maxLength={10000} rows={5} value={description} onChange={e => setDescription(e.target.value)}
                   placeholder="행사 내용을 입력하세요" className={inputClass} /></Field>
               </section>
               <aside aria-label="포스터 영역" className="min-w-0 lg:sticky lg:top-24">
@@ -245,7 +292,7 @@ export function EventRegistrationPage() {
                       {[1, 2, 3, 4].map(value => <option key={value} value={value}>{value}{unit === 'seat' ? '매' : '명'}</option>)}
                     </select></Field>
                   </div>
-                  <fieldset className="border-t border-stone-100 pt-4">
+                  {!isTicketing && <fieldset className="border-t border-stone-100 pt-4">
                     <legend className="text-sm font-bold">예약 단위</legend>
                     <div className="mt-2 flex gap-5 text-sm">
                       <label className="flex items-center gap-2"><input type="radio" name="reservation-unit" checked={unit === 'seat'}
@@ -253,10 +300,21 @@ export function EventRegistrationPage() {
                       <label className="flex items-center gap-2"><input type="radio" name="reservation-unit" checked={unit === 'quantity'}
                         onChange={() => setUnit('quantity')} className="accent-stone-900" />인원 예약</label>
                     </div>
-                  </fieldset>
+                  </fieldset>}
                 </section>
 
-                {unit === 'quantity' ? (
+                {isTicketing ? (
+                  <section className="space-y-5 rounded-2xl border border-stone-200 bg-white p-5 sm:p-6">
+                    <h2 className="text-lg font-bold">좌석 배치</h2>
+                    <button type="button" onClick={() => setStudioOpen(value => !value)} aria-expanded={studioOpen}
+                      className="cursor-pointer rounded-xl border border-stone-300 px-4 py-2 text-sm font-bold">
+                      {studioOpen ? '편집 취소' : '좌석 배치 편집'}
+                    </button>
+                    {studioOpen ? <CustomGridSandboxStudio forTicketing initialLayout={layout}
+                      venueName={venue} onSaveLayout={applyLayout} />
+                      : layout && <p>{layout.columns} × {layout.rows} · {ticketingLayout(layout).seats.length}석</p>}
+                  </section>
+                ) : unit === 'quantity' ? (
                   <ReservationSlotsEditor slots={slots} onChange={setSlots} />
                 ) : (
                   <section className="space-y-5 rounded-2xl border border-stone-200 bg-white p-5 sm:p-6">
@@ -287,11 +345,12 @@ export function EventRegistrationPage() {
                 <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-4 text-sm">
                   <dt className="text-stone-500">행사 기간</dt><dd>{startDate} ~ {endDate}</dd>
                   <dt className="text-stone-500">장소</dt><dd>{venue}<br />{address}</dd>
-                  <dt className="text-stone-500">가격</dt><dd>{Number(price).toLocaleString('ko-KR')}원</dd>
+                  {!isTicketing && <><dt className="text-stone-500">가격</dt><dd>{Number(price).toLocaleString('ko-KR')}원</dd></>}
                   <dt className="text-stone-500">접수 기간</dt><dd>{opensAt.replace('T', ' ')} ~ {closesAt.replace('T', ' ')}</dd>
                   <dt className="text-stone-500">예약 단위</dt><dd>{unit === 'seat' ? '좌석 지정' : '인원 예약'}</dd>
                   <dt className="text-stone-500">1인 한도</dt><dd>{maxPerMember}{unit === 'seat' ? '매' : '명'}</dd>
-                  {unit === 'seat' && <><dt className="text-stone-500">회차</dt><dd>{scheduleDate} {scheduleTime}</dd></>}
+                  {isTicketing && layout && <><dt className="text-stone-500">좌석 배치</dt><dd>{layout.columns} × {layout.rows} · {ticketingLayout(layout).seats.length}석</dd></>}
+                  {!isTicketing && unit === 'seat' && <><dt className="text-stone-500">회차</dt><dd>{scheduleDate} {scheduleTime}</dd></>}
                 </dl>
                 {unit === 'quantity' && <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
@@ -307,11 +366,12 @@ export function EventRegistrationPage() {
             {message && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-stone-700">{message}</p>}
             <div className="flex items-center justify-between gap-3">
               <button type="button" onClick={() => { setStep(value => Math.max(0, value - 1)); setMessage(''); }}
-                disabled={step === 0} className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-bold disabled:cursor-default disabled:opacity-40">
+                disabled={step === 0 || submitting || Boolean(registeredId)} className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-bold disabled:cursor-default disabled:opacity-40">
                 <ArrowLeft size={16} />이전
               </button>
-              <button type="submit" className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-bold text-white hover:bg-stone-700">
-                {step === 2 ? '등록 내용 임시저장' : '다음'}<ArrowRight size={16} />
+              <button type="submit" disabled={submitting || Boolean(registeredId)}
+                className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-bold text-white hover:bg-stone-700 disabled:opacity-50">
+                {submitting ? '등록 중…' : registeredId ? '등록 완료' : step < 2 ? '다음' : isTicketing ? '티켓팅 등록' : '등록 내용 임시저장'}<ArrowRight size={16} />
               </button>
             </div>
           </form>

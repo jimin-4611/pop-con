@@ -1,6 +1,7 @@
 import React, { lazy, useState, useMemo } from 'react';
 import { Navbar, MainNavTab } from './components/Navbar';
 import { TicketingView } from './components/TicketingView';
+import { TicketingDetailPage } from './components/TicketingDetailPage';
 import { CategoryPills } from './components/CategoryPills';
 import { CategoryRemote } from './components/CategoryRemote';
 import { HeroBanner } from './components/HeroBanner';
@@ -41,6 +42,7 @@ export default function Home() {
 
   // Global Tab Navigation
   const [activeTab, setActiveTab] = useState<MainNavTab>('explore');
+  const [ticketingId, setTicketingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedLocation, setSelectedLocation] = useState<string>('');
@@ -107,7 +109,7 @@ export default function Home() {
       const tabParam = params.get('tab') as MainNavTab | null;
 
       // URL 파라미터 우선, 없을 시 localStorage에서 복원
-      const savedEventId = eventParam || localStorage.getItem('popcon_last_event_id');
+      const savedEventId = eventParam || (tabParam !== 'ticketing' && localStorage.getItem('popcon_last_event_id'));
       const savedBooking =
         bookingParam === '1' ||
         bookingParam === 'true' ||
@@ -140,6 +142,7 @@ export default function Home() {
         ['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search'].includes(tabParam)
       ) {
         setActiveTab(tabParam);
+        if (tabParam === 'ticketing') setTicketingId(params.get('ticketingId'));
       }
     } catch (e) {
       console.error('URL 또는 상태 복원 중 오류:', e);
@@ -153,6 +156,7 @@ export default function Home() {
       const evId = p.get('event');
       const isBk = p.get('booking') === '1' || p.get('booking') === 'true';
       const tb = p.get('tab') as MainNavTab | null;
+      setTicketingId(tb === 'ticketing' ? p.get('ticketingId') : null);
 
       if (evId) {
         const ev = eventsRef.current.find((e) => String(e.id) === String(evId));
@@ -210,6 +214,9 @@ export default function Home() {
         if (activeTab !== 'explore') {
           params.set('tab', activeTab);
         }
+        if (activeTab === 'ticketing' && ticketingId) {
+          params.set('ticketingId', ticketingId);
+        }
       }
 
       const queryString = params.toString();
@@ -222,7 +229,7 @@ export default function Home() {
     } catch (e) {
       console.error('URL 동기화 중 오류:', e);
     }
-  }, [selectedEvent, bookingFlowEvent, activeTab, isHydrated]);
+  }, [selectedEvent, bookingFlowEvent, activeTab, ticketingId, isHydrated]);
 
   // Left Wing Remote Control (유저 요청: 저 영역은 내리면 왼쪽에 리모콘처럼 붙게해보자)
   const [isRemoteVisible, setIsRemoteVisible] = useState<boolean>(false);
@@ -258,14 +265,25 @@ export default function Home() {
   };
 
   const handleTabChange = (tab: MainNavTab) => {
-    if (tab !== activeTab || selectedEvent) {
+    if (tab !== activeTab || selectedEvent || ticketingId) {
       const url = new URL(window.location.href);
       url.search = '';
       if (tab !== 'explore') url.searchParams.set('tab', tab);
       window.history.pushState(null, '', url);
     }
     setSelectedEvent(null);
+    setTicketingId(null);
     setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  const navigateTicketing = (id: string | null) => {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.searchParams.set('tab', 'ticketing');
+    if (id) url.searchParams.set('ticketingId', id);
+    window.history.pushState(null, '', url);
+    setTicketingId(id);
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
@@ -413,7 +431,7 @@ export default function Home() {
         
         {/* Dedicated Event Detail Page (C-05, C-10, T-05: 모달이 아닌 독립 상세 페이지) */}
         {activeTab === 'admin' ? (
-          <AdminConsole isStandalonePage />
+          <AdminConsole isAdmin={currentUser?.role === 'admin'} />
         ) : activeTab === 'event-registration' ? (
           <EventRegistrationPage />
         ) : selectedEvent ? (
@@ -610,7 +628,9 @@ export default function Home() {
           />
         )}
 
-        {activeTab === 'ticketing' && !selectedEvent && <TicketingView />}
+        {activeTab === 'ticketing' && !selectedEvent && (ticketingId
+          ? <TicketingDetailPage key={ticketingId} ticketingId={ticketingId} onBack={() => navigateTicketing(null)} />
+          : <TicketingView onOpen={id => navigateTicketing(String(id))} />)}
 
         {/* ================= VIEW 4: 모임 방 (GATHERINGS / 언제 볼래) ================= */}
         {activeTab === 'gatherings' && (
