@@ -1,18 +1,40 @@
+# 비밀값 (DB·메일 비밀번호) - .env.example만 커밋
 .env
+
+# 빌드 결과물
 .gradle/
 build/
 /bin/
+out/
 *.class
 *.jar
+!gradle/wrapper/gradle-wrapper.jar
 *.war
+
+# IDE 개인 설정 (팀 공용 .vscode/settings.json은 커밋)
+.classpath
+.project
+.settings/
+.factorypath
 /.idea
+*.iml
+
+# AI 도구 개인 설정 (로컬 실행 설정 등)
+.claude/
+
+# 프론트엔드 (React/Vite)
 /frontend/node_modules/
 /frontend/dist/
 /frontend/.vite/
 /frontend/.env*
 *.tsbuildinfo
-.classpath
-.project
-.settings/
+node_modules/
+
+# 로그·OS 파일
+*.log
+.DS_Store
+Thumbs.db
+
+# 개인 로컬 DB 복사본 설정 (test01)
 /.local-db/
 /compose.override.yaml

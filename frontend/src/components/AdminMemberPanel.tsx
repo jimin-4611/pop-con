@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, History, RefreshCw, Search, X } from 'lucide-react';
 import { ApiError } from '../api/http';
+import { formatPhone } from '../utils/phone';
 import {
   AdminMemberRow,
   MemberRole,
@@ -445,7 +446,7 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ view, onToas
                       <td className="px-3 py-2">
                         <div className="font-bold text-stone-900">{r.organization}</div>
                         {r.managerName && <div className="text-[11px] text-stone-700">담당 {r.managerName}</div>}
-                        <div className="font-mono text-[11px] text-stone-600">{r.contact}</div>
+                        <div className="font-mono text-[11px] text-stone-600">{formatPhone(r.contact)}</div>
                         {r.contactEmail && <div className="font-mono text-[11px] text-stone-600 break-all">{r.contactEmail}</div>}
                         {r.bizNo && <div className="font-mono text-[10px] text-stone-400">사업자 {r.bizNo}</div>}
                       </td>

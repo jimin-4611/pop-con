@@ -3,6 +3,7 @@ import { Navbar, MainNavTab } from './components/Navbar';
 import { TicketingView } from './components/TicketingView';
 import { TicketingDetailPage } from './components/TicketingDetailPage';
 import { CategoryPills } from './components/CategoryPills';
+import { Pagination } from './components/Pagination';
 import { CategoryRemote } from './components/CategoryRemote';
 import { HeroBanner } from './components/HeroBanner';
 import { EventCard } from './components/EventCard';
@@ -54,6 +55,9 @@ export default function Home() {
   const eventsRef = React.useRef<CultureEvent[]>([]);
   eventsRef.current = events;
   const [sortKey, setSortKey] = useState<'popular' | 'ending' | 'latest'>('popular');
+  // 메인 행사 목록 페이징: 기본 3열 × 4행 = 12개
+  const [pageSize, setPageSize] = useState<number>(12);
+  const [page, setPage] = useState<number>(1);
 
   const loadEvents = React.useCallback(() => {
     const controller = new AbortController();
@@ -322,6 +326,23 @@ export default function Home() {
     return copy;
   }, [filteredEvents, sortKey]);
 
+  // 조건(검색·카테고리·지역·정렬·표시 개수)이 바뀌면 1페이지로
+  React.useEffect(() => {
+    setPage(1);
+  }, [searchQuery, selectedCategory, selectedLocation, sortKey, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedEvents.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pagedEvents = useMemo(
+    () => sortedEvents.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [sortedEvents, currentPage, pageSize]
+  );
+
+  const changePage = (next: number) => {
+    setPage(next);
+    document.getElementById('explore-feed-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   // 홈 배너: 인기 행사 상위 7개 (포스터 있는 것 우선)
   const heroBanners = useMemo(
     () => [...events.filter((e) => e.imageUrl), ...events.filter((e) => !e.imageUrl)].slice(0, 7).map(toHeroBanner),
@@ -534,6 +555,22 @@ export default function Home() {
                     </div>
 
                     <div className="flex items-center gap-1.5 text-xs">
+                      {/* 한 페이지 표시 개수 (정렬 버튼 왼쪽) */}
+                      <label className="flex items-center gap-1.5 text-xs font-bold text-stone-600 whitespace-nowrap mr-1">
+                        <span>표시</span>
+                        <select
+                          value={pageSize}
+                          onChange={(e) => setPageSize(Number(e.target.value))}
+                          className="px-2 py-1 rounded-lg border border-stone-300 bg-white text-stone-900 font-black text-xs cursor-pointer focus:outline-none focus:border-stone-900"
+                          aria-label="한 페이지에 보여 줄 행사 수"
+                        >
+                          {[12, 15, 18, 21].map((n) => (
+                            <option key={n} value={n}>
+                              {n}개
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                       {([
                         ['popular', '인기순'],
                         ['ending', '마감임박순'],
@@ -568,7 +605,7 @@ export default function Home() {
                     </div>
                   ) : sortedEvents.length > 0 ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                      {sortedEvents.map((ev) => (
+                      {pagedEvents.map((ev) => (
                         <EventCard
                           key={ev.id}
                           event={ev}
@@ -584,6 +621,10 @@ export default function Home() {
                       <p className="text-base font-semibold">선택한 조건의 행사가 없습니다.</p>
                       <p className="text-xs mt-1">다른 카테고리나 지역을 선택해보세요.</p>
                     </div>
+                  )}
+
+                  {!eventsLoading && !eventsError && (
+                    <Pagination page={currentPage} totalPages={totalPages} onChange={changePage} />
                   )}
 
                   {/* Bottom Quick Card: Ticketbook & Recap Banner */}

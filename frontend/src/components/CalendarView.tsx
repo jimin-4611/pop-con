@@ -13,8 +13,8 @@ interface CalendarViewProps {
   onOpenEvent: (event: CultureEvent) => void;
 }
 
-const CATEGORIES: { id: EventCategory; label: string }[] = [
-  { id: 'all', label: '전체' },
+// 캘린더는 카테고리별로만 본다 ('전체' 없음, 기본값 공연)
+const CATEGORIES: { id: Exclude<EventCategory, 'all'>; label: string }[] = [
   { id: 'performance', label: '공연' },
   { id: 'movie', label: '영화' },
   { id: 'exhibition', label: '전시' },
@@ -39,15 +39,21 @@ function addMonths(month: string, delta: number): string {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
 }
 
-/** 그 달을 보여줄 칸 (일요일 시작, 앞뒤 달 날짜 포함, 필요한 주만) */
+/**
+ * 달력 줄 수 고정: 6주(42칸).
+ * 2025년 3월처럼 1일이 토요일이고 31일까지 있는 달이 6주를 쓰므로, 모든 달을 이 크기에 맞춰
+ * 달을 넘겨도 달력 높이가 바뀌지 않게 한다. 남는 칸은 다음 달 날짜로 채운다.
+ */
+const CALENDAR_WEEKS = 6;
+
+/** 그 달을 보여줄 칸 (일요일 시작, 앞뒤 달 날짜 포함, 항상 6주) */
 function buildCells(month: string): { date: string; day: number; inMonth: boolean }[] {
   const [y, m] = month.split('-').map(Number);
   const first = new Date(Date.UTC(y, m - 1, 1));
-  const last = new Date(Date.UTC(y, m, 0));
   const start = new Date(first);
   start.setUTCDate(first.getUTCDate() - first.getUTCDay());
-  const end = new Date(last);
-  end.setUTCDate(last.getUTCDate() + (6 - last.getUTCDay()));
+  const end = new Date(start);
+  end.setUTCDate(start.getUTCDate() + CALENDAR_WEEKS * 7 - 1);
 
   const cells = [];
   for (const d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
@@ -69,7 +75,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent }) => {
   const today = useMemo(seoulToday, []);
   const [month, setMonth] = useState<string>(() => today.slice(0, 7));
   const [selectedDate, setSelectedDate] = useState<string>(today);
-  const [selectedCat, setSelectedCat] = useState<EventCategory>('all');
+  const [selectedCat, setSelectedCat] = useState<Exclude<EventCategory, 'all'>>('performance');
 
   const [monthEvents, setMonthEvents] = useState<CultureEvent[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -80,7 +86,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent }) => {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    fetchCalendarEvents(month, selectedCat === 'all' ? undefined : selectedCat, controller.signal)
+    fetchCalendarEvents(month, selectedCat, controller.signal)
       .then(setMonthEvents)
       .catch((e: unknown) => {
         if (controller.signal.aborted) return;
@@ -249,10 +255,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent }) => {
           )}
         </div>
 
-        {/* Right: Selected Day Events */}
-        <div className="bg-white border-2 border-stone-900 rounded-2xl p-5 flex flex-col justify-between gap-3">
-          <div className="space-y-3">
-          <div className="flex items-center justify-between pb-3 border-b border-stone-200">
+        {/* Right: Selected Day Events
+            넓은 화면: 높이를 달력에 맞춘다 (lg:h-0 + lg:min-h-full → 이 칸은 줄 높이를 늘리지 않고 달력 높이만큼 채움).
+            행사가 많으면 목록 안에서 스크롤된다. */}
+        <div className="bg-white border-2 border-stone-900 rounded-2xl p-5 flex flex-col justify-between gap-3 lg:h-0 lg:min-h-full">
+          <div className="flex flex-col gap-3 min-h-0 flex-1">
+          <div className="flex items-center justify-between pb-3 border-b border-stone-200 flex-shrink-0">
             <span className="font-mono text-xl font-black text-stone-900">
               {selMonth}월 {selDay}일
             </span>
@@ -274,7 +282,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent }) => {
           ) : !loading && dayEvents.length === 0 ? (
             <p className="py-8 text-center text-sm text-stone-400 font-medium">이날 열리는 행사가 없습니다.</p>
           ) : (
-            <ul className="divide-y divide-stone-100 max-h-[480px] overflow-y-auto">
+            <ul className="divide-y divide-stone-100 max-h-[480px] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto">
               {dayEvents.map((ev) => (
                 <li key={ev.id}>
                   <button
@@ -312,7 +320,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent }) => {
             type="button"
             disabled
             title="날짜별 바로 예매는 준비 중이에요"
-            className="w-full py-2.5 rounded-xl bg-stone-900 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-all disabled:bg-stone-300 disabled:text-stone-500 disabled:cursor-not-allowed"
+            className="w-full flex-shrink-0 py-2.5 rounded-xl bg-stone-900 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-all disabled:bg-stone-300 disabled:text-stone-500 disabled:cursor-not-allowed"
           >
             <Ticket className="w-3.5 h-3.5" />
             <span>이 날짜 일정 바로 예매</span>

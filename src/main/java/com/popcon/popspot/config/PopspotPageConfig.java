@@ -10,6 +10,7 @@ public class PopspotPageConfig implements WebMvcConfigurer {
 
     @Override
     public void addViewControllers(ViewControllerRegistry registry) {
+        registry.addRedirectViewController("/", "/popspot/index.html");
         registry.addRedirectViewController("/popspot", "/popspot/index.html");
         registry.addRedirectViewController("/popspot/", "/popspot/index.html");
     }

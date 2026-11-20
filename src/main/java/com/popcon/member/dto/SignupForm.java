@@ -51,9 +51,9 @@ public class SignupForm {
     @Size(max = 100, message = "이메일은 100자 이내입니다.")
     private String email;
 
-    /** 휴대폰 번호, 숫자만 (본인인증은 범위 밖이라 형식만 검사) */
+    /** 휴대폰 번호. DB에는 숫자만 저장 ('-'는 setter에서 지움). 본인인증은 범위 밖이라 형식만 검사 */
     @NotBlank(message = "휴대폰 번호를 입력하세요.")
-    @Pattern(regexp = "^01[016789][0-9]{7,8}$", message = "휴대폰 번호를 숫자만 정확히 입력하세요. (예: 01012345678)")
+    @Pattern(regexp = "^01[016789][0-9]{7,8}$", message = "휴대폰 번호를 정확히 입력하세요. (예: 010-1234-5678)")
     private String phone;
 
     /** 생년월일 (화면의 YYMMDD를 yyyy-MM-dd로 바꿔 보낸다). 만 14세 검사는 AuthApiController */
@@ -82,6 +82,11 @@ public class SignupForm {
 
     public boolean isOrganizer() { return TYPE_ORGANIZER.equals(memberType); }
 
+    /** 전화번호는 숫자만 저장한다 ('-', 공백 등 제거). null은 그대로 */
+    static String digitsOnly(String value) {
+        return value == null ? null : value.replaceAll("[^0-9]", "");
+    }
+
     public String getMemberType() { return memberType; }
     public void setMemberType(String memberType) { this.memberType = memberType == null ? TYPE_USER : memberType; }
     public String getLoginId() { return loginId; }
@@ -97,7 +102,7 @@ public class SignupForm {
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
     public String getPhone() { return phone; }
-    public void setPhone(String phone) { this.phone = phone; }
+    public void setPhone(String phone) { this.phone = digitsOnly(phone); }
     public LocalDate getBirthDate() { return birthDate; }
     public void setBirthDate(LocalDate birthDate) { this.birthDate = birthDate; }
     public String getGender() { return gender; }
@@ -132,8 +137,9 @@ public class SignupForm {
         @Size(max = 100, message = "이메일은 100자 이내입니다.")
         private String contactEmail;
 
+        /** 담당자 연락처. DB에는 숫자만 저장 ('-'는 setter에서 지움). 휴대폰·일반전화·대표번호 8~11자리 */
         @NotBlank(message = "연락처를 입력하세요.")
-        @Pattern(regexp = "^[0-9-]{9,15}$", message = "연락처를 확인하세요. (예: 010-0000-0000)")
+        @Pattern(regexp = "^[0-9]{8,11}$", message = "연락처를 확인하세요. (예: 010-0000-0000, 02-123-4567)")
         private String contact;
 
         @Size(max = 100, message = "팝업 이름은 100자 이내입니다.")
@@ -157,7 +163,7 @@ public class SignupForm {
         public String getContactEmail() { return contactEmail; }
         public void setContactEmail(String contactEmail) { this.contactEmail = contactEmail; }
         public String getContact() { return contact; }
-        public void setContact(String contact) { this.contact = contact; }
+        public void setContact(String contact) { this.contact = digitsOnly(contact); }
         public String getPlannedEventName() { return plannedEventName; }
         public void setPlannedEventName(String plannedEventName) { this.plannedEventName = plannedEventName; }
         public Integer getExpectedDailyVisitors() { return expectedDailyVisitors; }
