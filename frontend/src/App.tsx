@@ -6,6 +6,7 @@ import { CategoryRemote } from './components/CategoryRemote';
 import { HeroBanner } from './components/HeroBanner';
 import { EventCard } from './components/EventCard';
 import { SearchView } from './components/SearchView';
+import { AiChatSearchView } from './components/AiChatSearchView';
 import { GroupBookingRoom } from './components/GroupBookingRoom';
 import { BookingSuccessModal } from './components/BookingSuccessModal';
 import { BookingFlowModal } from './components/BookingFlowModal';
@@ -138,7 +139,7 @@ export default function Home() {
         pendingEventRef.current = { id: String(savedEventId), booking: savedBooking };
       } else if (
         tabParam &&
-        ['explore', 'calendar', 'map', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search'].includes(tabParam)
+        ['explore', 'calendar', 'map', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch'].includes(tabParam)
       ) {
         setActiveTab(tabParam);
       }
@@ -662,6 +663,18 @@ export default function Home() {
             wishlist={wishlist}
             onToggleWishlist={toggleWishlist}
             initialQuery={searchQuery}
+          />
+        )}
+
+        {/* ================= VIEW 10: AI 대화 검색 ([S] 자연어 검색) ================= */}
+        {activeTab === 'aisearch' && (
+          <AiChatSearchView
+            onOpenDetail={(target) => {
+              setSelectedEvent(target);
+              window.scrollTo({ top: 0, behavior: 'instant' });
+            }}
+            wishlist={wishlist}
+            onToggleWishlist={toggleWishlist}
           />
         )}
 

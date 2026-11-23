@@ -94,6 +94,83 @@ export async function fetchCalendarEvents(
   return list.map((dto) => toCultureEvent(dto));
 }
 
+/** [S] 자연어 검색이 풀어낸 조건 */
+export interface AiSearchFilters {
+  category: string | null;
+  categoryLabel: string | null;
+  keyword: string | null;
+  sidoCode: string | null;
+  sidoName: string | null;
+  sigunguCode: string | null;
+  sigunguName: string | null;
+  /** 지역 코드가 없는 지역(부산 등)의 주소 검색어 */
+  region: string | null;
+  dateFrom: string | null;
+  dateTo: string | null;
+  maxPrice: number | null;
+  sort: string;
+}
+
+export interface AiSearchResult {
+  query: string;
+  /** false면 AI 없이 질문 전체를 키워드로 검색한 결과 */
+  aiApplied: boolean;
+  summary: string | null;
+  /** 조건을 그대로 적용하지 못했을 때의 안내 */
+  notice: string | null;
+  filters: AiSearchFilters;
+  totalCount: number;
+  events: CultureEvent[];
+}
+
+/** [S] 자연어 검색. 질문을 서버가 검색 조건으로 풀어 맞는 행사를 돌려준다 */
+export async function aiSearchEvents(q: string, previous?: string, signal?: AbortSignal): Promise<AiSearchResult> {
+  const params = new URLSearchParams({ q, size: String(PAGE_SIZE) });
+  if (previous) params.set('prev', previous);
+  const res = await apiFetch<{
+    query: string;
+    aiApplied: boolean;
+    summary: string | null;
+    notice: string | null;
+    filters: AiSearchFilters;
+    result: PageDto<EventSummaryDto>;
+  }>(`/api/events/ai-search?${params}`, { signal });
+  return {
+    query: res.query,
+    aiApplied: res.aiApplied,
+    summary: res.summary,
+    notice: res.notice,
+    filters: res.filters,
+    totalCount: res.result.totalCount,
+    events: res.result.content.map((dto) => toCultureEvent(dto)),
+  };
+}
+
+/**
+ * [S] AI 대화 검색에서 조건 칩을 빼거나 정렬을 바꿀 때: AI를 다시 부르지 않고 조건 그대로 목록 검색
+ */
+export async function searchEventsByFilters(
+  f: AiSearchFilters,
+  signal?: AbortSignal,
+): Promise<{ totalCount: number; events: CultureEvent[] }> {
+  const params = new URLSearchParams({ size: String(PAGE_SIZE), sort: f.sort.toLowerCase() });
+  const optional: [string, string | number | null][] = [
+    ['category', f.category],
+    ['keyword', f.keyword],
+    ['sido', f.sidoCode],
+    ['sigungu', f.sigunguCode],
+    ['region', f.region],
+    ['dateFrom', f.dateFrom],
+    ['dateTo', f.dateTo],
+    ['maxPrice', f.maxPrice],
+  ];
+  for (const [key, value] of optional) {
+    if (value !== null && value !== '') params.set(key, String(value));
+  }
+  const page = await apiFetch<PageDto<EventSummaryDto>>(`/api/events?${params}`, { signal });
+  return { totalCount: page.totalCount, events: page.content.map((dto) => toCultureEvent(dto)) };
+}
+
 export function fetchEventDetail(id: number, signal?: AbortSignal): Promise<EventDetailDto> {
   return apiFetch<EventDetailDto>(`/api/events/${id}`, { signal });
 }

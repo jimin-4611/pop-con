@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
 
-export type MainNavTab = 'explore' | 'calendar' | 'map' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search';
+export type MainNavTab = 'explore' | 'calendar' | 'map' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch';
 
 interface NavbarProps {
   activeTab: MainNavTab;
@@ -133,18 +133,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               onMouseEnter={handleMouseEnter}
               className="hidden xl:flex items-center gap-2 whitespace-nowrap flex-shrink-0 text-sm font-bold"
             >
-              <button
-                onClick={() => handleNavigate('explore')}
-                className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap flex-shrink-0 ${
-                  activeTab === 'explore'
-                    ? 'bg-stone-900 text-white'
-                    : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
-                }`}
-              >
-                <span className="whitespace-nowrap">둘러보기</span>
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isMegaMenuOpen ? 'rotate-180 text-amber-400' : 'text-stone-400'}`} />
-              </button>
-
               <button
                 onClick={() => handleNavigate('calendar')}
                 className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap flex-shrink-0 ${
@@ -419,6 +407,27 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </span>
                     <span className={`text-[11px] ${activeTab === 'map' ? 'text-stone-300' : 'text-stone-500'}`}>
                       성수 · 잠실 · 홍대 핫스팟 지도
+                    </span>
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => handleNavigate('aisearch')}
+                    className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
+                      activeTab === 'aisearch'
+                        ? 'bg-stone-900 text-white font-bold'
+                        : 'hover:bg-stone-100 text-stone-800'
+                    }`}
+                  >
+                    <span className="font-bold flex items-center justify-between">
+                      <span className="flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                        AI 대화 검색
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                    </span>
+                    <span className={`text-[11px] ${activeTab === 'aisearch' ? 'text-stone-300' : 'text-stone-500'}`}>
+                      말하듯 물어보면 조건에 맞는 행사 찾기
                     </span>
                   </button>
                 </li>

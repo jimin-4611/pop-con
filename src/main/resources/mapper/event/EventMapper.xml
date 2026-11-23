@@ -48,6 +48,21 @@
                      OR e.organizer_name LIKE CONCAT('%', #{keyword}, '%')
                      OR v.name LIKE CONCAT('%', #{keyword}, '%'))
             </if>
+            <!-- [S] 자연어 검색: 기간이 겹치는 행사, 최저가가 상한 이하인 행사 (가격 정보가 없으면 제외) -->
+            <if test="dateFrom != null">
+                AND e.end_date &gt;= #{dateFrom}
+            </if>
+            <if test="dateTo != null">
+                AND e.start_date &lt;= #{dateTo}
+            </if>
+            <if test="addressKeyword != null">
+                <!-- 단어 시작에만 맞춘다 ('대구'가 '해운대구'에 걸리지 않게) -->
+                AND (v.address LIKE CONCAT(#{addressKeyword}, '%')
+                     OR v.address LIKE CONCAT('% ', #{addressKeyword}, '%'))
+            </if>
+            <if test="maxPrice != null">
+                AND e.min_price &lt;= #{maxPrice}
+            </if>
         </where>
     </sql>
 
