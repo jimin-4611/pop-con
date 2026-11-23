@@ -41,7 +41,7 @@ export const CultureRecipe: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
         
         {/* Left: 1-Year Culture Wrapped Card (Solid Pastel Cream/Lilac - No gradient) */}
-        <div className="bg-[#f9f7f5] rounded-3xl p-6 sm:p-8 text-stone-900 border border-stone-200 relative overflow-hidden">
+        <div className="bg-[#f9f7f5] rounded-3xl p-4 sm:p-8 text-stone-900 border border-stone-200 relative overflow-hidden">
           
           <div className="space-y-6">
             
@@ -50,7 +50,7 @@ export const CultureRecipe: React.FC = () => {
                 <Sparkles className="w-3.5 h-3.5 text-rose-600" />
                 2026 나의 컬처 레시피 (Wrapped)
               </span>
-              <span className="text-xs font-mono text-stone-400">POPCORN YEARBOOK</span>
+              <span className="hidden sm:inline text-xs font-mono text-stone-400">POPCORN YEARBOOK</span>
             </div>
 
             <div>
@@ -66,29 +66,29 @@ export const CultureRecipe: React.FC = () => {
             </div>
 
             {/* Stats Triple Bar (Solid Pastel Tiles) */}
-            <div className="grid grid-cols-3 gap-3">
-              <div className="bg-amber-100/70 border border-amber-200 rounded-2xl p-3.5 text-center">
-                <div className="text-xs text-amber-900 font-medium">총 탐험 횟수</div>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="bg-amber-100/70 border border-amber-200 rounded-2xl px-1.5 py-3 sm:p-3.5 text-center">
+                <div className="text-[11px] sm:text-xs text-amber-900 font-medium whitespace-nowrap">총 탐험 횟수</div>
                 <div className="text-xl sm:text-2xl font-black text-amber-950 mt-1">
                   {userWrappedData.totalVisits}회
                 </div>
-                <div className="text-[12px] text-amber-800 mt-0.5 font-semibold">상위 {userWrappedData.topPercent}%</div>
+                <div className="text-[11px] sm:text-[12px] text-amber-800 mt-0.5 font-semibold">상위 {userWrappedData.topPercent}%</div>
               </div>
 
-              <div className="bg-emerald-100/70 border border-emerald-200 rounded-2xl p-3.5 text-center">
-                <div className="text-xs text-emerald-900 font-medium">얼리버드 절약</div>
+              <div className="bg-emerald-100/70 border border-emerald-200 rounded-2xl px-1.5 py-3 sm:p-3.5 text-center">
+                <div className="text-[11px] sm:text-xs text-emerald-900 font-medium whitespace-nowrap">얼리버드 절약</div>
                 <div className="text-xl sm:text-2xl font-black text-emerald-950 mt-1">
                   {(userWrappedData.savedEarlyBird / 10000).toFixed(1)}만
                 </div>
-                <div className="text-[12px] text-emerald-800 mt-0.5 font-semibold">원 세이브!</div>
+                <div className="text-[11px] sm:text-[12px] text-emerald-800 mt-0.5 font-semibold">원 세이브!</div>
               </div>
 
-              <div className="bg-purple-100/70 border border-purple-200 rounded-2xl p-3.5 text-center">
-                <div className="text-xs text-purple-900 font-medium">모은 스탬프</div>
+              <div className="bg-purple-100/70 border border-purple-200 rounded-2xl px-1.5 py-3 sm:p-3.5 text-center">
+                <div className="text-[11px] sm:text-xs text-purple-900 font-medium whitespace-nowrap">모은 스탬프</div>
                 <div className="text-xl sm:text-2xl font-black text-purple-950 mt-1">
                   {userWrappedData.stampsCollected}개
                 </div>
-                <div className="text-[12px] text-purple-800 mt-0.5 font-semibold">뱃지 6개 달성</div>
+                <div className="text-[11px] sm:text-[12px] text-purple-800 mt-0.5 font-semibold">뱃지 6개 달성</div>
               </div>
             </div>
 

@@ -73,11 +73,11 @@ export const GatheringsView: React.FC<GatheringsViewProps> = ({ events, onOpenEv
         </div>
 
         {/* Member Avatars */}
-        <div className="flex items-center gap-3 mt-4 pt-4 border-t border-stone-200">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 mt-4 pt-4 border-t border-stone-200">
           <span className="text-xs font-bold text-stone-600">참여 멤버 (3명):</span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {members.map((m) => (
-              <span key={m.name} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-100 border border-stone-300 text-xs font-bold text-stone-800">
+              <span key={m.name} className="inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1 rounded-lg bg-stone-100 border border-stone-300 text-xs font-bold text-stone-800">
                 <span>{m.avatar}</span>
                 <span>{m.name}</span>
                 <span className="text-[10px] text-stone-400 font-normal">({m.role})</span>
@@ -92,7 +92,7 @@ export const GatheringsView: React.FC<GatheringsViewProps> = ({ events, onOpenEv
         
         {/* Left: 7x4 Availability Matrix */}
         <div className="lg:col-span-2 bg-white border-2 border-stone-900 rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="font-black text-base text-stone-900">
                 내 가능 시간대 체크 [M-06]
@@ -101,7 +101,7 @@ export const GatheringsView: React.FC<GatheringsViewProps> = ({ events, onOpenEv
                 가능한 시간대를 클릭하세요. 진한 색일수록 모든 멤버가 가능한 시간대입니다.
               </p>
             </div>
-            <div className="flex items-center gap-2 text-xs font-bold text-stone-500">
+            <div className="flex flex-shrink-0 items-center gap-2 whitespace-nowrap text-xs font-bold text-stone-500">
               <span className="inline-block w-3 h-3 bg-stone-100 border border-stone-300 rounded"></span> 불가능
               <span className="inline-block w-3 h-3 bg-emerald-200 border border-emerald-400 rounded"></span> 2명 가능
               <span className="inline-block w-3 h-3 bg-emerald-500 border border-emerald-600 rounded"></span> 전원 가능

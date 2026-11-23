@@ -257,6 +257,13 @@
       cursor: pointer;
     }
     .map-link-btn:active { transform: scale(0.96); }
+    .map-link-btn, .recenter-btn, .coords-badge { white-space: nowrap; }
+    @media (max-width: 480px) {
+      .coords-badge { display: none; }
+      .map-bottom-bar { justify-content: flex-end; }
+      .readonly .external-map-links { display: none; }
+      .map-link-btn { padding: 5px 8px; }
+    }
     .btn-kakao {
       background: #fee500;
       color: #191919;

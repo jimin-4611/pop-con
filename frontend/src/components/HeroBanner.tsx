@@ -196,7 +196,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   return (
     <div
       ref={rootRef}
-      className="w-full flex flex-col items-center justify-center overflow-x-clip select-none my-2"
+      className="isolate w-full flex flex-col items-center justify-center overflow-x-clip select-none my-2"
     >
       {/* 1. Carousel Row: 3D Cylindrical Revolving Stage + Floating Arrows */}
       <div className="relative w-full max-w-5xl lg:max-w-6xl flex items-center justify-center">
