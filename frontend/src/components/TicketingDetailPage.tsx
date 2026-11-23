@@ -3,6 +3,7 @@ import { ArrowLeft, Ticket } from 'lucide-react';
 import { fetchTicketingDetail } from '../api/ticketing';
 import { categoryName, priceLabel } from './ticketingDisplay';
 import { TicketingLayoutInfo } from './TicketingLayoutInfo';
+import { TicketingBookingFlow } from './TicketingBookingFlow';
 import { TicketingWaitingRoomDialog } from './TicketingWaitingRoomDialog';
 
 const dateTime = new Intl.DateTimeFormat('ko-KR', {
@@ -87,7 +88,8 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack }: 
           <h1 className="text-2xl font-black">좌석 지정</h1>
           <p className="mt-1 break-words text-sm text-stone-600">{event.title} · 1인 {event.maxPerMember}매</p>
         </div>
-        <TicketingLayoutInfo layout={detail?.layout ?? null} selectionLimit={event.maxPerMember} />
+        <TicketingBookingFlow ticketingId={ticketingId} layout={detail?.layout ?? null} maxPerMember={event.maxPerMember}
+          onReenter={() => { setAdmitted(false); setWaitingRoomOpen(true); }} />
       </article>
     );
   }
