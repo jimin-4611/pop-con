@@ -32,4 +32,16 @@
          ORDER BY event_count DESC, r.region_code ASC
     </select>
 
+    <select id="findSigunguCodeByName" resultType="string">
+        SELECT r.region_code
+          FROM region r
+         WHERE r.parent_code = #{sidoCode}
+           AND r.name = #{name}
+           AND NOT EXISTS (SELECT 1
+                             FROM region d
+                            WHERE d.parent_code = r.parent_code
+                              AND d.name LIKE CONCAT(r.name, ' %'))
+         LIMIT 1
+    </select>
+
 </mapper>

@@ -304,7 +304,7 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ onToast }) =
                 </button>
               ))}
             </div>
-            <form onSubmit={searchMembers} className="relative min-w-[260px]">
+            <form onSubmit={searchMembers} className="relative w-full sm:w-auto sm:min-w-[260px]">
               <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
@@ -319,7 +319,7 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ onToast }) =
 
           <div className="border-2 border-stone-900 rounded-2xl overflow-hidden bg-white">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full min-w-[640px] text-left text-xs">
                 <thead className="bg-stone-900 text-white font-bold text-[11px]">
                   <tr>
                     <th className="p-3.5">회원</th>
@@ -426,7 +426,7 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ onToast }) =
 
           <div className="border-2 border-stone-900 rounded-2xl overflow-hidden bg-white">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full min-w-[640px] text-left text-xs">
                 <thead className="bg-stone-900 text-white font-bold text-[11px]">
                   <tr>
                     <th className="p-3.5">신청 회원</th>

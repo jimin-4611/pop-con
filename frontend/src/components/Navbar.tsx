@@ -18,11 +18,12 @@ import {
   X,
   Sparkles,
   Shield,
-  ExternalLink
+  ExternalLink,
+  Menu
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
 
-export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'admin' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search';
+export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'admin' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch';
 
 interface NavbarProps {
   activeTab: MainNavTab;
@@ -113,11 +114,11 @@ export const Navbar: React.FC<NavbarProps> = ({
       onMouseLeave={handleMouseLeave}
     >
       {/* 1. Main Clean Top Bar */}
-      <header className="px-4 lg:px-8 py-3 bg-white relative z-30">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-start gap-3 sm:flex-nowrap">
+      <header className="px-4 max-[380px]:px-3 lg:px-8 py-3 bg-white relative z-30">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3 max-[380px]:gap-2 sm:gap-6">
           
           {/* Left: Brand Logo & Interactive Top Navigation (글자 줄바꿈 방지: whitespace-nowrap) */}
-          <div className="flex items-center gap-4 sm:gap-7 min-w-0">
+          <div className="flex items-center gap-4 sm:gap-7 min-w-0 flex-shrink-0">
             <div 
               onClick={() => handleNavigate('explore')}
               className="cursor-pointer flex-shrink-0 group flex items-center"
@@ -131,18 +132,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               onMouseEnter={handleMouseEnter}
               className="hidden xl:flex items-center gap-2 whitespace-nowrap flex-shrink-0 text-sm font-bold"
             >
-              <button
-                onClick={() => handleNavigate('explore')}
-                className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap flex-shrink-0 ${
-                  activeTab === 'explore'
-                    ? 'bg-stone-900 text-white'
-                    : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
-                }`}
-              >
-                <span className="whitespace-nowrap">둘러보기</span>
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isMegaMenuOpen ? 'rotate-180 text-amber-400' : 'text-stone-400'}`} />
-              </button>
-
               <button
                 onClick={() => handleNavigate('calendar')}
                 className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap flex-shrink-0 ${
@@ -188,7 +177,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Right: Search Button (검색 버튼을 누르면 검색창으로 전환) + 찜 + 알림 + 내 티켓 + 프로필 */}
-          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3">
+          <div className="flex items-center gap-1.5 max-[380px]:gap-1 sm:gap-3 flex-shrink-0">
             <button type="button"
               onClick={() => setIsMegaMenuOpen((open) => !open)}
               aria-expanded={isMegaMenuOpen}
@@ -213,7 +202,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Wishlist Button */}
             <button
               onClick={() => handleNavigate('wishlist')}
-              className={`p-2 sm:px-3 sm:py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+              className={`hidden sm:flex px-3 py-1.5 rounded-xl border items-center gap-1.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === 'wishlist'
                   ? 'bg-rose-50 border-rose-300 text-rose-700'
                   : 'bg-white border-stone-300 hover:border-stone-900 text-stone-700'
@@ -221,7 +210,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               title="관심 행사 찜 목록"
             >
               <Heart className={`w-4 h-4 ${wishlistCount > 0 ? 'text-rose-500 fill-rose-500' : 'text-stone-400'}`} />
-              <span className="hidden sm:inline font-mono">{wishlistCount}</span>
+              <span className="hidden lg:inline font-mono">{wishlistCount}</span>
             </button>
 
             {/* Notification Bell */}
@@ -241,7 +230,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               {/* Notification Dropdown */}
               {notiOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 bg-white border-2 border-stone-900 rounded-2xl p-3 z-50 text-xs">
+                <div className="fixed inset-x-4 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 bg-white border-2 border-stone-900 rounded-2xl p-3 z-50 text-xs">
                   <div className="flex items-center justify-between pb-2 border-b border-stone-200">
                     <span className="font-bold text-stone-900">실시간 알림</span>
                     <button
@@ -262,11 +251,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* My Ticket Button */}
             <button
               onClick={onOpenTicketPocket}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
+              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
               title="모바일 QR 티켓 지갑 열기"
             >
               <Ticket className="w-3.5 h-3.5 text-amber-300" />
-              <span className="hidden sm:inline">내 티켓</span>
+              <span className="hidden lg:inline">내 티켓</span>
             </button>
 
             {/* User Profile / Auth Action Buttons */}
@@ -274,13 +263,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="flex items-center gap-1.5 flex-shrink-0">
                 <button
                   onClick={() => onOpenAuth('login')}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl text-stone-700 hover:text-stone-950 hover:bg-stone-100 text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
+                  className="px-2.5 max-[380px]:px-1.5 sm:px-3 py-1.5 rounded-xl text-stone-700 hover:text-stone-950 hover:bg-stone-100 text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
                 >
                   로그인
                 </button>
                 <button
                   onClick={() => onOpenAuth('signup')}
-                  className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs transition-all cursor-pointer whitespace-nowrap flex items-center gap-1"
+                  className="hidden sm:flex px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs transition-all cursor-pointer whitespace-nowrap flex items-center gap-1"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-stone-900" />
                   <span>회원가입</span>
@@ -295,7 +284,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <div className="w-5 h-5 rounded-full bg-amber-400 text-stone-900 flex items-center justify-center font-black text-[11px]">
                     {currentUser.name?.[0] || '유'}
                   </div>
-                  <span className="hidden sm:inline">{currentUser.name} 님</span>
+                  <span className="hidden lg:inline">{currentUser.name} 님</span>
                   <ChevronDown className="w-3 h-3 text-stone-500" />
                 </button>
 
@@ -354,6 +343,15 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             )}
 
+            <button
+              type="button"
+              onClick={() => setIsMegaMenuOpen((open) => !open)}
+              aria-expanded={isMegaMenuOpen}
+              aria-label="전체 메뉴"
+              className="md:hidden p-2 rounded-xl border border-stone-300 text-stone-800 cursor-pointer"
+            >
+              {isMegaMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
           </div>
         </div>
       </header>
@@ -364,11 +362,46 @@ export const Navbar: React.FC<NavbarProps> = ({
         onMouseLeave={handleMouseLeave}
         className={`absolute left-0 right-0 top-full bg-white border-b-2 border-stone-900 transition-all duration-300 ease-out overflow-hidden z-20 ${
           isMegaMenuOpen
-            ? 'max-h-[500px] opacity-100 py-6'
+            ? 'max-h-[calc(100dvh-66px)] overflow-y-auto overscroll-contain sm:max-h-[500px] sm:overflow-hidden opacity-100 py-6'
             : 'max-h-0 opacity-0 py-0 pointer-events-none'
         }`}
       >
         <div className="max-w-5xl mx-auto px-4 sm:px-6">
+          <div className="sm:hidden grid grid-cols-2 gap-2 pb-5 mb-5 border-b border-stone-200 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                setIsMegaMenuOpen(false);
+                onOpenTicketPocket();
+              }}
+              className="py-2.5 rounded-xl bg-stone-900 text-white flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <Ticket className="w-3.5 h-3.5 text-amber-300" />
+              내 티켓
+            </button>
+            {currentUser ? (
+              <button
+                type="button"
+                onClick={() => handleNavigate('wishlist')}
+                className="py-2.5 rounded-xl border border-stone-300 flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Heart className="w-3.5 h-3.5 text-rose-500" />
+                찜 {wishlistCount}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMegaMenuOpen(false);
+                  onOpenAuth('signup');
+                }}
+                className="py-2.5 rounded-xl bg-amber-400 text-stone-950 font-black flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                회원가입
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8">
             
             {/* Column 1: 탐색 & 둘러보기 */}
@@ -411,6 +444,27 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </span>
                     <span className={`text-[11px] ${activeTab === 'map' ? 'text-stone-300' : 'text-stone-500'}`}>
                       성수 · 잠실 · 홍대 핫스팟 지도
+                    </span>
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => handleNavigate('aisearch')}
+                    className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
+                      activeTab === 'aisearch'
+                        ? 'bg-stone-900 text-white font-bold'
+                        : 'hover:bg-stone-100 text-stone-800'
+                    }`}
+                  >
+                    <span className="font-bold flex items-center justify-between">
+                      <span className="flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                        AI 대화 검색
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                    </span>
+                    <span className={`text-[11px] ${activeTab === 'aisearch' ? 'text-stone-300' : 'text-stone-500'}`}>
+                      말하듯 물어보면 조건에 맞는 행사 찾기
                     </span>
                   </button>
                 </li>

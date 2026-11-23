@@ -274,21 +274,22 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
       {/* ================= 4단계: 상세소개 / 회차 / 오시는 길 탭 ================= */}
       <div className="space-y-2 pt-0.5">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1 p-1 bg-stone-100 rounded-xl border border-stone-200/60">
+          <div className="w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1 p-1 bg-stone-100 rounded-xl border border-stone-200/60">
             {([
-              ['info', <Info key="i" className="w-3.5 h-3.5" />, '행사 상세소개'],
-              ['schedule', <Clock key="c" className="w-3.5 h-3.5" />, isPerformance ? '캐스팅 & 스케줄표' : '회차·프로그램 안내'],
-              ['location', <MapPin key="m" className="w-3.5 h-3.5" />, '오시는 길'],
-            ] as const).map(([key, icon, label]) => (
+              ['info', <Info key="i" className="w-3.5 h-3.5" />, '행사 상세소개', '상세소개'],
+              ['schedule', <Clock key="c" className="w-3.5 h-3.5" />, isPerformance ? '캐스팅 & 스케줄표' : '회차·프로그램 안내', isPerformance ? '캐스팅·일정' : '회차 안내'],
+              ['location', <MapPin key="m" className="w-3.5 h-3.5" />, '오시는 길', '오시는 길'],
+            ] as const).map(([key, icon, label, shortLabel]) => (
               <button
                 key={key}
                 onClick={() => setContentTab(key)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`px-2 sm:px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 ${
                   contentTab === key ? 'bg-stone-900 text-white' : 'text-stone-600 hover:text-stone-900 hover:bg-stone-200/50'
                 }`}
               >
                 {icon}
-                <span>{label}</span>
+                <span className="sm:hidden">{shortLabel}</span>
+                <span className="hidden sm:inline">{label}</span>
               </button>
             ))}
           </div>

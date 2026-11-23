@@ -28,3 +28,7 @@ popcon:
     enabled: ${EMAIL_VERIFICATION_ENABLED:true}
   # [M-10] 메일 속 인증 링크가 여는 React 화면 경로 (base-url 뒤에 붙는다)
   frontend-path: /popspot/index.html
+  ai:
+    # [S] 자연어 검색용 Claude API 키. 비우면 일반 키워드 검색으로 동작한다. 실제 값은 .env에만 둔다
+    api-key: ${ANTHROPIC_API_KEY:}
+    model: ${ANTHROPIC_MODEL:claude-opus-5-5}

@@ -276,7 +276,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               className="flex items-center gap-1.5 px-3.5 py-2 bg-stone-800 hover:bg-stone-700 text-amber-300 font-bold text-xs sm:text-sm rounded-xl border border-amber-400/40 cursor-pointer transition-all"
             >
               <Radio className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-              <span>KOPIS API 연동 안내</span>
+              <span className="whitespace-nowrap"><span className="hidden sm:inline">KOPIS API </span>연동 안내</span>
             </button>}
 
             <button
@@ -294,7 +294,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               className="flex items-center gap-1.5 px-4 py-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs sm:text-sm rounded-xl border-2 border-stone-900 cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px]"
             >
               <Save className="w-4 h-4" />
-              <span>전체 설정 저장</span>
+              <span className="whitespace-nowrap"><span className="hidden sm:inline">전체 </span>설정 저장</span>
             </button>
 
             {isStandalonePage ? (
