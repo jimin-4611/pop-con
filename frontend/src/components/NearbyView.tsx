@@ -772,7 +772,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
           <span className="text-xs font-semibold text-stone-400 font-mono">({filteredItems.length}개)</span>
         </h3>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
           {recommendItems.map((item) => (
             <EventCard
               key={item.event.id}

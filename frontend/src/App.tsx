@@ -587,7 +587,7 @@ export default function Home() {
                       <Loader2 className="w-6 h-6 animate-spin" />
                     </div>
                   ) : sortedEvents.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
                       {pagedEvents.map((ev) => (
                         <EventCard
                           key={ev.id}
