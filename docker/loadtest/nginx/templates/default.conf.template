@@ -26,6 +26,13 @@ gzip_min_length 1024;
 gzip_vary on;
 gzip_types text/css text/javascript application/javascript application/json image/svg+xml;
 
+# 브라우저가 접속한 포트(호스트 8090 등). 컨테이너 안 포트(80)가 아니라 Host 헤더에서 꺼낸다.
+# Spring은 X-Forwarded-Proto만 받으면 포트를 http 기본값 80으로 보고 리다이렉트 주소에서 8090을 빼 버린다
+map $http_host $forwarded_port {
+    ~:(\d+)$  $1;
+    default   80;
+}
+
 upstream popcon_app {
     zone popcon_app 64k;
     server spring-a:8080 resolve max_fails=3 fail_timeout=10s;
@@ -53,6 +60,7 @@ server {
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Port $forwarded_port;
     # Spring에는 항상 gzip 응답을 요청한다 → 캐시에 압축본 하나만 저장, 내보낼 때 다시 압축하지 않음
     proxy_set_header Accept-Encoding "gzip";
     gunzip on;
