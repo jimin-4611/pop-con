@@ -52,6 +52,12 @@ public class TicketingWaitingRoomRepository {
                 arg(interval), arg(admissionTtl), arg(heartbeatTimeout), arg(closesAt));
     }
 
+    /** [T-06] 입장 허용(admitted) 유효시간 안인지. 좌석 화면 입장 토큰 검증용 */
+    public boolean isAdmitted(long ticketingId, long memberId, long now) {
+        Double untilAt = redis.opsForZSet().score(keys(ticketingId).get(2), arg(memberId));
+        return untilAt != null && now < untilAt;
+    }
+
     private static long number(List<?> values, int index) {
         return ((Number) values.get(index)).longValue();
     }

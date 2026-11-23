@@ -1,0 +1,125 @@
+package com.popcon.ticketing.service;
+
+import com.popcon.common.constant.Policy;
+import com.popcon.ticketing.dto.BookingDtos.PaymentResultMessage;
+import com.popcon.ticketing.mapper.TicketingBookingMapper;
+import com.popcon.ticketing.mapper.TicketingBookingMapper.LockedReservation;
+import com.popcon.ticketing.repository.BookingGuardRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * [T-08] 예매 상태 변경 (확정, 결제 실패 반환, 선점 만료 반환).
+ * 잠금 순서: 예매 행 → 좌석(seat_id 오름차순). 같은 메시지가 다시 와도 상태를 보고 한 번만 바꾼다.
+ */
+@Service
+@Profile("cluster")
+public class ReservationStateService {
+    private static final Logger log = LoggerFactory.getLogger(ReservationStateService.class);
+
+    private final TicketingBookingMapper mapper;
+    private final BookingGuardRepository guard;
+
+    public ReservationStateService(TicketingBookingMapper mapper, BookingGuardRepository guard) {
+        this.mapper = mapper;
+        this.guard = guard;
+    }
+
+    /**
+     * [T-07] 결제 시작 준비. 처음 한 번만 선점을 결제 제한 시간만큼 연장한다.
+     * @return 이미 결제가 시작된 주문이면 그 결제 상태, 처음이면 null
+     */
+    @Transactional
+    public String preparePayment(long reservationId, long memberId, LocalDateTime now) {
+        LockedReservation reservation = mapper.lockReservation(reservationId);
+        if (reservation == null || reservation.memberId() != memberId) {
+            throw new BookingException(HttpStatus.NOT_FOUND, "예매를 찾을 수 없어요.");
+        }
+        String paymentStatus = mapper.findPaymentStatus(reservationId);
+        if (paymentStatus != null) return paymentStatus;
+        if (!"PENDING".equals(reservation.status())) {
+            throw new BookingException(HttpStatus.CONFLICT, "결제할 수 없는 예매예요. (" + reservation.status() + ")");
+        }
+        List<Long> seatIds = mapper.findItemSeatIds(reservationId, "PENDING");
+        boolean holding = mapper.lockSeatsByIds(seatIds).stream().allMatch(seat ->
+                "HOLD".equals(seat.status()) && Long.valueOf(memberId).equals(seat.holdMemberId())
+                        && seat.holdExpiresAt() != null && seat.holdExpiresAt().isAfter(now));
+        if (!holding) {
+            throw new BookingException(HttpStatus.CONFLICT, "좌석 선점 시간이 지났어요. 좌석을 다시 선택해 주세요.");
+        }
+        if (guard.markPaymentExtension(reservationId)) {
+            mapper.extendHolds(seatIds, memberId, now, now.plusMinutes(Policy.PAYMENT_LIMIT_MINUTES));
+        }
+        return null;
+    }
+
+    /** RabbitMQ 결제 결과 반영. 이 메서드가 커밋된 뒤 리스너가 끝나고 ACK가 나간다 */
+    @Transactional
+    public void applyPaymentResult(PaymentResultMessage message) {
+        LockedReservation reservation = mapper.lockReservation(message.orderId());
+        if (reservation == null) {
+            log.error("[T-08] 결제 결과의 예매가 없음 orderId={}", message.orderId());
+            return;
+        }
+        if ("APPROVED".equals(message.result())) {
+            confirm(reservation);
+        } else {
+            release(reservation, "CANCELLED");
+        }
+    }
+
+    private void confirm(LockedReservation reservation) {
+        switch (reservation.status()) {
+            case "CONFIRMED" -> log.info("[T-08] 이미 확정된 주문, 중복 메시지 무시 orderId={}", reservation.reservationId());
+            case "PENDING" -> {
+                List<Long> seatIds = mapper.findItemSeatIds(reservation.reservationId(), "PENDING");
+                mapper.lockSeatsByIds(seatIds);
+                int booked = mapper.bookSeats(seatIds, reservation.memberId());
+                if (booked != seatIds.size()) {
+                    // 결제 진행 중에는 만료 정리를 하지 않으므로 여기 오면 데이터 불일치다. 롤백 → 재시도 → DLQ
+                    throw new IllegalStateException("확정할 선점 좌석이 맞지 않음 orderId="
+                            + reservation.reservationId() + " seats=" + seatIds + " booked=" + booked);
+                }
+                mapper.updateItemStatus(reservation.reservationId(), "PENDING", "CONFIRMED");
+                mapper.updateReservationStatus(reservation.reservationId(), "PENDING", "CONFIRMED");
+                log.info("[T-08] 예매 확정 orderId={} seats={}", reservation.reservationId(), seatIds);
+            }
+            // TODO(확인 필요): 결제는 승인됐는데 예매가 이미 만료·취소된 경우의 자동 환불 정책
+            default -> log.error("[T-08] 승인된 결제의 예매가 {} 상태. 환불 확인 필요 orderId={}",
+                    reservation.status(), reservation.reservationId());
+        }
+    }
+
+    /** 선점 만료 정리. 다른 서버가 처리 중인 예매는 건너뛴다 (SKIP LOCKED) */
+    @Transactional
+    public boolean expire(long reservationId, LocalDateTime now) {
+        LockedReservation reservation = mapper.lockReservationSkipLocked(reservationId);
+        if (reservation == null || !"PENDING".equals(reservation.status())) return false;
+        // 결제 결과가 불명확한 동안은 재판매하지 않는다
+        if (mapper.isPaymentInProgress(reservationId)) return false;
+        List<Long> seatIds = mapper.findItemSeatIds(reservationId, "PENDING");
+        boolean expired = mapper.lockSeatsByIds(seatIds).stream()
+                .allMatch(seat -> seat.holdExpiresAt() == null || !seat.holdExpiresAt().isAfter(now));
+        if (!expired) return false;
+        release(reservation, "EXPIRED");
+        return true;
+    }
+
+    private void release(LockedReservation reservation, String to) {
+        if (!"PENDING".equals(reservation.status())) return;
+        List<Long> seatIds = mapper.findItemSeatIds(reservation.reservationId(), "PENDING");
+        mapper.lockSeatsByIds(seatIds);
+        // TODO(확인 필요): 공통 규칙 2 — 반환 좌석은 대기열 배정(W-03)을 먼저 거쳐야 한다. W 파트 구현 후 연결
+        mapper.releaseSeats(seatIds, reservation.memberId());
+        mapper.updateItemStatus(reservation.reservationId(), "PENDING", to);
+        mapper.updateReservationStatus(reservation.reservationId(), "PENDING", to);
+        log.info("[T-08] 좌석 반환 orderId={} status={} seats={}", reservation.reservationId(), to, seatIds);
+    }
+}

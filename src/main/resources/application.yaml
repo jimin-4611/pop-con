@@ -1,6 +1,9 @@
 spring:
   application:
     name: pop-con
+  # Redis 세션은 cluster 프로필에서만 켠다 (ticketing/config/ClusterSessionConfig). 기본은 서버 메모리 세션.
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.session.SessionAutoConfiguration
   jpa:
     open-in-view: false
     hibernate:

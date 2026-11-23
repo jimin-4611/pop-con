@@ -1,0 +1,80 @@
+package com.popcon.ticketing.controller;
+
+import com.popcon.member.security.LoginMember;
+import com.popcon.ticketing.dto.BookingDtos.HoldRequest;
+import com.popcon.ticketing.dto.BookingDtos.HoldResponse;
+import com.popcon.ticketing.dto.BookingDtos.ReservationStatus;
+import com.popcon.ticketing.dto.BookingDtos.SeatStatus;
+import com.popcon.ticketing.service.BookingException;
+import com.popcon.ticketing.service.PaymentRequestService;
+import com.popcon.ticketing.service.SeatHoldService;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+
+/** [T-06][T-07][T-08] 좌석 상태 조회, 좌석 선점, 결제 요청, 예매 상태 조회 */
+@RestController
+@Profile("cluster")
+public class TicketingBookingController {
+    private final SeatHoldService seatHoldService;
+    private final PaymentRequestService paymentRequestService;
+
+    public TicketingBookingController(SeatHoldService seatHoldService, PaymentRequestService paymentRequestService) {
+        this.seatHoldService = seatHoldService;
+        this.paymentRequestService = paymentRequestService;
+    }
+
+    @GetMapping("/api/ticketing/{ticketingId}/seats")
+    public ResponseEntity<List<SeatStatus>> seats(@PathVariable("ticketingId") long ticketingId,
+                                                  @AuthenticationPrincipal LoginMember member) {
+        memberId(member);
+        return noStore(seatHoldService.seatStatuses(ticketingId));
+    }
+
+    @PostMapping("/api/ticketing/{ticketingId}/holds")
+    public ResponseEntity<HoldResponse> hold(@PathVariable("ticketingId") long ticketingId,
+                                             @RequestBody HoldRequest request,
+                                             @AuthenticationPrincipal LoginMember member) {
+        return noStore(seatHoldService.hold(ticketingId, memberId(member), request.seatIds()));
+    }
+
+    @PostMapping("/api/ticketing/reservations/{reservationId}/payment")
+    public ResponseEntity<ReservationStatus> pay(@PathVariable("reservationId") long reservationId,
+                                                 @AuthenticationPrincipal LoginMember member) {
+        return noStore(paymentRequestService.requestPayment(reservationId, memberId(member)));
+    }
+
+    @GetMapping("/api/ticketing/reservations/{reservationId}")
+    public ResponseEntity<ReservationStatus> status(@PathVariable("reservationId") long reservationId,
+                                                    @AuthenticationPrincipal LoginMember member) {
+        return noStore(paymentRequestService.status(reservationId, memberId(member)));
+    }
+
+    @ExceptionHandler(BookingException.class)
+    public ResponseEntity<Map<String, String>> handle(BookingException e) {
+        return ResponseEntity.status(e.getStatus()).cacheControl(CacheControl.noStore())
+                .body(Map.of("message", e.getMessage()));
+    }
+
+    private static long memberId(LoginMember member) {
+        if (member == null) throw new BookingException(HttpStatus.UNAUTHORIZED, "로그인이 필요해요.");
+        // 정지 계정은 기존 예매 조회·취소만 가능 (AGENTS.md 7장)
+        if (member.isSuspended()) throw new BookingException(HttpStatus.FORBIDDEN, "이용이 제한된 계정이에요.");
+        return member.getMemberId();
+    }
+
+    private static <T> ResponseEntity<T> noStore(T body) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);
+    }
+}

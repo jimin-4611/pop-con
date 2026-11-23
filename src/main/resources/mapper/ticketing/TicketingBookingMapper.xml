@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [T-06][T-07][T-08] 좌석 선점·예매 확정. 레코드 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.ticketing.mapper.TicketingBookingMapper">
+
+    <select id="findBookingTicketing" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$BookingTicketing">
+        SELECT t.ticketing_id, t.event_id, t.seat_layout_id, t.booking_opens_at, t.booking_closes_at,
+               t.max_per_member, e.owner_member_id
+          FROM ticketing t
+          JOIN event e ON e.event_id = t.event_id
+         WHERE t.ticketing_id = #{ticketingId}
+           AND e.status = 'APPROVED' AND e.sale_type = 'SEAT'
+    </select>
+
+    <!-- 회차 단위 한 번 조회. 만료된 선점은 정리 전이라도 화면에는 HOLD로 둔다 (곧 정리됨) -->
+    <select id="findSeatStatuses" resultType="com.popcon.ticketing.dto.BookingDtos$SeatStatus">
+        SELECT seat_id, status
+          FROM layout_seat
+         WHERE layout_id = #{layoutId}
+         ORDER BY seat_id
+    </select>
+
+    <select id="lockMember" resultType="long">
+        SELECT member_id FROM member WHERE member_id = #{memberId} FOR UPDATE
+    </select>
+
+    <select id="countActiveSeats" resultType="int">
+        SELECT COUNT(*)
+          FROM reservation_item ri
+          JOIN reservation r ON r.reservation_id = ri.reservation_id
+         WHERE r.member_id = #{memberId}
+           AND r.event_id = #{eventId}
+           AND ri.status IN ('PENDING', 'CONFIRMED')
+    </select>
+
+    <select id="lockSeats" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$LockedSeat">
+        SELECT seat_id, status, hold_member_id, hold_expires_at, price
+          FROM layout_seat
+         WHERE layout_id = #{layoutId}
+           AND seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY seat_id
+           FOR UPDATE
+    </select>
+
+    <insert id="insertReservation" useGeneratedKeys="true" keyProperty="reservationId" keyColumn="reservation_id">
+        INSERT INTO reservation (member_id, event_id, status, total_amount)
+        VALUES (#{memberId}, #{eventId}, 'PENDING', #{totalAmount})
+    </insert>
+
+    <insert id="insertReservationItems">
+        INSERT INTO reservation_item (reservation_id, event_id, layout_id, seat_id, unit_price, status)
+        VALUES
+        <foreach collection="seats" item="s" separator=",">
+            (#{reservationId}, #{eventId}, #{layoutId}, #{s.seatId}, #{s.price}, 'PENDING')
+        </foreach>
+    </insert>
+
+    <update id="holdSeats">
+        UPDATE layout_seat
+           SET status = 'HOLD', hold_member_id = #{memberId}, hold_expires_at = #{expiresAt}
+         WHERE status = 'AVAILABLE'
+           AND seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <select id="lockReservation" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$LockedReservation">
+        SELECT reservation_id, member_id, event_id, status, total_amount
+          FROM reservation
+         WHERE reservation_id = #{reservationId}
+           FOR UPDATE
+    </select>
+
+    <select id="lockReservationSkipLocked" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$LockedReservation">
+        SELECT reservation_id, member_id, event_id, status, total_amount
+          FROM reservation
+         WHERE reservation_id = #{reservationId}
+           FOR UPDATE SKIP LOCKED
+    </select>
+
+    <select id="findItemSeatIds" resultType="long">
+        SELECT seat_id
+          FROM reservation_item
+         WHERE reservation_id = #{reservationId} AND status = #{itemStatus}
+         ORDER BY seat_id
+    </select>
+
+    <select id="lockSeatsByIds" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$LockedSeat">
+        SELECT seat_id, status, hold_member_id, hold_expires_at, price
+          FROM layout_seat
+         WHERE seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY seat_id
+           FOR UPDATE
+    </select>
+
+    <select id="findPaymentStatus" resultType="string">
+        SELECT status FROM payment WHERE order_id = #{orderId}
+    </select>
+
+    <update id="extendHolds">
+        UPDATE layout_seat
+           SET hold_expires_at = GREATEST(hold_expires_at, #{expiresAt})
+         WHERE status = 'HOLD' AND hold_member_id = #{memberId} AND hold_expires_at &gt; #{now}
+           AND seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <update id="bookSeats">
+        UPDATE layout_seat
+           SET status = 'BOOKED', hold_member_id = NULL, hold_expires_at = NULL
+         WHERE status = 'HOLD' AND hold_member_id = #{memberId}
+           AND seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <update id="releaseSeats">
+        UPDATE layout_seat
+           SET status = 'AVAILABLE', hold_member_id = NULL, hold_expires_at = NULL
+         WHERE status = 'HOLD' AND hold_member_id = #{memberId}
+           AND seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <update id="updateItemStatus">
+        UPDATE reservation_item SET status = #{to}
+         WHERE reservation_id = #{reservationId} AND status = #{from}
+    </update>
+
+    <update id="updateReservationStatus">
+        UPDATE reservation SET status = #{to}
+         WHERE reservation_id = #{reservationId} AND status = #{from}
+    </update>
+
+    <select id="findExpiredReservationIds" resultType="long">
+        SELECT DISTINCT r.reservation_id
+          FROM reservation r
+          JOIN reservation_item ri ON ri.reservation_id = r.reservation_id AND ri.status = 'PENDING'
+          JOIN layout_seat s ON s.seat_id = ri.seat_id
+         WHERE r.status = 'PENDING'
+           AND s.status = 'HOLD' AND s.hold_member_id = r.member_id AND s.hold_expires_at &lt;= #{now}
+           AND NOT EXISTS (SELECT 1 FROM payment p
+                            WHERE p.order_id = r.reservation_id
+                              AND p.status IN ('REQUESTED', 'UNKNOWN', 'APPROVED'))
+         ORDER BY r.reservation_id
+         LIMIT #{limit}
+    </select>
+
+    <select id="isPaymentInProgress" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM payment
+                        WHERE order_id = #{orderId} AND status IN ('REQUESTED', 'UNKNOWN', 'APPROVED'))
+    </select>
+
+    <select id="findReservationView" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$ReservationView">
+        SELECT r.reservation_id, r.status, p.status AS payment_status, r.total_amount,
+               (SELECT MIN(s.hold_expires_at)
+                  FROM reservation_item ri
+                  JOIN layout_seat s ON s.seat_id = ri.seat_id
+                 WHERE ri.reservation_id = r.reservation_id AND ri.status = 'PENDING'
+                   AND s.hold_member_id = r.member_id) AS hold_expires_at
+          FROM reservation r
+          LEFT JOIN payment p ON p.order_id = r.reservation_id
+         WHERE r.reservation_id = #{reservationId} AND r.member_id = #{memberId}
+    </select>
+</mapper>

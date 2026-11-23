@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [T-07] 레코드 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.payment.mapper.PaymentMapper">
+
+    <select id="lockOrder" resultType="com.popcon.payment.mapper.PaymentMapper$OrderRow">
+        SELECT reservation_id, member_id, status, total_amount
+          FROM reservation
+         WHERE reservation_id = #{orderId}
+           FOR UPDATE
+    </select>
+
+    <select id="sumPendingItemAmount" resultType="int">
+        SELECT COALESCE(SUM(unit_price), 0)
+          FROM reservation_item
+         WHERE reservation_id = #{orderId} AND status = 'PENDING'
+    </select>
+
+    <select id="countPendingItems" resultType="int">
+        SELECT COUNT(*) FROM reservation_item WHERE reservation_id = #{orderId} AND status = 'PENDING'
+    </select>
+
+    <select id="countValidHolds" resultType="int">
+        SELECT COUNT(*)
+          FROM reservation_item ri
+          JOIN layout_seat s ON s.seat_id = ri.seat_id
+         WHERE ri.reservation_id = #{orderId} AND ri.status = 'PENDING'
+           AND s.status = 'HOLD' AND s.hold_member_id = #{memberId} AND s.hold_expires_at &gt; #{now}
+    </select>
+
+    <select id="findPayment" resultType="com.popcon.payment.mapper.PaymentMapper$PaymentRow">
+        SELECT order_id, member_id, amount, status FROM payment WHERE order_id = #{orderId}
+    </select>
+
+    <insert id="insertPayment">
+        INSERT INTO payment (order_id, member_id, amount, status)
+        VALUES (#{orderId}, #{memberId}, #{amount}, 'REQUESTED')
+    </insert>
+
+    <update id="completePayment">
+        UPDATE payment
+           SET status = #{status}, pg_tid = #{pgTid}, fail_reason = #{failReason},
+               approved_at = CASE WHEN #{status} = 'APPROVED' THEN CURRENT_TIMESTAMP(3) ELSE NULL END
+         WHERE order_id = #{orderId} AND status IN ('REQUESTED', 'UNKNOWN')
+    </update>
+
+    <update id="markUnknown">
+        UPDATE payment SET status = 'UNKNOWN' WHERE order_id = #{orderId} AND status = 'REQUESTED'
+    </update>
+
+    <select id="findUnresolved" resultType="com.popcon.payment.mapper.PaymentMapper$PaymentRow">
+        SELECT order_id, member_id, amount, status
+          FROM payment
+         WHERE status IN ('REQUESTED', 'UNKNOWN') AND updated_at &lt;= #{before}
+         ORDER BY payment_id
+         LIMIT #{limit}
+    </select>
+</mapper>

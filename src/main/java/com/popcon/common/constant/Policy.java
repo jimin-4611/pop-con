@@ -35,4 +35,14 @@ public final class Policy {
 
     /** [N-04] 커밋 직후 발송이 실패·누락된 메일을 재시도 스케줄러가 집어 가기까지 기다리는 시간 (초) */
     public static final int MAIL_RETRY_GRACE_SECONDS = 60;
+
+    /** [T-06] 좌석 선점 유지 시간 (분) */
+    public static final int SEAT_HOLD_MINUTES = 5;
+
+    /** [T-07] 결제 제한 시간 (분). 결제 시작 시 선점을 이 시간만큼 한 번 연장한다 */
+    public static final int PAYMENT_LIMIT_MINUTES = 3;
+
+    /** [T-06] 선점 요청 제한: 회원당 10초에 5회 */
+    public static final int HOLD_RATE_LIMIT_COUNT = 5;
+    public static final int HOLD_RATE_LIMIT_WINDOW_SECONDS = 10;
 }

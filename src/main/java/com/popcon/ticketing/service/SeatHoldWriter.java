@@ -1,0 +1,60 @@
+package com.popcon.ticketing.service;
+
+import com.popcon.common.constant.Policy;
+import com.popcon.ticketing.dto.BookingDtos.HoldResponse;
+import com.popcon.ticketing.mapper.TicketingBookingMapper;
+import com.popcon.ticketing.mapper.TicketingBookingMapper.BookingTicketing;
+import com.popcon.ticketing.mapper.TicketingBookingMapper.LockedSeat;
+import com.popcon.ticketing.mapper.TicketingBookingMapper.NewReservation;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * [T-06] 선점 트랜잭션. 잠금 순서: 회원 행 → 좌석(seat_id 오름차순).
+ * 같은 좌석에 동시에 100건이 와도 FOR UPDATE에서 한 줄로 서고, 첫 번째만 AVAILABLE을 본다.
+ */
+@Service
+@Profile("cluster")
+public class SeatHoldWriter {
+    private final TicketingBookingMapper mapper;
+
+    public SeatHoldWriter(TicketingBookingMapper mapper) {
+        this.mapper = mapper;
+    }
+
+    @Transactional
+    public HoldResponse hold(BookingTicketing ticketing, long memberId, List<Long> seatIds, LocalDateTime now) {
+        // 같은 회원이 여러 탭·여러 서버로 동시에 눌러도 매수 제한을 넘지 않게 회원 단위로 줄 세운다
+        mapper.lockMember(memberId);
+        int owned = mapper.countActiveSeats(memberId, ticketing.eventId());
+        // TODO(확인 필요): 공통 규칙 4의 보유 매수(구매권·그룹 예매·양도)는 해당 기능이 생기면 더한다
+        if (owned + seatIds.size() > ticketing.maxPerMember()) {
+            throw new BookingException(HttpStatus.CONFLICT,
+                    "이 행사는 1인 " + ticketing.maxPerMember() + "매까지예요. 이미 " + owned + "매를 가지고 있어요.");
+        }
+
+        List<LockedSeat> seats = mapper.lockSeats(ticketing.layoutId(), seatIds);
+        if (seats.size() != seatIds.size()) {
+            throw new BookingException(HttpStatus.BAD_REQUEST, "이 행사의 좌석이 아니에요.");
+        }
+        // 만료된 선점(HOLD)도 정리 스케줄러가 반환하기 전에는 고르지 않는다 (대기열 배정 등 반환 절차를 거치게)
+        if (seats.stream().anyMatch(seat -> !"AVAILABLE".equals(seat.status()))) {
+            throw new BookingException(HttpStatus.CONFLICT, "이미 다른 분이 선택한 좌석이에요.");
+        }
+
+        int total = seats.stream().mapToInt(LockedSeat::price).sum();
+        var reservation = new NewReservation(memberId, ticketing.eventId(), total);
+        mapper.insertReservation(reservation);
+        mapper.insertReservationItems(reservation.reservationId, ticketing.eventId(), ticketing.layoutId(), seats);
+        LocalDateTime expiresAt = now.plusMinutes(Policy.SEAT_HOLD_MINUTES);
+        if (mapper.holdSeats(seatIds, memberId, expiresAt) != seatIds.size()) {
+            throw new IllegalStateException("잠근 좌석을 선점하지 못했습니다: " + seatIds);
+        }
+        return new HoldResponse(reservation.reservationId, total, expiresAt, now, seatIds);
+    }
+}
