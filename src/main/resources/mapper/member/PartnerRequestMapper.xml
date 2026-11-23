@@ -28,6 +28,24 @@
          LIMIT 1
     </select>
 
+    <select id="findLatestApprovedByMemberId" resultType="com.popcon.member.domain.PartnerRequest">
+        SELECT request_id, member_id, organization, contact, biz_no, introduction,
+               manager_name, contact_email, planned_event_name, expected_daily_visitors, privacy_agreed_at,
+               status, reject_reason, reviewed_by, reviewed_at, created_at
+          FROM partner_request
+         WHERE member_id = #{memberId}
+           AND status = 'APPROVED'
+         ORDER BY request_id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findApprovedTypes" resultType="com.popcon.member.dto.PartnerTypeRow">
+        SELECT partner_type, approved_at
+          FROM member_partner_type
+         WHERE member_id = #{memberId}
+         ORDER BY partner_type
+    </select>
+
     <!-- ===== [A-03] 관리자 승인·반려 ===== -->
 
     <sql id="rowSelect">

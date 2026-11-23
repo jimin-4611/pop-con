@@ -125,12 +125,11 @@ function Pager<T>({ page, onMove }: { page: Page<T>; onMove: (next: number) => v
 }
 
 interface AdminMemberPanelProps {
+  view: 'members' | 'requests';
   onToast: (message: string) => void;
 }
 
-export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ onToast }) => {
-  const [view, setView] = useState<'members' | 'requests'>('members');
-
+export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ view, onToast }) => {
   const [memberFilter, setMemberFilter] = useState<MemberFilter>('ALL');
   const [keywordDraft, setKeywordDraft] = useState('');
   const [keyword, setKeyword] = useState('');
@@ -252,24 +251,8 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ onToast }) =
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 bg-stone-100 p-1 rounded-2xl border-2 border-stone-900">
-          <button
-            type="button"
-            onClick={() => setView('members')}
-            className={`px-4 py-1.5 rounded-xl text-xs font-black cursor-pointer ${view === 'members' ? 'bg-stone-900 text-white' : 'text-stone-700'}`}
-          >
-            회원 정지·해제
-          </button>
-          <button
-            type="button"
-            onClick={() => setView('requests')}
-            className={`px-4 py-1.5 rounded-xl text-xs font-black cursor-pointer ${view === 'requests' ? 'bg-stone-900 text-white' : 'text-stone-700'}`}
-          >
-            관계자 신청
-          </button>
-        </div>
+    <div className="space-y-3">
+      <div className="flex justify-end">
         <button
           type="button"
           onClick={() => void (view === 'members' ? loadMembers() : loadRequests())}
@@ -288,7 +271,7 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ onToast }) =
 
       {view === 'members' && (
         <>
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-stone-50 p-4 rounded-2xl border-2 border-stone-200">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 bg-stone-50 p-2 rounded-lg border border-stone-200">
             <div className="flex flex-wrap items-center gap-1.5">
               {MEMBER_FILTERS.map((f) => (
                 <button
@@ -304,7 +287,7 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ onToast }) =
                 </button>
               ))}
             </div>
-            <form onSubmit={searchMembers} className="relative w-full sm:w-auto sm:min-w-[260px]">
+            <form onSubmit={searchMembers} className="relative min-w-[260px]">
               <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
@@ -319,28 +302,28 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ onToast }) =
 
           <div className="border-2 border-stone-900 rounded-2xl overflow-hidden bg-white">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-xs">
+              <table className="w-full text-left text-xs">
                 <thead className="bg-stone-900 text-white font-bold text-[11px]">
                   <tr>
-                    <th className="p-3.5">회원</th>
-                    <th className="p-3.5">이메일</th>
-                    <th className="p-3.5">상태</th>
-                    <th className="p-3.5">권한</th>
-                    <th className="p-3.5">가입 / 최근 로그인</th>
-                    <th className="p-3.5 text-center">조치</th>
+                    <th className="px-3 py-2">회원</th>
+                    <th className="px-3 py-2">이메일</th>
+                    <th className="px-3 py-2">상태</th>
+                    <th className="px-3 py-2">권한</th>
+                    <th className="px-3 py-2">가입 / 최근 로그인</th>
+                    <th className="px-3 py-2 text-center">조치</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-200">
                   {members && members.content.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="text-center py-12 text-stone-400 font-bold">
+                      <td colSpan={6} className="text-center py-6 text-stone-500 font-bold">
                         조건에 맞는 회원이 없습니다.
                       </td>
                     </tr>
                   )}
                   {members?.content.map((m) => (
                     <tr key={m.memberId} className={m.status === 'SUSPENDED' ? 'bg-amber-50/40' : ''}>
-                      <td className="p-3.5">
+                      <td className="px-3 py-2">
                         <div className="font-bold text-stone-900">
                           {m.name ?? '-'} <span className="font-normal text-stone-500">({m.nickname})</span>
                         </div>
@@ -348,24 +331,24 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ onToast }) =
                           #{m.memberId} · {m.loginId ?? '소셜 계정'}
                         </div>
                       </td>
-                      <td className="p-3.5">
+                      <td className="px-3 py-2">
                         <div className="font-mono text-[11px] text-stone-700">{m.email ?? '-'}</div>
                         {!m.emailVerified && <div className="text-[10px] text-orange-700 font-bold">이메일 미인증</div>}
                       </td>
-                      <td className="p-3.5">
+                      <td className="px-3 py-2">
                         <StatusBadge status={m.status} />
                       </td>
-                      <td className="p-3.5">
+                      <td className="px-3 py-2">
                         <div className="font-bold text-stone-800">{ROLE_LABEL[m.role] ?? m.role}</div>
                         {m.partnerTypes && (
                           <div className="text-[10px] text-purple-800 mt-0.5">{partnerTypeLabels(m.partnerTypes).join(' · ')}</div>
                         )}
                       </td>
-                      <td className="p-3.5 font-mono text-[11px] text-stone-600">
+                      <td className="px-3 py-2 font-mono text-[11px] text-stone-600">
                         <div>{formatDateTime(m.createdAt)}</div>
                         <div className="text-stone-400">{formatDateTime(m.lastLoginAt)}</div>
                       </td>
-                      <td className="p-3.5">
+                      <td className="px-3 py-2">
                         <div className="flex items-center justify-center gap-1.5">
                           <button
                             type="button"
@@ -426,28 +409,28 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ onToast }) =
 
           <div className="border-2 border-stone-900 rounded-2xl overflow-hidden bg-white">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-xs">
+              <table className="w-full text-left text-xs">
                 <thead className="bg-stone-900 text-white font-bold text-[11px]">
                   <tr>
-                    <th className="p-3.5">신청 회원</th>
-                    <th className="p-3.5">소속 / 연락처</th>
-                    <th className="p-3.5">신청 유형</th>
-                    <th className="p-3.5">소개</th>
-                    <th className="p-3.5">신청일</th>
-                    <th className="p-3.5 text-center">처리</th>
+                    <th className="px-3 py-2">신청 회원</th>
+                    <th className="px-3 py-2">소속 / 연락처</th>
+                    <th className="px-3 py-2">신청 유형</th>
+                    <th className="px-3 py-2">소개</th>
+                    <th className="px-3 py-2">신청일</th>
+                    <th className="px-3 py-2 text-center">처리</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-200">
                   {requests && requests.content.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="text-center py-12 text-stone-400 font-bold">
+                      <td colSpan={6} className="text-center py-6 text-stone-500 font-bold">
                         해당하는 관계자 신청이 없습니다.
                       </td>
                     </tr>
                   )}
                   {requests?.content.map((r) => (
                     <tr key={r.requestId}>
-                      <td className="p-3.5">
+                      <td className="px-3 py-2">
                         <div className="font-bold text-stone-900">
                           {r.name ?? '-'} <span className="font-normal text-stone-500">({r.nickname})</span>
                         </div>
@@ -460,15 +443,15 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ onToast }) =
                           </div>
                         )}
                       </td>
-                      <td className="p-3.5">
+                      <td className="px-3 py-2">
                         <div className="font-bold text-stone-900">{r.organization}</div>
                         {r.managerName && <div className="text-[11px] text-stone-700">담당 {r.managerName}</div>}
                         <div className="font-mono text-[11px] text-stone-600">{formatPhone(r.contact)}</div>
                         {r.contactEmail && <div className="font-mono text-[11px] text-stone-600 break-all">{r.contactEmail}</div>}
                         {r.bizNo && <div className="font-mono text-[10px] text-stone-400">사업자 {r.bizNo}</div>}
                       </td>
-                      <td className="p-3.5 font-bold text-purple-900">{partnerTypeLabels(r.partnerTypes).join(' · ') || '-'}</td>
-                      <td className="p-3.5 max-w-[260px] text-stone-600 whitespace-pre-wrap break-words">
+                      <td className="px-3 py-2 font-bold text-purple-900">{partnerTypeLabels(r.partnerTypes).join(' · ') || '-'}</td>
+                      <td className="px-3 py-2 max-w-[260px] text-stone-600 whitespace-pre-wrap break-words">
                         {(r.plannedEventName || r.expectedDailyVisitors != null) && (
                           <div className="text-[11px] font-bold text-stone-800 mb-1">
                             {[r.plannedEventName && `팝업: ${r.plannedEventName}`, r.expectedDailyVisitors != null && `일 방문 ${r.expectedDailyVisitors.toLocaleString()}명`]
@@ -478,8 +461,8 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ onToast }) =
                         )}
                         {r.introduction ?? '-'}
                       </td>
-                      <td className="p-3.5 font-mono text-[11px] text-stone-600">{formatDateTime(r.createdAt)}</td>
-                      <td className="p-3.5">
+                      <td className="px-3 py-2 font-mono text-[11px] text-stone-600">{formatDateTime(r.createdAt)}</td>
+                      <td className="px-3 py-2">
                         {r.status === 'PENDING' ? (
                           <div className="flex items-center justify-center gap-1.5">
                             <button

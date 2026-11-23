@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
 
-export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'admin' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch';
+export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch' | 'admin' | 'partner';
 
 interface NavbarProps {
   activeTab: MainNavTab;
@@ -631,6 +631,24 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </span>
                   </button>
                 </li>
+                {currentUser?.role === 'organizer' && (
+                <li className="pt-2 border-t border-stone-200">
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('partner')}
+                    className="w-full text-left px-3 py-2.5 rounded-xl bg-purple-50 hover:bg-purple-100 border-2 border-purple-400 text-stone-900 transition-all flex flex-col cursor-pointer"
+                  >
+                    <span className="font-black flex items-center justify-between text-purple-950">
+                      <span>관계자 센터</span>
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-300 text-purple-950 font-black">PARTNER</span>
+                    </span>
+                    <span className="text-[11px] text-purple-800 mt-0.5">
+                      행사 등록 · 내 관계자 정보
+                    </span>
+                  </button>
+                </li>
+                )}
+                {currentUser?.role === 'admin' && (
                 <li className="pt-2 border-t border-stone-200">
                   <button
                     onClick={() => {
@@ -642,15 +660,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <span className="font-black flex items-center justify-between text-amber-950">
                       <span className="flex items-center gap-1.5">
                         <Shield className="w-3.5 h-3.5 text-rose-600" />
-                        <span>통합 관리자 콘솔</span>
+                        <span>관리자 콘솔</span>
                       </span>
                       <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-300 text-amber-950 font-black">ADMIN</span>
                     </span>
                     <span className="text-[11px] text-amber-800 mt-0.5">
-                      회원 이용정지 · 지도 · 좌석배치도 설정
+                      회원 관리 · 관계자 신청 · 처리 이력
                     </span>
                   </button>
                 </li>
+                )}
               </ul>
             </div>
 

@@ -3,6 +3,7 @@ package com.popcon.member.mapper;
 import com.popcon.common.dto.PageRequest;
 import com.popcon.member.domain.PartnerRequest;
 import com.popcon.member.dto.PartnerRequestRow;
+import com.popcon.member.dto.PartnerTypeRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -23,6 +24,12 @@ public interface PartnerRequestMapper {
 
     /** 회원의 가장 최근 신청. 없으면 null */
     PartnerRequest findLatestByMemberId(Long memberId);
+
+    /** [M-08] 회원의 가장 최근 승인된 신청 (관계자 정보 표시용). 없으면 null */
+    PartnerRequest findLatestApprovedByMemberId(Long memberId);
+
+    /** [M-08] 회원이 승인받은 관계자 유형 (member_partner_type) */
+    List<PartnerTypeRow> findApprovedTypes(Long memberId);
 
     // ===== [A-03] 관리자 승인·반려 =====
 

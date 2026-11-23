@@ -117,3 +117,41 @@ export function approvePartnerRequest(requestId: number): Promise<void> {
 export function rejectPartnerRequest(requestId: number, reason: string): Promise<void> {
   return post(`/api/admin/partner-requests/${requestId}/reject`, { reason });
 }
+
+/** 대시보드 집계 */
+export interface AdminSummary {
+  members: {
+    total: number;
+    active: number;
+    suspended: number;
+    withdrawn: number;
+    partners: number;
+    admins: number;
+    joinedRecently: number;
+  };
+  /** joinedRecently를 센 기간 (일) */
+  recentJoinDays: number;
+  pendingPartnerRequests: number;
+  ongoingEvents: number;
+}
+
+export type AdminActivityType = 'SUSPEND' | 'RELEASE' | 'PARTNER_APPROVED' | 'PARTNER_REJECTED';
+
+/** 처리 이력 한 줄: 정지·해제, 관계자 승인·반려 */
+export interface AdminActivityRow {
+  type: AdminActivityType;
+  targetMemberId: number;
+  targetNickname: string;
+  organization: string | null;
+  reason: string | null;
+  adminNickname: string;
+  actedAt: string;
+}
+
+export function fetchAdminSummary(): Promise<AdminSummary> {
+  return apiFetch<AdminSummary>('/api/admin/summary');
+}
+
+export function fetchAdminActivity(page: number, size: number): Promise<Page<AdminActivityRow>> {
+  return apiFetch<Page<AdminActivityRow>>(`/api/admin/activity?${query({ page, size })}`);
+}

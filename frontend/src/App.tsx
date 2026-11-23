@@ -8,6 +8,7 @@ import { HeroBanner } from './components/HeroBanner';
 import { EventCard } from './components/EventCard';
 import { SearchView } from './components/SearchView';
 import { AiChatSearchView } from './components/AiChatSearchView';
+import { PartnerConsole } from './components/PartnerConsole';
 import { GroupBookingRoom } from './components/GroupBookingRoom';
 import { BookingSuccessModal } from './components/BookingSuccessModal';
 import { BookingFlowModal } from './components/BookingFlowModal';
@@ -142,7 +143,7 @@ export default function Home() {
         pendingEventRef.current = { id: String(savedEventId), booking: savedBooking };
       } else if (
         tabParam &&
-        ['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch'].includes(tabParam)
+        ['explore', 'calendar', 'map', 'ticketing', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch', 'admin', 'partner'].includes(tabParam)
       ) {
         setActiveTab(tabParam);
       }
@@ -352,7 +353,7 @@ export default function Home() {
     } else if (url.includes('wishlist')) {
       setActiveTab('wishlist');
     } else if (url.includes('layouts') || url.includes('grades') || url.includes('partner/events')) {
-      handleTabChange('event-registration');
+      handleTabChange('partner');
     } else if (url.includes('group')) {
       const target = events.find((e) => e.bookingType === 'seat');
       if (target) setGroupBookingEvent(target);
@@ -431,12 +432,10 @@ export default function Home() {
       />
 
       {/* Main Container (전체 여백을 살짝 더 넓혀 시원하게 배치) */}
-      <main className={`w-full mx-auto flex-1 ${activeTab === 'admin' ? 'max-w-[1720px]' : activeTab === 'event-registration' ? 'max-w-5xl' : 'max-w-5xl px-5 sm:px-8 lg:px-10 py-7 sm:py-9'}`}>
+      <main className={`w-full mx-auto flex-1 ${activeTab === 'event-registration' ? 'max-w-5xl' : 'max-w-5xl px-5 sm:px-8 lg:px-10 py-7 sm:py-9'}`}>
         
         {/* Dedicated Event Detail Page (C-05, C-10, T-05: 모달이 아닌 독립 상세 페이지) */}
-        {activeTab === 'admin' ? (
-          <AdminConsole isStandalonePage />
-        ) : activeTab === 'event-registration' ? (
+        {activeTab === 'event-registration' ? (
           <EventRegistrationPage />
         ) : selectedEvent ? (
           <EventDetailPage
@@ -717,6 +716,12 @@ export default function Home() {
             initialQuery={searchQuery}
           />
         )}
+
+        {/* ================= VIEW 11: 관리자 콘솔 ([A] 파트 1) ================= */}
+        {activeTab === 'admin' && <AdminConsole isAdmin={currentUser?.role === 'admin'} />}
+
+        {/* ================= VIEW 12: 관계자 센터 ([M-08] 파트 1) ================= */}
+        {activeTab === 'partner' && <PartnerConsole user={currentUser} />}
 
         {/* ================= VIEW 10: AI 대화 검색 ([S] 자연어 검색) ================= */}
         {activeTab === 'aisearch' && (
