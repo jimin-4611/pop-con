@@ -1,0 +1,251 @@
+# [T-06][T-07][T-08][T-18] 티켓팅·결제 부하 테스트 환경 (한 PC에서 여러 Spring이 함께 동작하는지 검증)
+# NGINX 1 + 예매 Spring 3 + Redis 1 + MySQL 1 + 결제 서버 1 + RabbitMQ 1 = 8개, 모의 PG 1개 별도.
+# 실행: docker compose -f compose.loadtest.yaml up -d --build --wait
+# 모든 계정·비밀번호는 이 로컬 스택에서만 쓰는 공개 테스트 값이다.
+name: popcon-loadtest
+
+x-database: &database
+  MYSQL_HOST: mysql
+  MYSQL_PORT: 3306
+  MYSQL_DATABASE: popcon_dev
+  MYSQL_USER: popcon_dev
+  MYSQL_PASSWORD: popcon-dev-db
+
+x-rabbitmq: &rabbitmq-client
+  SPRING_RABBITMQ_HOST: rabbitmq
+  SPRING_RABBITMQ_USERNAME: popcon
+  SPRING_RABBITMQ_PASSWORD: popcon-rabbit
+
+# 이미지는 spring-a에서 한 번만 빌드하고 B·C는 같은 이미지를 쓴다 (예전엔 같은 빌드를 3번 돌렸다)
+# Spring → 결제 서버 내부 API 인증용 공유 비밀값. 이 로컬 스택 전용 공개 테스트 값이다 (운영 값은 환경변수로 따로 준다)
+x-internal-token: &internal-token
+  POPCON_INTERNAL_TOKEN: ${POPCON_INTERNAL_TOKEN:-loadtest-internal-token}
+
+x-spring: &spring
+  image: popcon-app:loadtest
+  pull_policy: never
+  environment:
+    <<: [*database, *rabbitmq-client, *internal-token]
+    # local: DB·메일 설정, cluster: Redis 세션 공유 + RabbitMQ + 예매·결제 흐름
+    SPRING_PROFILES_ACTIVE: local,cluster
+    SERVER_ADDRESS: 0.0.0.0
+    SPRING_DATA_REDIS_HOST: redis
+    JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Seoul -Xms256m -Xmx512m
+    MAIL_USERNAME: ""
+    MAIL_PASSWORD: ""
+    EMAIL_VERIFICATION_ENABLED: "false"
+    APP_BASE_URL: "http://localhost:${POPCON_LB_PORT:-8090}"
+    POPCON_PAYMENT_BASE_URL: http://payment:8081
+    # 부하 중 SQL 콘솔 출력은 측정을 왜곡해서 기본으로 끈다. 보려면 POPCON_SQL_LOG=org.apache.ibatis.logging.stdout.StdOutImpl
+    MYBATIS_CONFIGURATION_LOG_IMPL: ${POPCON_SQL_LOG:-org.apache.ibatis.logging.nologging.NoLoggingImpl}
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "bash", "-c", ": </dev/tcp/127.0.0.1/8080"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+    start_period: 40s
+  mem_limit: 768m
+
+services:
+  nginx:
+    image: popcon-nginx:loadtest
+    build:
+      context: .
+      target: nginx
+    environment:
+      NGINX_API_RATE: ${NGINX_API_RATE:-30r/s}
+      NGINX_API_BURST: ${NGINX_API_BURST:-60}
+      NGINX_HOLD_RATE: ${NGINX_HOLD_RATE:-10r/s}
+      NGINX_HOLD_BURST: ${NGINX_HOLD_BURST:-20}
+    volumes:
+      - ./docker/loadtest/nginx/templates:/etc/nginx/templates:ro
+      # 정적 파일 캐시. 볼륨이라 컨테이너를 끄거나 다시 만들어도 캐시가 남아, 재시작 직후에도 Spring에 몰리지 않는다
+      - nginx-cache:/var/cache/nginx
+    ports:
+      - "127.0.0.1:${POPCON_LB_PORT:-8090}:80"
+    depends_on:
+      spring-a:
+        condition: service_healthy
+      spring-b:
+        condition: service_healthy
+      spring-c:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/ticketing"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  spring-a:
+    <<: *spring
+    build: .
+    pull_policy: missing
+  spring-b:
+    <<: *spring
+  spring-c:
+    <<: *spring
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - ./docker/redis:/usr/local/etc/redis:ro
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  mysql:
+    image: mysql:9.7.2
+    environment:
+      MYSQL_DATABASE: popcon_dev
+      MYSQL_USER: popcon_dev
+      MYSQL_PASSWORD: popcon-dev-db
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      TZ: Asia/Seoul
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+09:00
+      - --event-scheduler=OFF
+      - --max-connections=300
+    ports:
+      - "127.0.0.1:${POPCON_LT_MYSQL_PORT:-3309}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 팀 개발용 스키마·데모를 그대로 쓰고, 결제 테이블과 부하 테스트 데이터만 더한다
+      - ./docker/team-dev/mysql/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./docker/team-dev/mysql/02-demo.sql:/docker-entrypoint-initdb.d/02-demo.sql:ro
+      - ./docker/loadtest/mysql/03-payment.sql:/docker-entrypoint-initdb.d/03-payment.sql:ro
+      - ./docker/loadtest/mysql/04-loadtest-seed.sql:/docker-entrypoint-initdb.d/04-loadtest-seed.sql:ro
+      - ./docker/loadtest/mysql/05-ticketing-after-sale.sql:/docker-entrypoint-initdb.d/05-ticketing-after-sale.sql:ro
+      - ./docker/loadtest/mysql/06-trial-seed.sql:/docker-entrypoint-initdb.d/06-trial-seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --host=127.0.0.1 --user=\"$$MYSQL_USER\" --database=\"$$MYSQL_DATABASE\" --execute='SELECT 1 FROM payment_outbox LIMIT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine
+    # 노드 이름이 호스트 이름을 따르므로 고정해야 재시작 뒤에도 같은 데이터 폴더를 쓴다
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: popcon
+      RABBITMQ_DEFAULT_PASS: popcon-rabbit
+    ports:
+      - "127.0.0.1:${POPCON_RABBIT_UI_PORT:-15672}:15672"
+    volumes:
+      # 큐·영속 메시지가 저장되는 폴더만 볼륨으로 둔다 (상위 폴더를 통째로 걸면 .erlang.cookie 권한 오류)
+      - rabbitmq-data:/var/lib/rabbitmq/mnesia
+    healthcheck:
+      # rabbitmq-diagnostics CLI는 기동에만 10초 넘게 걸려 시간 초과가 난다. AMQP 포트가 열렸는지만 본다
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 5672"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  payment:
+    build: ./payment-server
+    image: popcon-payment:loadtest
+    environment:
+      <<: [*database, *rabbitmq-client, *internal-token]
+      SPRING_PROFILES_ACTIVE: payment
+      JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Seoul -Xms128m -Xmx384m
+      POPCON_PG_BASE_URL: http://mock-pg:8082
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      mock-pg:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", ": </dev/tcp/127.0.0.1/8081"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+    mem_limit: 640m
+
+  # 외부 PG 대역. 승인 지연·거절·응답 유실을 흉내 낸다 (부하 테스트에서 실제 PG 호출 제한을 피하려고)
+  mock-pg:
+    # payment 서비스가 빌드한 같은 이미지를 mock-pg 프로필로 띄운다 (두 번 빌드하지 않음)
+    image: popcon-payment:loadtest
+    pull_policy: never
+    environment:
+      SPRING_PROFILES_ACTIVE: mock-pg
+      JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Seoul -Xms64m -Xmx256m
+    ports:
+      # 장애 흉내 설정용 관리 API (POST /mock-pg/admin/settings)
+      - "127.0.0.1:${POPCON_MOCK_PG_PORT:-8092}:8082"
+    healthcheck:
+      test: ["CMD", "bash", "-c", ": </dev/tcp/127.0.0.1/8082"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    mem_limit: 384m
+
+  # ---------- 실시간 모니터링 (Grafana http://localhost:3000) ----------
+  # k6는 remote write로 Prometheus에 직접 보내고, 나머지는 Prometheus가 5초마다 가져간다
+  prometheus:
+    image: prom/prometheus:v3.4.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-remote-write-receiver
+      # k6 응답 시간을 구간별 p95로 보려면 네이티브 히스토그램이 필요하다
+      - --enable-feature=native-histograms
+    volumes:
+      - ./docker/loadtest/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${POPCON_PROMETHEUS_PORT:-9090}:9090"
+
+  grafana:
+    image: grafana/grafana:12.0.2
+    environment:
+      # 로컬 테스트 전용: 로그인 없이 바로 대시보드를 연다
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/ticketing-loadtest.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./docker/loadtest/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/loadtest/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${POPCON_GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      - prometheus
+
+  nginx-exporter:
+    image: nginx/nginx-prometheus-exporter:1.4.2
+    command: ["--nginx.scrape-uri=http://nginx:8081/stub_status"]
+    depends_on:
+      - nginx
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.74.0
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    depends_on:
+      - redis
+
+volumes:
+  mysql-data:
+  rabbitmq-data:
+  prometheus-data:
+  nginx-cache:

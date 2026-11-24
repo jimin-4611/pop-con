@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.ticketing.mapper.TicketingWaitingRoomMapper">
+    <sql id="room">
+        SELECT t.ticketing_id, t.booking_opens_at, t.booking_closes_at, e.owner_member_id
+          FROM ticketing t
+          JOIN event e ON e.event_id = t.event_id
+         WHERE e.status = 'APPROVED' AND e.sale_type = 'SEAT'
+    </sql>
+
+    <select id="findRoom" resultType="com.popcon.ticketing.mapper.TicketingWaitingRoomMapper$Room">
+        <include refid="room"/>
+           AND t.ticketing_id = #{ticketingId}
+    </select>
+
+    <select id="findOpenRooms" resultType="com.popcon.ticketing.mapper.TicketingWaitingRoomMapper$Room">
+        <include refid="room"/>
+           AND t.booking_opens_at &lt;= #{now} AND t.booking_closes_at &gt; #{now}
+    </select>
+</mapper>

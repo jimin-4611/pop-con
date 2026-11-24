@@ -1,0 +1,32 @@
+# [T-06][T-07][T-08] Spring 여러 대를 NGINX 뒤에 띄우는 cluster 프로필 (compose.loadtest.yaml).
+# - 로그인 세션을 Redis에 둔다 (ClusterSessionConfig)
+# - 좌석 선점·결제 요청·예매 확정 흐름을 켠다. 결제 테이블이 있는 DB에서만 동작한다
+spring:
+  rabbitmq:
+    connection-timeout: 3s
+    listener:
+      simple:
+        # 리스너 메서드가 끝나야(= 서비스 트랜잭션 커밋 뒤) ACK한다
+        acknowledge-mode: auto
+        prefetch: 10
+        # 재시도를 다 써도 실패하면 다시 큐에 넣지 않고 DLQ로 보낸다
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+
+server:
+  # NGINX가 붙인 X-Forwarded-* 헤더로 원래 IP·스킴을 본다
+  forward-headers-strategy: native
+  # 압축은 Spring이 한 번만 하고, NGINX는 압축본을 캐시해 그대로 내보낸다 (NGINX가 매번 다시 압축하지 않게)
+  compression:
+    enabled: true
+    mime-types: text/html,text/css,text/javascript,application/javascript,application/json,image/svg+xml
+    min-response-size: 1KB
+
+popcon:
+  payment:
+    base-url: ${POPCON_PAYMENT_BASE_URL:http://payment:8081}
+  # 결제 서버 내부 API 공유 비밀값 (compose.loadtest.yaml의 POPCON_INTERNAL_TOKEN)
+  internal-token: ${POPCON_INTERNAL_TOKEN:}

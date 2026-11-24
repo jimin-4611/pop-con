@@ -50,4 +50,35 @@ public final class Policy {
      */
     public static final int AI_SEAT_MAP_PER_MINUTE = 3;
     public static final int AI_SEAT_MAP_MAX_IMAGE_CHARS = 6_000_000;
+
+    /** [T-06] 좌석 선점 유지 시간 (분) */
+    public static final int SEAT_HOLD_MINUTES = 5;
+
+    /** [T-07] 결제 제한 시간 (분). 결제 시작 시 선점을 이 시간만큼 한 번 연장한다 */
+    public static final int PAYMENT_LIMIT_MINUTES = 3;
+
+    /** [T-06] 선점 요청 제한: 회원당 10초에 5회 */
+    public static final int HOLD_RATE_LIMIT_COUNT = 5;
+    public static final int HOLD_RATE_LIMIT_WINDOW_SECONDS = 10;
+
+    /** [T-10] 취소 가능 기한: 공연 시작 이 시간 전까지. 수수료 규칙보다 우선하고, 이후는 양도만 */
+    public static final int CANCEL_DEADLINE_HOURS = 24;
+
+    /**
+     * [T-10] 예매 다음 날부터의 취소 수수료율 (%). 예매 당일(자정까지)은 무료.
+     * TODO(확인 필요): 설계서 미결정 #3 "관람일까지 남은 기간별 비율". 팀에서 구간을 정하면 CancelFeePolicy를 고친다
+     */
+    public static final int CANCEL_FEE_PERCENT_AFTER_BOOKING_DAY = 0;
+
+    /** [T-16] 회전 QR 갱신 주기 (초). 검표는 현재·직전 구간까지 허용 */
+    public static final int QR_WINDOW_SECONDS = 30;
+
+    /** [T-16] 검표 가능 시간: 공연 시작 이 시간 전부터 종료 시각까지 */
+    public static final int CHECKIN_OPEN_BEFORE_HOURS = 2;
+
+    /** [T-21] 양도 마감: 공연 시작 이 시간 전까지 (티켓당 1회) */
+    public static final int TRANSFER_DEADLINE_HOURS = 3;
+
+    /** [T-21] 지정 양도 수락·결제 기한 (시간). 양도 마감과 중 빠른 쪽 */
+    public static final int TRANSFER_ACCEPT_HOURS = 24;
 }

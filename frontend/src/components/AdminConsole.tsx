@@ -8,16 +8,18 @@ import {
   AdminActivityRow, AdminActivityType, AdminSummary, Page, fetchAdminActivity, fetchAdminSummary,
 } from '../api/admin';
 import { AdminMemberPanel } from './AdminMemberPanel';
+import { TicketingReviewPanel } from './TicketingReviewPanel';
 
 /**
  * 관리자 콘솔 ([A] 파트 1). 모든 숫자와 목록은 /api/admin/** 에서 온다.
  * 대시보드(지금 상태) · 회원 관리(A-02) · 관계자 신청(A-03) · 처리 이력.
  */
 
-type SectionId = 'dashboard' | 'members' | 'requests' | 'activity';
+type SectionId = 'dashboard' | 'events' | 'members' | 'requests' | 'activity';
 
 const SECTIONS: { id: SectionId; label: string; icon: typeof Users }[] = [
   { id: 'dashboard', label: '대시보드', icon: LayoutDashboard },
+  { id: 'events', label: '행사 심사', icon: CalendarDays },
   { id: 'members', label: '회원 관리', icon: Users },
   { id: 'requests', label: '관계자 신청', icon: ClipboardCheck },
   { id: 'activity', label: '처리 이력', icon: History },
@@ -183,7 +185,7 @@ export function AdminConsole({ isAdmin }: { isAdmin: boolean }) {
           </div>
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-black tracking-tight">관리자 콘솔</h1>
-            <p className="text-xs text-stone-300">회원 관리 · 관계자 신청 · 처리 이력</p>
+            <p className="text-xs text-stone-300">행사 심사 · 회원 관리 · 관계자 신청 · 처리 이력</p>
           </div>
         </div>
         <button
@@ -275,6 +277,12 @@ export function AdminConsole({ isAdmin }: { isAdmin: boolean }) {
             </div>
             {recent === null ? <p className="text-sm text-stone-400 py-6 text-center">불러오는 중…</p> : <ActivityList rows={recent} />}
           </div>
+        </div>
+      )}
+
+      {section === 'events' && (
+        <div className="bg-white border-2 border-stone-900 rounded-2xl p-3 sm:p-4">
+          <TicketingReviewPanel onMessage={setMessage} />
         </div>
       )}
 

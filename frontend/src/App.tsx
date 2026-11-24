@@ -1,6 +1,7 @@
 import React, { lazy, useState, useMemo } from 'react';
 import { Navbar, MainNavTab } from './components/Navbar';
 import { TicketingView } from './components/TicketingView';
+import { TicketingDetailPage } from './components/TicketingDetailPage';
 import { CategoryPills } from './components/CategoryPills';
 import { Pagination } from './components/Pagination';
 import { CategoryRemote } from './components/CategoryRemote';
@@ -12,6 +13,8 @@ import { PartnerConsole } from './components/PartnerConsole';
 import { GroupBookingRoom } from './components/GroupBookingRoom';
 import { BookingSuccessModal } from './components/BookingSuccessModal';
 import { BookingFlowModal } from './components/BookingFlowModal';
+import { MyTicketsPage } from './components/MyTicketsPage';
+import { TicketCheckinPage } from './components/TicketCheckinPage';
 import { MobileTicketModal } from './components/MobileTicketModal';
 import { CultureRecipe } from './components/CultureRecipe';
 import { AuthModal } from './components/AuthModal';
@@ -44,6 +47,7 @@ export default function Home() {
 
   // Global Tab Navigation
   const [activeTab, setActiveTab] = useState<MainNavTab>('explore');
+  const [ticketingId, setTicketingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedLocation, setSelectedLocation] = useState<string>('');
@@ -113,7 +117,7 @@ export default function Home() {
       const tabParam = params.get('tab') as MainNavTab | null;
 
       // URL 파라미터 우선, 없을 시 localStorage에서 복원
-      const savedEventId = eventParam || localStorage.getItem('popcon_last_event_id');
+      const savedEventId = eventParam || (tabParam !== 'ticketing' && localStorage.getItem('popcon_last_event_id'));
       const savedBooking =
         bookingParam === '1' ||
         bookingParam === 'true' ||
@@ -143,9 +147,10 @@ export default function Home() {
         pendingEventRef.current = { id: String(savedEventId), booking: savedBooking };
       } else if (
         tabParam &&
-        ['explore', 'calendar', 'map', 'ticketing', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch', 'admin', 'partner'].includes(tabParam)
+        ['explore', 'calendar', 'map', 'ticketing', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch', 'admin', 'partner', 'my-tickets', 'checkin'].includes(tabParam)
       ) {
         setActiveTab(tabParam);
+        if (tabParam === 'ticketing' || tabParam === 'checkin') setTicketingId(params.get('ticketingId'));
       }
     } catch (e) {
       console.error('URL 또는 상태 복원 중 오류:', e);
@@ -159,6 +164,7 @@ export default function Home() {
       const evId = p.get('event');
       const isBk = p.get('booking') === '1' || p.get('booking') === 'true';
       const tb = p.get('tab') as MainNavTab | null;
+      setTicketingId(tb === 'ticketing' || tb === 'checkin' ? p.get('ticketingId') : null);
 
       if (evId) {
         const ev = eventsRef.current.find((e) => String(e.id) === String(evId));
@@ -172,7 +178,7 @@ export default function Home() {
       setBookingFlowEvent(null);
       if (!tb) {
         setActiveTab('explore');
-      } else if (['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist'].includes(tb)) {
+      } else if (['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'my-tickets', 'checkin'].includes(tb)) {
         setActiveTab(tb);
       }
     };
@@ -216,6 +222,9 @@ export default function Home() {
         if (activeTab !== 'explore') {
           params.set('tab', activeTab);
         }
+        if ((activeTab === 'ticketing' || activeTab === 'checkin') && ticketingId) {
+          params.set('ticketingId', ticketingId);
+        }
       }
 
       const queryString = params.toString();
@@ -228,7 +237,7 @@ export default function Home() {
     } catch (e) {
       console.error('URL 동기화 중 오류:', e);
     }
-  }, [selectedEvent, bookingFlowEvent, activeTab, isHydrated]);
+  }, [selectedEvent, bookingFlowEvent, activeTab, ticketingId, isHydrated]);
 
   // Left Wing Remote Control (유저 요청: 저 영역은 내리면 왼쪽에 리모콘처럼 붙게해보자)
   const [isRemoteVisible, setIsRemoteVisible] = useState<boolean>(false);
@@ -264,14 +273,38 @@ export default function Home() {
   };
 
   const handleTabChange = (tab: MainNavTab) => {
-    if (tab !== activeTab || selectedEvent) {
+    if (tab !== activeTab || selectedEvent || ticketingId) {
       const url = new URL(window.location.href);
       url.search = '';
       if (tab !== 'explore') url.searchParams.set('tab', tab);
       window.history.pushState(null, '', url);
     }
     setSelectedEvent(null);
+    setTicketingId(null);
     setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  // [T-16] 관계자 검표 화면
+  const openCheckin = (id: string) => {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.searchParams.set('tab', 'checkin');
+    url.searchParams.set('ticketingId', id);
+    window.history.pushState(null, '', url);
+    setSelectedEvent(null);
+    setTicketingId(id);
+    setActiveTab('checkin');
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  const navigateTicketing = (id: string | null) => {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.searchParams.set('tab', 'ticketing');
+    if (id) url.searchParams.set('ticketingId', id);
+    window.history.pushState(null, '', url);
+    setTicketingId(id);
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
@@ -391,8 +424,9 @@ export default function Home() {
         }}
         onOpenOrganizerStudio={() => handleTabChange('admin')}
         onOpenTicketPocket={() => {
-          // TODO(확인 필요): 예매·티켓(T 파트) API가 생기면 내 티켓 목록으로 연결
-          alert(currentUser ? '예매한 티켓이 없어요.' : '로그인 후 확인할 수 있어요.');
+          // [T-09][T-16] 내 예매·모바일 티켓
+          if (currentUser) handleTabChange('my-tickets');
+          else { setAuthModalTab('login'); setAuthModalOpen(true); }
         }}
         onOpenSpecDrawer={() => setSpecDrawerOpen(true)}
         onSelectEventById={(id) => {
@@ -651,7 +685,21 @@ export default function Home() {
           />
         )}
 
-        {activeTab === 'ticketing' && !selectedEvent && <TicketingView />}
+        {activeTab === 'ticketing' && !selectedEvent && (ticketingId
+          ? <TicketingDetailPage key={ticketingId} ticketingId={ticketingId} signedIn={Boolean(currentUser)}
+            onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }} onBack={() => navigateTicketing(null)}
+            onOpenCheckin={currentUser?.role === 'organizer' ? () => openCheckin(ticketingId) : undefined} />
+          : <TicketingView onOpen={id => navigateTicketing(String(id))} />)}
+
+        {/* [T-09][T-10][T-16][T-21] 내 티켓 */}
+        {activeTab === 'my-tickets' && !selectedEvent && (currentUser
+          ? <MyTicketsPage />
+          : <p className="rounded-xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-600">로그인하면 예매한 티켓을 볼 수 있어요.</p>)}
+
+        {/* [T-16] 관계자 검표 */}
+        {activeTab === 'checkin' && !selectedEvent && ticketingId && (
+          <TicketCheckinPage key={ticketingId} ticketingId={ticketingId} onBack={() => navigateTicketing(ticketingId)} />
+        )}
 
         {/* ================= VIEW 4: 모임 방 (GATHERINGS / 언제 볼래) ================= */}
         {activeTab === 'gatherings' && (
@@ -724,7 +772,23 @@ export default function Home() {
         {activeTab === 'partner' && <PartnerConsole user={currentUser} />}
 
         {/* ================= VIEW 10: AI 대화 검색 ([S] 자연어 검색) ================= */}
-        {activeTab === 'aisearch' && (
+        {activeTab === 'aisearch' && !currentUser && (
+          <section className="max-w-xl mx-auto bg-white border-2 border-stone-900 rounded-3xl p-8 text-center space-y-3">
+            <h1 className="text-lg font-black text-stone-900">AI 대화 검색</h1>
+            <p className="text-sm text-stone-600">로그인하면 말하듯 물어보고 행사를 찾을 수 있어요.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthModalTab('login');
+                setAuthModalOpen(true);
+              }}
+              className="px-4 py-2 rounded-xl bg-stone-900 text-white text-sm font-bold cursor-pointer hover:bg-stone-800"
+            >
+              로그인
+            </button>
+          </section>
+        )}
+        {activeTab === 'aisearch' && currentUser && (
           <AiChatSearchView
             onOpenDetail={(target) => {
               setSelectedEvent(target);

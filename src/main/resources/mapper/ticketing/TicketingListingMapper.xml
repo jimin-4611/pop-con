@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.ticketing.mapper.TicketingListingMapper">
+    <sql id="publishedTicketing">
+        SELECT t.ticketing_id AS id, e.title, e.category, v.name AS venue, v.address,
+               e.description, e.poster_url AS image_url, e.min_price, e.max_price,
+               t.booking_opens_at AS opens_at, t.booking_closes_at AS closes_at, t.max_per_member,
+               e.start_date, e.end_date, (e.status = 'ENDED') AS ended, t.seat_layout_id AS layout_id
+          FROM ticketing t
+          JOIN event e ON e.event_id = t.event_id
+          LEFT JOIN venue v ON v.venue_id = e.venue_id
+         WHERE e.status IN ('APPROVED', 'ENDED')
+           AND e.sale_type = 'SEAT'
+    </sql>
+
+    <select id="findOpenOrUpcoming" resultType="com.popcon.ticketing.dto.TicketingListingRow">
+        <include refid="publishedTicketing"/>
+           AND e.status = 'APPROVED'
+           AND t.booking_closes_at &gt; #{now}
+         ORDER BY t.booking_opens_at, t.ticketing_id
+    </select>
+
+    <select id="findPublishedById" resultType="com.popcon.ticketing.dto.TicketingListingRow">
+        <include refid="publishedTicketing"/>
+           AND t.ticketing_id = #{id}
+    </select>
+
+    <select id="findLayoutSize" resultType="com.popcon.ticketing.dto.TicketingLayout$Size">
+        SELECT grid_columns, grid_rows FROM seat_layout WHERE layout_id = #{layoutId}
+    </select>
+
+    <select id="findSeats" resultType="com.popcon.ticketing.dto.TicketingLayout$Seat">
+        SELECT seat_id AS id, name, grid_column AS x, grid_row AS y, price
+          FROM layout_seat
+         WHERE layout_id = #{layoutId}
+         ORDER BY grid_row, grid_column
+    </select>
+
+    <select id="findFacilities" resultType="com.popcon.ticketing.dto.TicketingLayout$Facility">
+        SELECT object_id AS id, object_type AS type, name, grid_column AS x, grid_row AS y,
+               width_cells AS width, height_cells AS height
+          FROM layout_object
+         WHERE layout_id = #{layoutId}
+         ORDER BY grid_row, grid_column
+    </select>
+</mapper>

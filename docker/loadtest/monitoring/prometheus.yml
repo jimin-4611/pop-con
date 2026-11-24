@@ -1,0 +1,24 @@
+# 부하 테스트 실시간 지표 수집. k6는 remote write로 직접 밀어 넣고, 나머지는 여기서 5초마다 가져온다.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  # RabbitMQ 내장 지표 (rabbitmq_prometheus 플러그인): 큐 길이, 발행·소비 속도
+  - job_name: rabbitmq
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+
+  # NGINX stub_status → 활성 연결 수, 초당 요청 수
+  - job_name: nginx
+    static_configs:
+      - targets: ["nginx-exporter:9113"]
+
+  # Redis: 초당 명령 수, 연결 수 (대기실·세션·선점 제한)
+  - job_name: redis
+    static_configs:
+      - targets: ["redis-exporter:9121"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

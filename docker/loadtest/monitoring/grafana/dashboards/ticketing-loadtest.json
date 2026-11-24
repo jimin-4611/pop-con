@@ -1,0 +1,129 @@
+{
+  "uid": "popcon-ticketing-loadtest",
+  "title": "팝콘 티켓팅 부하 테스트",
+  "description": "k6 예매 오픈 시나리오와 NGINX·RabbitMQ·Redis 지표를 실시간으로 본다",
+  "tags": ["popcon", "loadtest", "k6"],
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "templating": {
+    "list": [
+      {
+        "name": "testid",
+        "label": "실행",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": "label_values(k6_vus, testid)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "allValue": ".*",
+        "sort": 2
+      }
+    ]
+  },
+  "panels": [
+    { "type": "row", "title": "트래픽 (k6 → 사용자 쪽에서 본 값)", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 } },
+    {
+      "type": "timeseries", "title": "동시 사용자 (VU)", "gridPos": { "h": 8, "w": 8, "x": 0, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "아직 끝나지 않은 가상 사용자 수. 대기실에서 빠져나가 예매를 끝낼수록 줄어든다",
+      "targets": [ { "refId": "A", "expr": "sum by (testid) (k6_vus{testid=~\"$testid\"})", "legendFormat": "{{testid}}" } ],
+      "fieldConfig": { "defaults": { "unit": "none", "custom": { "fillOpacity": 15 } }, "overrides": [] }
+    },
+    {
+      "type": "timeseries", "title": "초당 요청 수 (API별)", "gridPos": { "h": 8, "w": 16, "x": 8, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "트래픽이 몰렸다 빠지는 모양. 로그인 → 대기실 조회 → 좌석·선점·결제 순서로 봉우리가 생긴다",
+      "targets": [ { "refId": "A", "expr": "sum by (api) (rate(k6_http_reqs_total{testid=~\"$testid\"}[15s]))", "legendFormat": "{{api}}" } ],
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "fillOpacity": 10, "stacking": { "mode": "normal" } } }, "overrides": [] }
+    },
+    {
+      "type": "timeseries", "title": "응답 시간 p95 (API별)", "gridPos": { "h": 8, "w": 16, "x": 0, "y": 9 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "15초 구간마다 계산한 p95. 몰리는 순간 튀어 오르는지 본다",
+      "targets": [ { "refId": "A", "expr": "histogram_quantile(0.95, sum by (api) (rate(k6_http_req_duration_seconds{testid=~\"$testid\"}[15s])))", "legendFormat": "{{api}}" } ],
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "fillOpacity": 0 } }, "overrides": [] }
+    },
+    {
+      "type": "timeseries", "title": "HTTP 상태 코드 (초당)", "gridPos": { "h": 8, "w": 8, "x": 16, "y": 9 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "409 = 좌석 경쟁에서 짐(정상), 429 = 요청 제한, 5xx·0 = 오류",
+      "targets": [ { "refId": "A", "expr": "sum by (status) (rate(k6_http_reqs_total{testid=~\"$testid\"}[15s]))", "legendFormat": "{{status}}" } ],
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    },
+    { "type": "row", "title": "예매 흐름", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 17 } },
+    {
+      "type": "timeseries", "title": "예매 진행 (누적)", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 18 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "선점 성공·경쟁 패배·예매 확정·매진으로 못 산 사용자의 누적 수",
+      "targets": [
+        { "refId": "A", "expr": "sum(k6_hold_success_total{testid=~\"$testid\"})", "legendFormat": "선점 성공" },
+        { "refId": "B", "expr": "sum(k6_hold_conflict_total{testid=~\"$testid\"})", "legendFormat": "좌석 경쟁 패배(409)" },
+        { "refId": "C", "expr": "sum(k6_booking_confirmed_total{testid=~\"$testid\"})", "legendFormat": "예매 확정" },
+        { "refId": "D", "expr": "sum(k6_sold_out_users_total{testid=~\"$testid\"})", "legendFormat": "매진으로 못 삼" },
+        { "refId": "E", "expr": "sum(k6_hold_gave_up_total{testid=~\"$testid\"})", "legendFormat": "재시도 다 쓰고 포기" },
+        { "refId": "F", "expr": "sum(k6_hold_rate_limited_total{testid=~\"$testid\"})", "legendFormat": "회원 선점 제한(429)" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "none", "custom": { "fillOpacity": 0 } }, "overrides": [] }
+    },
+    {
+      "type": "timeseries", "title": "결제 클릭 → 예매 확정 시간 p95", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 18 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "PG 승인 + 아웃박스 발행 + RabbitMQ + 예매 확정까지 걸린 시간",
+      "targets": [ { "refId": "A", "expr": "histogram_quantile(0.95, sum(rate(k6_payment_to_confirm_seconds{testid=~\"$testid\"}[30s])))", "legendFormat": "p95" } ],
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    },
+    { "type": "row", "title": "서버 (NGINX · RabbitMQ · Redis)", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 26 } },
+    {
+      "type": "timeseries", "title": "NGINX 활성 연결 · 초당 요청", "gridPos": { "h": 8, "w": 8, "x": 0, "y": 27 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "nginx_connections_active", "legendFormat": "활성 연결" },
+        { "refId": "B", "expr": "rate(nginx_http_requests_total[15s])", "legendFormat": "초당 요청" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    },
+    {
+      "type": "timeseries", "title": "RabbitMQ 큐에 쌓인 메시지", "gridPos": { "h": 8, "w": 8, "x": 8, "y": 27 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "결제 결과 메시지가 확정되기를 기다리는 수. 결제가 몰릴 때 잠깐 올라갔다 0으로 돌아와야 정상",
+      "targets": [
+        { "refId": "A", "expr": "sum(rabbitmq_queue_messages_ready)", "legendFormat": "대기(ready)" },
+        { "refId": "B", "expr": "sum(rabbitmq_queue_messages_unacked)", "legendFormat": "처리 중(unacked)" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "none", "custom": { "fillOpacity": 15 } }, "overrides": [] }
+    },
+    {
+      "type": "timeseries", "title": "RabbitMQ 초당 발행 · 전달", "gridPos": { "h": 8, "w": 8, "x": 16, "y": 27 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(rabbitmq_global_messages_received_total[15s]))", "legendFormat": "발행(결제 서버 → 큐)" },
+        { "refId": "B", "expr": "sum(rate(rabbitmq_global_messages_delivered_total[15s]))", "legendFormat": "전달(큐 → Spring)" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    },
+    {
+      "type": "timeseries", "title": "Redis 초당 명령 · 연결 수", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 35 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "세션 조회, 대기실 순번, 선점 요청 제한이 모두 Redis를 쓴다",
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(redis_commands_processed_total[15s]))", "legendFormat": "초당 명령" },
+        { "refId": "B", "expr": "redis_connected_clients", "legendFormat": "연결 수" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    },
+    {
+      "type": "timeseries", "title": "대기실 대기 시간 p95", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 35 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "대기실에 들어가서 입장 허가를 받기까지. 뒤 순번일수록 길어진다 (8초마다 8명)",
+      "targets": [ { "refId": "A", "expr": "histogram_quantile(0.95, sum(rate(k6_waiting_room_seconds{testid=~\"$testid\"}[30s])))", "legendFormat": "p95" } ],
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+# [T-07] 결제 서버. DB·RabbitMQ 접속값은 compose.loadtest.yaml 환경변수로 받는다.
+server:
+  port: 8081
+
+spring:
+  datasource:
+    url: "jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT}/${MYSQL_DATABASE}?sslMode=REQUIRED&connectionTimeZone=%2B09:00&forceConnectionTimeZoneToSession=true"
+    username: "${MYSQL_USER}"
+    password: "${MYSQL_PASSWORD}"
+  rabbitmq:
+    connection-timeout: 3s
+    # 큐에 들어갔다는 브로커 확인(publisher confirm)을 받은 뒤에만 발행 완료로 바꾼다
+    publisher-confirm-type: simple
+    # 큐로 라우팅되지 못한 메시지를 반송받아 로그로 남긴다
+    publisher-returns: true
+    template:
+      mandatory: true
+
+mybatis:
+  mapper-locations: classpath*:mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: ${PAYMENT_SQL_LOG:org.apache.ibatis.logging.nologging.NoLoggingImpl}
+
+popcon:
+  # 메인 앱 → 결제 서버 내부 API 공유 비밀값. 비어 있으면 내부 API를 모두 막는다
+  internal-token: ${POPCON_INTERNAL_TOKEN:}
+  pg:
+    base-url: ${POPCON_PG_BASE_URL:http://mock-pg:8082}

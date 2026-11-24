@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { formatSeatPrice, isTicketingSeat, ticketingSeatName } from './ticketingSeat';
+import { tilePalette } from './ticketingMapPalette';
 import {
   Grid,
   Footprints,
@@ -78,6 +80,7 @@ export interface SandboxTile {
   y: number;
   type: SandboxTileType;
   label?: string;
+  seatName?: string;
   price?: number;
   capacity?: number;
   note?: string;
@@ -116,8 +119,16 @@ export interface CustomBlockDefinition {
 
 export interface CustomGridSandboxStudioProps {
   venueName?: string;
-  onSaveLayout?: (data: { tiles: SandboxTile[]; stats: any }) => void;
+  initialLayout?: SandboxLayout;
+  forTicketing?: boolean;
+  onSaveLayout?: (data: SandboxLayout) => void;
   onShowToast?: (msg: string) => void;
+}
+
+export interface SandboxLayout {
+  columns: number;
+  rows: number;
+  tiles: SandboxTile[];
 }
 
 // 20 columns x 12 rows
@@ -710,11 +721,15 @@ const PRESET_TEMPLATES = {
 
 export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = ({
   venueName = '성수 커스텀 스페이스',
+  initialLayout,
+  forTicketing = false,
   onSaveLayout,
   onShowToast,
 }) => {
+  const maxRows = forTicketing ? 50 : 35;
   // Blueprint Grid Dimensions (Dynamic Columns x Rows)
   const [gridCols, setGridCols] = useState<number>(() => {
+    if (initialLayout || forTicketing) return initialLayout?.columns ?? DEFAULT_GRID_COLS;
     if (typeof window !== 'undefined') {
       const p = new URLSearchParams(window.location.search);
       const c = p.get('cols');
@@ -724,6 +739,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
   });
 
   const [gridRows, setGridRows] = useState<number>(() => {
+    if (initialLayout || forTicketing) return initialLayout?.rows ?? DEFAULT_GRID_ROWS;
     if (typeof window !== 'undefined') {
       const p = new URLSearchParams(window.location.search);
       const r = p.get('rows');
@@ -734,6 +750,8 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
 
   // Tile Data State
   const [tiles, setTiles] = useState<SandboxTile[]>(() => {
+    if (initialLayout) return initialLayout.tiles;
+    if (forTicketing) return PRESET_TEMPLATES.blank(DEFAULT_GRID_COLS, DEFAULT_GRID_ROWS);
     if (typeof window !== 'undefined') {
       const p = new URLSearchParams(window.location.search);
       const pr = p.get('sandboxPreset');
@@ -896,8 +914,8 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
   };
 
   const expandRowsBottom = (count: number = 1) => {
-    if (gridRows + count > 35) {
-      if (onShowToast) onShowToast('⚠️ 도안 세로 최대 크기는 35칸입니다.');
+    if (gridRows + count > maxRows) {
+      if (onShowToast) onShowToast(`도안 세로 최대 크기는 ${maxRows}칸입니다.`);
       return;
     }
     pushHistory();
@@ -968,8 +986,8 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
   };
 
   const expandRowsTop = (count: number = 1) => {
-    if (gridRows + count > 35) {
-      if (onShowToast) onShowToast('⚠️ 도안 세로 최대 크기는 35칸입니다.');
+    if (gridRows + count > maxRows) {
+      if (onShowToast) onShowToast(`도안 세로 최대 크기는 ${maxRows}칸입니다.`);
       return;
     }
     pushHistory();
@@ -1015,7 +1033,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
 
   const handleSetGridDimensions = (targetCols: number, targetRows: number) => {
     const clampedCols = Math.max(8, Math.min(50, targetCols));
-    const clampedRows = Math.max(6, Math.min(35, targetRows));
+    const clampedRows = Math.max(6, Math.min(maxRows, targetRows));
 
     if (clampedCols === gridCols && clampedRows === gridRows) {
       setIsDimensionModalOpen(false);
@@ -1091,6 +1109,8 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
     return direct;
   }, [tiles, selectedTileId]);
 
+  const editingTicketingSeat = forTicketing && selectedTile != null && isTicketingSeat(selectedTile);
+
   // Statistics calculation (including custom seats & multi-tile blocks)
   const stats = useMemo(() => {
     let vipSeats = 0;
@@ -1114,19 +1134,19 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
         totalRevenue += (t.price || 0) * count;
       } else if (t.type === 'seat_vip') {
         vipSeats += t.capacity || 1;
-        totalRevenue += (t.price || 170000) * (t.capacity || 1);
+        totalRevenue += (t.price ?? 170000) * (t.capacity || 1);
       } else if (t.type === 'seat_r') {
         rSeats += t.capacity || 1;
-        totalRevenue += (t.price || 140000) * (t.capacity || 1);
+        totalRevenue += (t.price ?? 140000) * (t.capacity || 1);
       } else if (t.type === 'seat_s') {
         sSeats += t.capacity || 1;
-        totalRevenue += (t.price || 100000) * (t.capacity || 1);
+        totalRevenue += (t.price ?? 100000) * (t.capacity || 1);
       } else if (t.type === 'seat_std') {
         stdSeats += t.capacity || 1;
-        totalRevenue += (t.price || 70000) * (t.capacity || 1);
+        totalRevenue += (t.price ?? 70000) * (t.capacity || 1);
       } else if (t.type === 'seat_wheelchair') {
         wheelSeats += t.capacity || 1;
-        totalRevenue += (t.price || 50000) * (t.capacity || 1);
+        totalRevenue += (t.price ?? 50000) * (t.capacity || 1);
       } else if (
         t.type === 'path' ||
         t.type === 'path_arrow_r' ||
@@ -1219,6 +1239,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
                 isCustom: true,
                 customDefId: def.id,
                 label: def.name,
+                seatName: undefined,
                 width: w,
                 height: h,
                 isOrigin: true,
@@ -1316,6 +1337,9 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
         height: 1,
         parentOriginId: undefined,
         label: toolMeta?.label || '',
+        seatName: undefined,
+        isSeat: undefined,
+        seatGrade: undefined,
         price: toolMeta?.defaultPrice,
         capacity: toolMeta?.defaultCapacity,
       };
@@ -1327,6 +1351,13 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
   const handleMouseDown = (x: number, y: number) => {
     setIsMouseDown(true);
     paintTile(x, y);
+    if (forTicketing && activeTool.startsWith('seat_')) {
+      const tile = tileMap.get(`${x},${y}`);
+      if (tile) {
+        setSelectedTileId(tile.id);
+        setIsInspectorOpen(true);
+      }
+    }
   };
 
   const handleMouseEnter = (x: number, y: number) => {
@@ -1680,13 +1711,14 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
       );
     } else {
       // STANDARD TILE RENDERING
+      baseBg = tilePalette(tile.type) ?? baseBg;
       switch (tile.type) {
         case 'empty':
           baseBg = 'bg-stone-50/70 border-dashed border-stone-300 hover:bg-stone-100/90';
           break;
 
         case 'entrance':
-          baseBg = 'bg-emerald-500 text-white border-emerald-700 animate-pulse';
+          baseBg += ' animate-pulse';
           content = (
             <div className="flex flex-col items-center justify-center text-xs font-black leading-none">
               <DoorOpen className="w-5 h-5 mb-0.5" />
@@ -1696,7 +1728,6 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'exit':
-          baseBg = 'bg-red-500 text-white border-red-700';
           content = (
             <div className="flex flex-col items-center justify-center text-xs font-black leading-none">
               <LogOut className="w-5 h-5 mb-0.5" />
@@ -1706,67 +1737,56 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'path':
-          baseBg = 'bg-stone-200 border-stone-300 text-stone-600 hover:bg-stone-300';
+          baseBg += ' hover:bg-stone-300';
           content = <Footprints className="w-4 h-4 opacity-70" />;
           break;
 
         case 'path_arrow_r':
-          baseBg = 'bg-amber-200 border-amber-400 text-amber-900';
           content = <ArrowRight className="w-5 h-5" />;
           break;
 
         case 'path_arrow_d':
-          baseBg = 'bg-amber-200 border-amber-400 text-amber-900';
           content = <ArrowDown className="w-5 h-5" />;
           break;
 
         case 'path_arrow_l':
-          baseBg = 'bg-amber-200 border-amber-400 text-amber-900';
           content = <ArrowLeft className="w-5 h-5" />;
           break;
 
         case 'path_arrow_u':
-          baseBg = 'bg-amber-200 border-amber-400 text-amber-900';
           content = <ArrowUp className="w-5 h-5" />;
           break;
 
         case 'queue':
-          baseBg = 'bg-orange-300 border-orange-500 text-orange-950 font-mono font-bold';
+          baseBg += ' font-mono font-bold';
           content = <div className="text-[10px] font-black tracking-tight">대기선</div>;
           break;
 
         case 'wall':
-          baseBg = 'bg-stone-900 border-black text-stone-500';
           content = <div className="w-full h-full bg-stone-900" />;
           break;
 
         case 'seat_vip':
-          baseBg = 'bg-amber-400 border-amber-600 text-amber-950';
           content = <span className="text-xs font-black">VIP</span>;
           break;
 
         case 'seat_r':
-          baseBg = 'bg-purple-300 border-purple-500 text-purple-950';
           content = <span className="text-xs font-black">R</span>;
           break;
 
         case 'seat_s':
-          baseBg = 'bg-emerald-300 border-emerald-500 text-emerald-950';
           content = <span className="text-xs font-black">S</span>;
           break;
 
         case 'seat_std':
-          baseBg = 'bg-blue-200 border-blue-400 text-blue-950';
           content = <span className="text-[11px] font-bold">일반</span>;
           break;
 
         case 'seat_wheelchair':
-          baseBg = 'bg-cyan-200 border-cyan-500 text-cyan-950';
           content = <span className="text-base">♿</span>;
           break;
 
         case 'booth_merch':
-          baseBg = 'bg-rose-400 border-rose-600 text-white';
           content = (
             <div className="flex flex-col items-center justify-center leading-none">
               <Store className="w-4 h-4 mb-0.5" />
@@ -1776,7 +1796,6 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'booth_photo':
-          baseBg = 'bg-yellow-400 border-yellow-600 text-stone-950';
           content = (
             <div className="flex flex-col items-center justify-center leading-none">
               <Camera className="w-4 h-4 mb-0.5" />
@@ -1786,30 +1805,38 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           break;
 
         case 'booth_kiosk':
-          baseBg = 'bg-indigo-300 border-indigo-600 text-indigo-950';
           content = <span className="text-[11px] font-black">발권기</span>;
           break;
 
         case 'cafe_table':
-          baseBg = 'bg-amber-300 border-amber-600 text-amber-950 rounded-full scale-90';
+          baseBg += ' rounded-full scale-90';
           content = <Coffee className="w-4 h-4" />;
           break;
 
         case 'stage':
-          baseBg = 'bg-purple-950 border-amber-400 text-amber-300';
           content = <Mic2 className="w-4 h-4 text-amber-400" />;
           break;
 
         case 'booth_gacha':
-          baseBg = 'bg-pink-300 border-pink-500 text-pink-950';
           content = <Gift className="w-4 h-4" />;
           break;
 
         case 'restroom':
-          baseBg = 'bg-slate-300 border-slate-500 text-slate-800';
           content = <span className="text-[11px] font-bold">WC</span>;
           break;
       }
+    }
+
+    const showSeatInfo = forTicketing && isTicketingSeat(tile);
+    const seatName = showSeatInfo ? ticketingSeatName(tile) : '';
+    const seatPrice = showSeatInfo ? formatSeatPrice(tile.price ?? 0) : '';
+    if (showSeatInfo) {
+      content = (
+        <span className="block w-full min-w-0 px-0.5 text-center text-[9px] leading-tight">
+          <span className="block truncate font-bold">{seatName}</span>
+          <span className="block truncate tabular-nums">{seatPrice}</span>
+        </span>
+      );
     }
 
     return (
@@ -1826,7 +1853,8 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
         className={`border transition-all flex items-center justify-center select-none cursor-pointer relative rounded-lg overflow-hidden ${baseBg} ${
           isSelected ? 'ring-4 ring-amber-500 z-10 scale-[1.02]' : 'hover:scale-[1.01]'
         }`}
-        title={`[${tile.x}, ${tile.y}] ${tile.label || tile.type} (${w}×${h})`}
+        title={showSeatInfo ? `[${tile.x}, ${tile.y}] ${seatName} · ${seatPrice}`
+          : `[${tile.x}, ${tile.y}] ${tile.label || tile.type} (${w}×${h})`}
       >
         {content}
 
@@ -1942,13 +1970,13 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
           <button
             type="button"
             onClick={() => {
-              if (onSaveLayout) onSaveLayout({ tiles, stats });
-              if (onShowToast) onShowToast('💾 배치도가 저장되었습니다.');
+              if (onSaveLayout) onSaveLayout({ tiles, columns: gridCols, rows: gridRows });
+              else if (onShowToast) onShowToast('💾 배치도가 저장되었습니다.');
             }}
             className="h-8 flex items-center gap-1.5 px-3.5 text-xs font-bold bg-stone-900 hover:bg-stone-800 text-white rounded-lg cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
-            <span>저장</span>
+            <span>{forTicketing ? '배치 적용' : '저장'}</span>
           </button>
         </div>
       </div>
@@ -2136,7 +2164,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
               <div className="flex items-center gap-2 min-w-0">
                 {selectedTile.emoji && <span className="text-lg">{selectedTile.emoji}</span>}
                 <span className="text-sm font-bold text-stone-900 truncate">
-                  {selectedTile.label || '블록 속성'}
+                  {editingTicketingSeat ? ticketingSeatName(selectedTile) : selectedTile.label || '블록 속성'}
                 </span>
               </div>
               <button
@@ -2149,7 +2177,26 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
             </div>
 
             <div className="p-4 space-y-4 text-xs">
-              <div>
+              {editingTicketingSeat ? (
+                <>
+                  <label className="block space-y-1 font-semibold text-stone-700">
+                    <span>좌석명</span>
+                    <input type="text" maxLength={50} value={selectedTile.seatName ?? ''}
+                      placeholder={ticketingSeatName(selectedTile)}
+                      onChange={event => handleUpdateSelectedTile({ seatName: event.target.value })}
+                      className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 text-sm font-normal" />
+                  </label>
+                  <label className="block space-y-1 font-semibold text-stone-700">
+                    <span>좌석 가격 (원)</span>
+                    <input type="number" min={0} max={2_147_483_647} step={1} value={selectedTile.price ?? ''}
+                      placeholder="0" onChange={event => {
+                        const price = event.target.valueAsNumber;
+                        handleUpdateSelectedTile({ price: Number.isNaN(price) ? undefined : price });
+                      }}
+                      className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 text-sm font-normal" />
+                  </label>
+                </>
+              ) : <div>
                 <label className="block text-[11px] font-semibold text-stone-500 mb-1">이름</label>
                 <input
                   type="text"
@@ -2157,7 +2204,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
                   onChange={(e) => handleUpdateSelectedTile({ label: e.target.value })}
                   className="w-full px-2.5 py-1.5 border border-stone-300 rounded-lg text-sm focus:outline-none focus:border-stone-900"
                 />
-              </div>
+              </div>}
 
               <div>
                 <label className="block text-[11px] font-semibold text-stone-500 mb-1">크기 (가로 × 세로)</label>
@@ -2184,7 +2231,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 cursor-pointer">
+              {!editingTicketingSeat && <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={!!selectedTile.isSeat}
@@ -2192,9 +2239,9 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
                   className="w-4 h-4"
                 />
                 <span className="font-semibold text-stone-700">유료 좌석으로 판매</span>
-              </label>
+              </label>}
 
-              {selectedTile.isSeat && (
+              {!editingTicketingSeat && selectedTile.isSeat && (
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[11px] font-semibold text-stone-500 mb-1">등급</label>
@@ -2281,7 +2328,7 @@ export const CustomGridSandboxStudio: React.FC<CustomGridSandboxStudioProps> = (
               {(
                 [
                   { label: '가로', value: customTargetCols, set: setCustomTargetCols, min: 8, max: 50 },
-                  { label: '세로', value: customTargetRows, set: setCustomTargetRows, min: 6, max: 35 },
+                  { label: '세로', value: customTargetRows, set: setCustomTargetRows, min: 6, max: maxRows },
                 ] as const
               ).map((f) => (
                 <div key={f.label}>

@@ -1,0 +1,59 @@
+import { apiFetch } from './http';
+
+/** [T-06][T-07][T-08] 좌석 선점 → 결제 요청 → 예매 확정 대기 API */
+
+export type SeatState = 'AVAILABLE' | 'HOLD' | 'BOOKED';
+
+export interface SeatStatus {
+  seatId: number;
+  status: SeatState;
+}
+
+/** 서버 시각은 Asia/Seoul 기준 LocalDateTime 문자열 (오프셋 없음) */
+export interface HoldResponse {
+  reservationId: number;
+  totalAmount: number;
+  holdExpiresAt: string;
+  serverNow: string;
+  seatIds: number[];
+  /** 이 시각이 지나면 취소할 수 없다 (공연 시작 24시간 전). 지났으면 결제 전에 동의를 받는다 */
+  cancelDeadline: string;
+}
+
+export type DisplayStatus = 'HOLDING' | 'CONFIRMING' | 'CONFIRMED' | 'FAILED' | 'EXPIRED' | 'CANCELLED';
+
+export interface ReservationStatus {
+  reservationId: number;
+  displayStatus: DisplayStatus;
+  reservationStatus: string;
+  paymentStatus: string | null;
+  totalAmount: number;
+  holdExpiresAt: string | null;
+  serverNow: string;
+}
+
+export function fetchSeatStatuses(ticketingId: string, signal?: AbortSignal) {
+  return apiFetch<SeatStatus[]>(`/api/ticketing/${encodeURIComponent(ticketingId)}/seats`, { signal });
+}
+
+export function holdSeats(ticketingId: string, seatIds: number[]) {
+  return apiFetch<HoldResponse>(`/api/ticketing/${encodeURIComponent(ticketingId)}/holds`, {
+    method: 'POST', body: JSON.stringify({ seatIds }),
+  });
+}
+
+export function requestPayment(reservationId: number, agreeNoCancel: boolean) {
+  return apiFetch<ReservationStatus>(`/api/ticketing/reservations/${reservationId}/payment`, {
+    method: 'POST', body: JSON.stringify({ agreeNoCancel }),
+  });
+}
+
+export function fetchReservationStatus(reservationId: number, signal?: AbortSignal) {
+  return apiFetch<ReservationStatus>(`/api/ticketing/reservations/${reservationId}`, { signal });
+}
+
+/** 서버가 준 만료 시각까지 남은 시간을 이 브라우저 시계 기준 마감 시각으로 바꾼다 (PC 시계가 틀려도 영향 없음) */
+export function localDeadline(expiresAt: string | null, serverNow: string) {
+  if (!expiresAt) return null;
+  return Date.now() + (Date.parse(expiresAt) - Date.parse(serverNow));
+}

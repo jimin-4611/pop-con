@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
 
-export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch' | 'admin' | 'partner';
+export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch' | 'admin' | 'partner' | 'my-tickets' | 'checkin';
 
 interface NavbarProps {
   activeTab: MainNavTab;
@@ -447,7 +447,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </span>
                   </button>
                 </li>
-                <li>
+                {/* [S] AI 대화 검색은 로그인한 회원에게만 보인다 */}
+                {currentUser && <li>
                   <button
                     onClick={() => handleNavigate('aisearch')}
                     className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
@@ -467,7 +468,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       말하듯 물어보면 조건에 맞는 행사 찾기
                     </span>
                   </button>
-                </li>
+                </li>}
               </ul>
             </div>
 

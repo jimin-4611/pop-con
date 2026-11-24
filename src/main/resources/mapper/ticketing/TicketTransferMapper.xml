@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [T-21] 정가 지정 양도. 레코드 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.ticketing.mapper.TicketTransferMapper">
+
+    <sql id="transferColumns">
+        transfer_id, ticket_id, sender_member_id, recipient_member_id, price, status, expires_at, accepted_at
+    </sql>
+
+    <select id="findRecipient" resultType="com.popcon.ticketing.mapper.TicketTransferMapper$Recipient">
+        SELECT member_id, status, email_verified, nickname FROM member WHERE login_id = #{loginId}
+    </select>
+
+    <select id="findTicketEvent" resultType="com.popcon.ticketing.mapper.TicketTransferMapper$TicketEvent">
+        SELECT e.event_id, e.owner_member_id, tg.max_per_member,
+               COALESCE(tg.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at,
+               COALESCE(tg.show_ends_at, TIMESTAMP(e.end_date + INTERVAL 1 DAY)) AS show_ends_at
+          FROM event e
+          JOIN ticketing tg ON tg.event_id = e.event_id
+         WHERE e.event_id = #{eventId}
+    </select>
+
+    <select id="findUnitPrice" resultType="java.lang.Integer">
+        SELECT unit_price FROM reservation_item WHERE reservation_item_id = #{reservationItemId}
+    </select>
+
+    <insert id="insertTransfer" useGeneratedKeys="true" keyProperty="transferId" keyColumn="transfer_id">
+        INSERT INTO ticket_transfer (ticket_id, sender_member_id, recipient_member_id, price, status, expires_at)
+        VALUES (#{ticketId}, #{senderMemberId}, #{recipientMemberId}, #{price}, 'PENDING', #{expiresAt})
+    </insert>
+
+    <select id="lockTransfer" resultType="com.popcon.ticketing.mapper.TicketTransferMapper$TransferRow">
+        SELECT <include refid="transferColumns"/> FROM ticket_transfer WHERE transfer_id = #{transferId} FOR UPDATE
+    </select>
+
+    <select id="lockTransferSkipLocked" resultType="com.popcon.ticketing.mapper.TicketTransferMapper$TransferRow">
+        SELECT <include refid="transferColumns"/> FROM ticket_transfer WHERE transfer_id = #{transferId}
+           FOR UPDATE SKIP LOCKED
+    </select>
+
+    <update id="updateStatus">
+        UPDATE ticket_transfer
+           SET status = #{to},
+               accepted_at = CASE WHEN #{to} = 'PAYING' THEN #{now} ELSE accepted_at END,
+               completed_at = CASE WHEN #{to} IN ('PENDING', 'PAYING') THEN completed_at ELSE #{now} END
+         WHERE transfer_id = #{transferId} AND status = #{from}
+    </update>
+
+    <update id="complete">
+        UPDATE ticket_transfer
+           SET status = 'COMPLETED', new_reservation_id = #{newReservationId}, new_ticket_id = #{newTicketId},
+               completed_at = #{now}
+         WHERE transfer_id = #{transferId} AND status = 'PAYING'
+    </update>
+
+    <select id="findItemReservationId" resultType="java.lang.Long">
+        SELECT reservation_id FROM reservation_item WHERE reservation_item_id = #{reservationItemId}
+    </select>
+
+    <select id="countRefunds" resultType="int">
+        SELECT COUNT(*) FROM payment_refund WHERE transfer_id = #{transferId} AND reason = #{reason}
+    </select>
+
+    <select id="lockSenderItem" resultType="com.popcon.ticketing.mapper.TicketTransferMapper$SenderItem">
+        SELECT reservation_item_id, reservation_id, layout_id, seat_id, unit_price, status
+          FROM reservation_item
+         WHERE reservation_item_id = #{reservationItemId}
+           FOR UPDATE
+    </select>
+
+    <update id="cancelItem">
+        UPDATE reservation_item SET status = 'CANCELLED'
+         WHERE reservation_item_id = #{reservationItemId} AND status = 'CONFIRMED'
+    </update>
+
+    <select id="countConfirmedItems" resultType="int">
+        SELECT COUNT(*) FROM reservation_item WHERE reservation_id = #{reservationId} AND status = 'CONFIRMED'
+    </select>
+
+    <insert id="insertConfirmedReservation" useGeneratedKeys="true" keyProperty="holder.id" keyColumn="reservation_id">
+        INSERT INTO reservation (member_id, event_id, status, total_amount)
+        VALUES (#{memberId}, #{eventId}, 'CONFIRMED', #{amount})
+    </insert>
+
+    <insert id="insertConfirmedItem" useGeneratedKeys="true" keyProperty="holder.id" keyColumn="reservation_item_id">
+        INSERT INTO reservation_item (reservation_id, event_id, layout_id, seat_id, unit_price, status)
+        VALUES (#{reservationId}, #{eventId}, #{layoutId}, #{seatId}, #{unitPrice}, 'CONFIRMED')
+    </insert>
+
+    <select id="findPaymentId" resultType="java.lang.Long">
+        SELECT payment_id FROM payment
+         WHERE order_type = #{orderType} AND order_id = #{orderId} AND status = 'APPROVED'
+    </select>
+
+    <select id="findPaymentStatus" resultType="string">
+        SELECT status FROM payment WHERE order_type = #{orderType} AND order_id = #{orderId}
+    </select>
+
+    <sql id="viewSelect">
+        SELECT tt.transfer_id, tt.ticket_id, tt.status, tt.price, tt.expires_at,
+               tt.sender_member_id, sm.nickname AS sender_nickname,
+               tt.recipient_member_id, rm.nickname AS recipient_nickname,
+               e.title AS event_title, s.name AS seat_name,
+               COALESCE(tg.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at,
+               p.status AS payment_status, tt.new_ticket_id
+          FROM ticket_transfer tt
+          JOIN ticket tk ON tk.ticket_id = tt.ticket_id
+          JOIN event e ON e.event_id = tk.event_id
+          JOIN ticketing tg ON tg.event_id = e.event_id
+          JOIN layout_seat s ON s.seat_id = tk.seat_id
+          JOIN member sm ON sm.member_id = tt.sender_member_id
+          JOIN member rm ON rm.member_id = tt.recipient_member_id
+          LEFT JOIN payment p ON p.order_type = 'TRANSFER' AND p.order_id = tt.transfer_id
+    </sql>
+
+    <select id="findView" resultType="com.popcon.ticketing.mapper.TicketTransferMapper$TransferView">
+        <include refid="viewSelect"/>
+         WHERE tt.transfer_id = #{transferId}
+    </select>
+
+    <select id="findIncoming" resultType="com.popcon.ticketing.mapper.TicketTransferMapper$TransferView">
+        <include refid="viewSelect"/>
+         WHERE tt.recipient_member_id = #{memberId} AND tt.status IN ('PENDING', 'PAYING')
+         ORDER BY tt.transfer_id DESC
+    </select>
+
+    <select id="findExpired" resultType="long">
+        SELECT tt.transfer_id
+          FROM ticket_transfer tt
+          LEFT JOIN payment p ON p.order_type = 'TRANSFER' AND p.order_id = tt.transfer_id
+         WHERE (tt.expires_at &lt;= #{now}
+                AND (tt.status = 'PENDING' OR (tt.status = 'PAYING' AND (p.payment_id IS NULL OR p.status = 'FAILED'))))
+            -- 수락만 하고 결제 서버까지 못 간 건은 결제 제한 시간이 지나면 수락 대기로 되돌린다
+            OR (tt.status = 'PAYING' AND p.payment_id IS NULL AND tt.accepted_at &lt;= #{staleBefore})
+         ORDER BY tt.transfer_id
+         LIMIT #{limit}
+    </select>
+</mapper>
