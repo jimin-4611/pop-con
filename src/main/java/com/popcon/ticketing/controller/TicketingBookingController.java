@@ -39,8 +39,7 @@ public class TicketingBookingController {
     @GetMapping("/api/ticketing/{ticketingId}/seats")
     public ResponseEntity<List<SeatStatus>> seats(@PathVariable("ticketingId") long ticketingId,
                                                   @AuthenticationPrincipal LoginMember member) {
-        memberId(member);
-        return noStore(seatHoldService.seatStatuses(ticketingId));
+        return noStore(seatHoldService.seatStatuses(ticketingId, memberId(member)));
     }
 
     @PostMapping("/api/ticketing/{ticketingId}/holds")

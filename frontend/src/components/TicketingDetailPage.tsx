@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, ScanLine, Ticket } from 'lucide-react';
 import { fetchTicketingDetail } from '../api/ticketing';
+import { fetchTicketingWaitingStatus } from '../api/ticketingWaitingRoom';
 import { categoryName, priceLabel } from './ticketingDisplay';
 import { TicketingLayoutInfo } from './TicketingLayoutInfo';
 import { TicketingBookingFlow } from './TicketingBookingFlow';
@@ -29,6 +30,7 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
   const [retry, setRetry] = useState(0);
   const [waitingRoomOpen, setWaitingRoomOpen] = useState(false);
   const [admitted, setAdmitted] = useState(false);
+  const [checkingAdmission, setCheckingAdmission] = useState(false);
   const handleAdmitted = useCallback(() => {
     setWaitingRoomOpen(false);
     setAdmitted(true);
@@ -79,6 +81,30 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
       : now < Date.parse(event.opensAt) ? 'upcoming' : 'open'
     : null;
 
+  // [T-18] 새로고침 후에도 서버가 보관한 입장 권한으로 좌석 화면을 복구한다.
+  useEffect(() => {
+    if (!signedIn || state !== 'open') {
+      setAdmitted(false);
+      setCheckingAdmission(false);
+      if (!signedIn) setWaitingRoomOpen(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setCheckingAdmission(true);
+    fetchTicketingWaitingStatus(ticketingId, controller.signal)
+      .then(status => {
+        if (!controller.signal.aborted && status.state === 'ADMITTED') handleAdmitted();
+      })
+      .catch(() => {
+        // 자동 확인에 실패하면 예매 버튼으로 대기실에 다시 요청할 수 있다.
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCheckingAdmission(false);
+      });
+    return () => controller.abort();
+  }, [ticketingId, signedIn, state, handleAdmitted]);
+
   if (admitted && signedIn && event && state === 'open') {
     return (
       <article className="space-y-5 pb-8">
@@ -126,10 +152,10 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
               <dd><time dateTime={event.closesAt}>{dateTime.format(new Date(event.closesAt))}</time></dd>
             </dl>
             <div className="space-y-2 border-t border-stone-100 pt-4">
-              <button type="button" disabled={state !== 'open'} onClick={() => signedIn ? setWaitingRoomOpen(true) : onLogin()}
+              <button type="button" disabled={state !== 'open' || checkingAdmission} onClick={() => signedIn ? setWaitingRoomOpen(true) : onLogin()}
                 className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-3 text-sm font-bold text-white hover:bg-stone-700 disabled:cursor-default disabled:bg-stone-100 disabled:text-stone-500">
                 <Ticket size={16} />
-                {state === 'closed' ? '판매 종료' : state === 'upcoming' ? '오픈 예정' : '예매하기'}
+                {state === 'closed' ? '판매 종료' : state === 'upcoming' ? '오픈 예정' : checkingAdmission ? '입장 확인 중…' : '예매하기'}
               </button>
               {onOpenCheckin && (
                 <button type="button" onClick={onOpenCheckin}

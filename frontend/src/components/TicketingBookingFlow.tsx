@@ -23,6 +23,10 @@ type Stage =
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : '요청을 처리하지 못했어요.';
 
+function requiresReentry(error: unknown) {
+  return error instanceof ApiError && error.status === 403 && error.message.includes('대기실');
+}
+
 function formatRemaining(ms: number) {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -55,13 +59,17 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
 
   // 좌석 고르는 동안 다른 사람이 가져간 좌석을 주기적으로 반영
   useEffect(() => {
-    if (stage.kind !== 'select') return;
+    if (stage.kind !== 'select' || needsReentry) return;
     const controller = new AbortController();
-    const load = () => refreshSeats(controller.signal).catch(() => undefined);
+    const load = () => refreshSeats(controller.signal).catch(error => {
+      if (controller.signal.aborted || !requiresReentry(error)) return;
+      setMessage(errorMessage(error));
+      setNeedsReentry(true);
+    });
     load();
     const timer = setInterval(load, SEAT_REFRESH_MS);
     return () => { controller.abort(); clearInterval(timer); };
-  }, [stage.kind, refreshSeats]);
+  }, [stage.kind, needsReentry, refreshSeats]);
 
   // 선점 남은 시간 표시
   useEffect(() => {
@@ -113,8 +121,8 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
       });
     } catch (error) {
       setMessage(errorMessage(error));
-      if (error instanceof ApiError && error.status === 403 && errorMessage(error).includes('대기실')) setNeedsReentry(true);
-      refreshSeats().catch(() => undefined);
+      if (requiresReentry(error)) setNeedsReentry(true);
+      else refreshSeats().catch(() => undefined);
     } finally {
       setBusy(false);
     }

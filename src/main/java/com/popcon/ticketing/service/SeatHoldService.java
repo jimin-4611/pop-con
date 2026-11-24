@@ -15,7 +15,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * [T-06] 좌석 선점. Redis로 빠르게 거른 뒤(요청 빈도, 입장 토큰) DB 트랜잭션에서 좌석을 잠근다.
+ * [T-06] 좌석 선점. Redis로 빠르게 거른 뒤(요청 빈도, 대기실 입장 상태) DB 트랜잭션에서 좌석을 잠근다.
  * DB 트랜잭션 전에 거르므로 커넥션을 잡지 않고 돌려보내는 요청이 많아진다.
  */
 @Service
@@ -34,9 +34,10 @@ public class SeatHoldService {
         this.writer = writer;
     }
 
-    public List<SeatStatus> seatStatuses(long ticketingId) {
-        return mapper.findSeatStatuses(openTicketing(ticketingId, LocalDateTime.now(Policy.ZONE)).layoutId(),
-                LocalDateTime.now(Policy.ZONE));
+    public List<SeatStatus> seatStatuses(long ticketingId, long memberId) {
+        requireAdmission(ticketingId, memberId, System.currentTimeMillis());
+        LocalDateTime now = LocalDateTime.now(Policy.ZONE);
+        return mapper.findSeatStatuses(openTicketing(ticketingId, now).layoutId(), now);
     }
 
     public HoldResponse hold(long ticketingId, long memberId, List<Long> requestedSeatIds) {
@@ -45,13 +46,11 @@ public class SeatHoldService {
             throw new BookingException(HttpStatus.TOO_MANY_REQUESTS,
                     "좌석 선택 요청이 너무 잦아요. " + Policy.HOLD_RATE_LIMIT_WINDOW_SECONDS + "초 뒤에 다시 시도해 주세요.");
         }
+        requireAdmission(ticketingId, memberId, nowMillis);
         LocalDateTime now = LocalDateTime.now(Policy.ZONE);
         BookingTicketing ticketing = openTicketing(ticketingId, now);
         if (ticketing.ownerMemberId() != null && ticketing.ownerMemberId() == memberId) {
             throw new BookingException(HttpStatus.FORBIDDEN, "자기 행사는 예매할 수 없어요.");
-        }
-        if (!waitingRoom.isAdmitted(ticketingId, memberId, nowMillis)) {
-            throw new BookingException(HttpStatus.FORBIDDEN, "입장 시간이 지났어요. 대기실에서 다시 입장해 주세요.");
         }
         List<Long> seatIds = requestedSeatIds == null ? List.of()
                 : requestedSeatIds.stream().distinct().sorted().toList();
@@ -63,6 +62,12 @@ public class SeatHoldService {
                     "한 번에 최대 " + ticketing.maxPerMember() + "매까지 선택할 수 있어요.");
         }
         return writer.hold(ticketing, memberId, seatIds, now);
+    }
+
+    private void requireAdmission(long ticketingId, long memberId, long nowMillis) {
+        if (!waitingRoom.isAdmitted(ticketingId, memberId, nowMillis)) {
+            throw new BookingException(HttpStatus.FORBIDDEN, "입장 시간이 지났어요. 대기실에서 다시 입장해 주세요.");
+        }
     }
 
     private BookingTicketing openTicketing(long ticketingId, LocalDateTime now) {

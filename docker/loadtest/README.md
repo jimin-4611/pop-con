@@ -8,7 +8,7 @@
 |---|---|
 | `nginx` | 브라우저 요청을 Spring A·B·C로 분산, IP별 요청 빈도 제한 |
 | `spring-a` `spring-b` `spring-c` | 같은 이미지. 로그인, 대기실(T-18), 좌석 선점(T-06), 결제 요청(T-07), 예매 확정(T-08) |
-| `redis` | 로그인 세션 공유, 대기실 순번·입장 토큰, 회원별 선점 요청 횟수 |
+| `redis` | 로그인 세션 공유, 대기실 순번·입장 만료 시각, 회원별 선점 요청 횟수 |
 | `mysql` | 좌석·예매 데이터, 결제 승인 기록, 아웃박스 |
 | `payment` | PG 테스트 승인 요청, 승인 결과 저장, 아웃박스 발행·재시도, 결과 불명확 건 재확인 |
 | `rabbitmq` | 승인 결과를 지속성 큐에 보관하고 Spring에 전달 |
@@ -72,7 +72,7 @@ node docker/loadtest/scripts/verify-ticketing.mjs --chaos
 
 ## 정적 파일 캐시와 이미지 빌드
 
-- **NGINX 정적 캐시**: `/popspot/assets/`(파일 이름에 해시가 붙은 js·css)는 NGINX에 7일, 브라우저에 1년(`immutable`) 캐시합니다. 해시 없는 이미지·파비콘은 1시간, `index.html`은 NGINX에서만 10초 캐시합니다. 응답 헤더 `X-Cache-Status`로 HIT/MISS를 볼 수 있습니다.
+- **NGINX 정적 캐시**: Spring과 동일한 Vite 빌드의 `/popspot/assets/` 파일을 NGINX 이미지에 포함합니다. NGINX가 직접 응답하고 브라우저는 해시 파일을 1년(`immutable`) 캐시합니다. `X-Popcon-Static: nginx`로 직접 응답을 확인할 수 있습니다. 해시 없는 이미지·파비콘의 기존 1시간 프록시 캐시는 유지하고, `index.html`은 최신 빌드의 파일명을 받도록 Spring으로 전달합니다.
 - **압축은 한 번만**: Spring(`cluster` 프로필)이 gzip으로 압축하고 NGINX는 압축본을 캐시해 그대로 내보냅니다. gzip을 못 받는 클라이언트에는 NGINX가 풀어서 줍니다.
 - **캐시 유지**: 캐시 폴더가 `nginx-cache` 볼륨이라 NGINX 컨테이너를 다시 만들어도 남습니다.
 - **이미지는 한 번만 빌드**: `spring-a`가 빌드한 이미지를 B·C가 같이 쓰고, `payment`가 빌드한 이미지를 `mock-pg`가 같이 씁니다.

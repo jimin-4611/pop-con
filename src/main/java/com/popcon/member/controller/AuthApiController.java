@@ -112,7 +112,8 @@ public class AuthApiController {
 
     /** 현재 로그인 회원. 로그인 전이면 204 */
     @GetMapping("/me")
-    public ResponseEntity<MeResponse> me(@AuthenticationPrincipal LoginMember loginMember) {
+    public ResponseEntity<MeResponse> me(@AuthenticationPrincipal LoginMember loginMember,
+                                         HttpServletRequest request, HttpServletResponse response) {
         if (loginMember == null) {
             return ResponseEntity.noContent().build();
         }
@@ -121,7 +122,7 @@ public class AuthApiController {
             return ResponseEntity.noContent().build();
         }
         if (member.isEmailVerified()) {
-            loginMember.markEmailVerified();
+            saveVerifiedSession(loginMember, request, response);
         }
         return ResponseEntity.ok(meOf(member));
     }
@@ -229,18 +230,20 @@ public class AuthApiController {
      */
     @PostMapping("/verify-email")
     public Map<String, String> verifyEmail(@RequestBody VerifyRequest body,
-                                           @AuthenticationPrincipal LoginMember loginMember) {
+                                           @AuthenticationPrincipal LoginMember loginMember,
+                                           HttpServletRequest request, HttpServletResponse response) {
         VerifyResult result = verificationService.verifySignup(body.token());
         if (loginMember != null && (result == VerifyResult.VERIFIED || result == VerifyResult.ALREADY_VERIFIED)
                 && loginMember.getMemberId().equals(verificationService.findMemberIdByToken(body.token()))) {
-            loginMember.markEmailVerified();
+            saveVerifiedSession(loginMember, request, response);
         }
         return Map.of("result", result.name());
     }
 
     /** [M-10] 인증 메일 다시 받기 (로그인 필요) */
     @PostMapping("/verify-email/resend")
-    public ResponseEntity<?> resend(@AuthenticationPrincipal LoginMember loginMember) {
+    public ResponseEntity<?> resend(@AuthenticationPrincipal LoginMember loginMember,
+                                    HttpServletRequest request, HttpServletResponse response) {
         if (loginMember == null) {
             return error(HttpStatus.UNAUTHORIZED, "로그인이 필요해요.");
         }
@@ -249,13 +252,20 @@ public class AuthApiController {
             case SENT -> ResponseEntity.ok(Map.of("result", result.name(),
                     "message", "인증 메일을 다시 보냈습니다. 이전에 받은 링크는 더 이상 쓸 수 없습니다."));
             case ALREADY_VERIFIED -> {
-                loginMember.markEmailVerified();
+                saveVerifiedSession(loginMember, request, response);
                 yield ResponseEntity.ok(Map.of("result", result.name(), "message", "이미 이메일 인증을 마쳤습니다."));
             }
             case TOO_SOON -> error(HttpStatus.TOO_MANY_REQUESTS, "방금 메일을 보냈습니다. "
                     + verificationService.resendWaitSeconds(loginMember.getMemberId()) + "초 뒤에 다시 시도해 주세요.");
             case NOT_ALLOWED -> error(HttpStatus.FORBIDDEN, "인증 메일을 보낼 수 없는 계정입니다.");
         };
+    }
+
+    /** [M-10] Redis 세션에서 인증 상태가 바뀐 경우에만 SecurityContext를 다시 저장한다. */
+    private void saveVerifiedSession(LoginMember member, HttpServletRequest request, HttpServletResponse response) {
+        if (member.isEmailVerified()) return;
+        member.markEmailVerified();
+        securityContextRepository.saveContext(SecurityContextHolder.getContext(), request, response);
     }
 
     /** M-01 비밀번호 규칙: 8자 이상, 영문·숫자·특수문자 중 2종 이상 (기능설계서 5-1) */

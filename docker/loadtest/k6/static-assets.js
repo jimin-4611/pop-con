@@ -8,6 +8,7 @@ import { Counter } from 'k6/metrics';
 const BASE = __ENV.BASE_URL || 'http://127.0.0.1:8090';
 const springHits = new Counter('spring_hits');
 const cacheHits = new Counter('nginx_cache_hits');
+const staticHits = new Counter('nginx_static_hits');
 
 export const options = {
   scenarios: {
@@ -27,6 +28,7 @@ const params = (api) => ({ headers: { 'Accept-Encoding': 'gzip, deflate, br' }, 
 function count(res) {
   if (res.headers['X-Upstream']) springHits.add(1);
   if (res.headers['X-Cache-Status'] === 'HIT') cacheHits.add(1);
+  if (res.headers['X-Popcon-Static'] === 'nginx') staticHits.add(1);
 }
 
 export function setup() {

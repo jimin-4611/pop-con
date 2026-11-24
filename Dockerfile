@@ -8,6 +8,10 @@ COPY frontend/public/ public/
 COPY frontend/src/ src/
 RUN npm run build
 
+# [T-18] Spring HTML과 같은 Vite 빌드에서 만든 해시 파일을 NGINX에 넣는다.
+FROM nginx:1.29-alpine AS nginx
+COPY --from=frontend /workspace/frontend/dist/assets/ /usr/share/nginx/html/popspot/assets/
+
 FROM eclipse-temurin:21-jdk-jammy AS build
 WORKDIR /workspace
 
