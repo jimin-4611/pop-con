@@ -9,7 +9,7 @@ import org.springframework.session.data.redis.config.annotation.web.http.EnableR
  * NGINX가 요청을 A·B·C 중 아무 데나 보내도 로그인이 유지된다. 기본 프로필은 서버 메모리 세션 그대로다.
  */
 @Configuration
-@Profile("cluster")
+@Profile({"cluster", "local-db"})
 @EnableRedisHttpSession(redisNamespace = "popcon:session", maxInactiveIntervalInSeconds = 1800)
 public class ClusterSessionConfig {
 }

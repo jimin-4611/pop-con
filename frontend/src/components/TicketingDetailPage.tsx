@@ -113,11 +113,16 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
           <ArrowLeft size={16} /> 티켓팅 상세
         </button>
         <div>
-          <h1 className="text-2xl font-black">좌석 지정</h1>
+          <h1 className="text-2xl font-black">{detail?.bookingEnabled ? '좌석 지정' : '좌석 배치도'}</h1>
           <p className="mt-1 break-words text-sm text-stone-600">{event.title} · 1인 {event.maxPerMember}매</p>
         </div>
-        <TicketingBookingFlow ticketingId={ticketingId} layout={detail?.layout ?? null} maxPerMember={event.maxPerMember}
-          onReenter={() => { setAdmitted(false); setWaitingRoomOpen(true); }} />
+        {detail?.bookingEnabled
+          ? <TicketingBookingFlow ticketingId={ticketingId} layout={detail.layout} maxPerMember={event.maxPerMember}
+              onReenter={() => { setAdmitted(false); setWaitingRoomOpen(true); }} />
+          : <>
+              <p className="text-sm text-stone-600">이 환경에서는 좌석 배치도를 볼 수 있어요.</p>
+              <TicketingLayoutInfo layout={detail?.layout ?? null} />
+            </>}
       </article>
     );
   }

@@ -7,6 +7,7 @@ import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
@@ -31,6 +32,7 @@ import java.util.List;
  * TODO(확인 필요): 서버를 여러 대 띄우면 같은 메일을 두 대가 동시에 집을 수 있다. 그때는 선점 컬럼이나 분산 락이 필요하다.
  */
 @Component
+@Profile("!local-db") // [N-04] 로컬 DB 연결용 복제본은 기존 메일 발송함을 처리하지 않는다.
 public class MailDispatcher {
 
     private static final Logger log = LoggerFactory.getLogger(MailDispatcher.class);
