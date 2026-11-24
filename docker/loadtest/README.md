@@ -90,6 +90,32 @@ docker compose -f compose.loadtest.yaml up -d nginx
 
 회원 단위 선점 제한(10초 5회)은 Spring이 Redis로 따로 걸기 때문에 NGINX 설정과 관계없이 유지됩니다. 응답의 `X-Upstream` 헤더로 어느 Spring이 처리했는지 볼 수 있습니다.
 
+## 예매 후 기능 (T-09, T-10, T-16, T-21)
+
+| 기능 | 화면 | 동작 |
+|---|---|---|
+| 예매 내역 (T-09) | 상단 **내 티켓** | 예매 번호, 좌석별 상태, 환불 진행 상황 |
+| 취소 (T-10) | 내 티켓 → 좌석 선택 → 취소 | 공연 24시간 전까지, 좌석 단위. 환불 요청을 남기고 결제 서버가 모의 PG에 부분 취소 (실패 시 재시도) |
+| 모바일 티켓 (T-16) | 내 티켓 → 티켓 QR | 30초마다 바뀌는 QR. 캡처는 다음 구간에 무효 |
+| 검표 (T-16) | 티켓팅 상세 → 검표 화면 (관계자) | 행사 소유 관계자만, 공연 2시간 전 ~ 종료. 카메라(브라우저 지원 시) 또는 코드 붙여 넣기 |
+| 양도 (T-21) | 내 티켓 → 양도 → 받는 분 아이디 | 받는 분이 수락·결제하면 소유자 변경, 새 티켓, 양도인 전액 환불. 공연 3시간 전까지, 티켓당 1회 |
+
+체험 행사(`06-trial-seed.sql`): **팝콘 체험 공연 A**(3일 뒤 19시, 취소·양도 체험), **팝콘 체험 공연 B**(SQL 실행 1시간 뒤 시작, 검표 체험. 관계자 `demo_organizer`).
+양도받는 쪽은 이메일 인증된 회원이어야 해서 `lt0001`~`lt1000`, `demo_buyer`를 쓴다.
+
+이미 떠 있는 DB에는 새 SQL을 한 번 직접 넣는다 (빈 볼륨으로 새로 띄우면 자동 실행).
+
+```powershell
+Get-Content docker/loadtest/mysql/05-ticketing-after-sale.sql, docker/loadtest/mysql/06-trial-seed.sql -Encoding UTF8 | docker compose -f compose.loadtest.yaml exec -T mysql mysql --default-character-set=utf8mb4 -upopcon_dev -ppopcon-dev-db popcon_dev
+```
+
+동시성 테스트 (같은 좌석 동시 선점 100건 → 1건 성공, 실제 MySQL 잠금 확인):
+
+```powershell
+$env:POPCON_DB_INTEGRATION='true'; $env:MYSQL_HOST='127.0.0.1'; $env:MYSQL_PORT='3309'; $env:MYSQL_DATABASE='popcon_dev'; $env:MYSQL_USER='popcon_dev'; $env:MYSQL_PASSWORD='popcon-dev-db'
+.\gradlew test --tests '*SeatHoldConcurrency*'
+```
+
 ## API (cluster 프로필)
 
 | 메서드 | 경로 | 설명 |
@@ -98,10 +124,20 @@ docker compose -f compose.loadtest.yaml up -d nginx
 | POST | `/api/ticketing/{ticketingId}/holds` | 좌석 선점 `{"seatIds":[1,2]}`. 대기실 입장 상태여야 함 |
 | POST | `/api/ticketing/reservations/{reservationId}/payment` | 결제 요청. 선점을 결제 제한 시간만큼 1회 연장 |
 | GET | `/api/ticketing/reservations/{reservationId}` | 예매 상태. `displayStatus`: HOLDING / CONFIRMING(예매 확정 대기) / CONFIRMED / FAILED / EXPIRED / CANCELLED |
+| GET | `/api/my/reservations?page=&size=` | 내 예매 내역 (공통 페이징) |
+| POST | `/api/my/reservations/{reservationId}/cancel` | 취소 `{"reservationItemIds":[...]}` (비우면 전체) |
+| GET | `/api/my/tickets/{ticketId}/qr` | 회전 QR 내용과 다음 갱신 시각 |
+| POST | `/api/my/tickets/{ticketId}/transfers` | 양도 등록 `{"recipientLoginId":"..."}` |
+| GET | `/api/my/transfers/incoming` | 받은 양도 요청 |
+| GET | `/api/my/transfers/{transferId}` | 양도 상태 |
+| POST | `/api/my/transfers/{transferId}/accept` · `decline` · `cancel` | 수락(=결제) · 거절 · 양도인 철회 |
+| GET·POST | `/api/partner/ticketing/{ticketingId}/checkin` | 검표 현황 · 검표 `{"payload":"PC1...."}` |
 
 ## 아직 없는 것
 
 - 결제·아웃박스 테이블은 [03-payment.sql](mysql/03-payment.sql)에만 있습니다. 팀 기준 스키마 반영은 스키마 담당자 검토가 필요합니다.
 - React 예매 화면(`BookingFlowModal`)은 아직 목업이라 위 API를 부르지 않습니다.
-- 반환 좌석의 대기열 배정(W-03), 구매권·그룹 예매·양도를 포함한 보유 매수 계산은 해당 기능이 생기면 연결합니다.
-- 결제 서버 내부 API 인증은 Docker 내부망 격리에만 의존합니다.
+- 결제·아웃박스·티켓·양도·환불 테이블의 팀 스키마 반영 제안: [docs/ticketing-schema-proposal.md](../../docs/ticketing-schema-proposal.md)
+- 반환 좌석의 대기열 배정(W-03), 대기자가 있는 회차의 대기열 양도, 그룹 예매(T-20)는 아직 없습니다. 반환 좌석은 `SeatReturnService` 한 곳에서 AVAILABLE이 됩니다.
+- 취소 수수료 구간은 설계서 미결정 사항이라 예매 다음 날부터 0%로 두었습니다 (`Policy.CANCEL_FEE_PERCENT_AFTER_BOOKING_DAY`).
+- 결제 서버 내부 API는 공유 비밀 헤더(`POPCON_INTERNAL_TOKEN`)로 막습니다. 이 환경의 값은 공개 테스트 값입니다.

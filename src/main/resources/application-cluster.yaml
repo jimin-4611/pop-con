@@ -28,3 +28,5 @@ server:
 popcon:
   payment:
     base-url: ${POPCON_PAYMENT_BASE_URL:http://payment:8081}
+  # 결제 서버 내부 API 공유 비밀값 (compose.loadtest.yaml의 POPCON_INTERNAL_TOKEN)
+  internal-token: ${POPCON_INTERNAL_TOKEN:}

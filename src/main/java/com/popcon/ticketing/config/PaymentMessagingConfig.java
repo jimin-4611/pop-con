@@ -61,6 +61,8 @@ public class PaymentMessagingConfig {
                 .withReadTimeout(Duration.ofSeconds(10));
         return builder
                 .baseUrl(env.getRequiredProperty("popcon.payment.base-url"))
+                // 결제 서버 InternalTokenFilter와 같은 공유 비밀값
+                .defaultHeader("X-Internal-Token", env.getProperty("popcon.internal-token", ""))
                 .requestFactory(ClientHttpRequestFactoryBuilder.detect().build(settings))
                 .build();
     }

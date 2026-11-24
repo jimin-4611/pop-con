@@ -12,7 +12,8 @@ import java.util.List;
 public interface TicketingBookingMapper {
 
     record BookingTicketing(long ticketingId, long eventId, long layoutId, LocalDateTime opensAt,
-                            LocalDateTime closesAt, int maxPerMember, Long ownerMemberId) {}
+                            LocalDateTime closesAt, int maxPerMember, Long ownerMemberId,
+                            LocalDateTime showStartsAt) {}
 
     record LockedSeat(long seatId, String status, Long holdMemberId, LocalDateTime holdExpiresAt, int price) {}
 
@@ -45,6 +46,9 @@ public interface TicketingBookingMapper {
     /** 이 행사에서 회원이 이미 가진 매수 (선점 중 + 확정) */
     int countActiveSeats(@Param("memberId") long memberId, @Param("eventId") long eventId);
 
+    /** [T-21] 이 행사에서 회원이 받기로 한(수락 대기·결제 중) 양도 매수 */
+    int countIncomingTransfers(@Param("memberId") long memberId, @Param("eventId") long eventId);
+
     /** ① 비관적 락: seat_id 오름차순 SELECT ... FOR UPDATE */
     List<LockedSeat> lockSeats(@Param("layoutId") long layoutId, @Param("seatIds") List<Long> seatIds);
 
@@ -75,11 +79,19 @@ public interface TicketingBookingMapper {
 
     int releaseSeats(@Param("seatIds") List<Long> seatIds, @Param("memberId") long memberId);
 
+    /** [T-10] 판매 좌석을 AVAILABLE로. SeatReturnService만 부른다 */
+    int returnBookedSeats(@Param("seatIds") List<Long> seatIds);
+
+    LocalDateTime findShowStartsAtByEvent(@Param("eventId") long eventId);
+
     int updateItemStatus(@Param("reservationId") long reservationId, @Param("from") String from,
                          @Param("to") String to);
 
     int updateReservationStatus(@Param("reservationId") long reservationId, @Param("from") String from,
                                 @Param("to") String to);
+
+    /** [T-06] 결제가 시작되지 않은 같은 회원·행사의 선점 중 예매 (새로 선점할 때 푼다) */
+    List<Long> findReleasablePendingIds(@Param("memberId") long memberId, @Param("eventId") long eventId);
 
     /** 선점이 만료됐고 결제가 진행 중이 아닌 예매 (결제 결과가 불명확하면 재판매하지 않는다) */
     List<Long> findExpiredReservationIds(@Param("now") LocalDateTime now, @Param("limit") int limit);

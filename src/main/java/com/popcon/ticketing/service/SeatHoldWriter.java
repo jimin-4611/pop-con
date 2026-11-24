@@ -23,16 +23,22 @@ import java.util.List;
 public class SeatHoldWriter {
     private final TicketingBookingMapper mapper;
 
-    public SeatHoldWriter(TicketingBookingMapper mapper) {
+    private final SeatReturnService seatReturn;
+
+    public SeatHoldWriter(TicketingBookingMapper mapper, SeatReturnService seatReturn) {
         this.mapper = mapper;
+        this.seatReturn = seatReturn;
     }
 
     @Transactional
     public HoldResponse hold(BookingTicketing ticketing, long memberId, List<Long> seatIds, LocalDateTime now) {
         // 같은 회원이 여러 탭·여러 서버로 동시에 눌러도 매수 제한을 넘지 않게 회원 단위로 줄 세운다
         mapper.lockMember(memberId);
-        int owned = mapper.countActiveSeats(memberId, ticketing.eventId());
-        // TODO(확인 필요): 공통 규칙 4의 보유 매수(구매권·그룹 예매·양도)는 해당 기능이 생기면 더한다
+        // 설계서 T-06: 한 회원이 한 회차에 가지는 선점은 한 묶음. 새로 선점하면 결제 전인 이전 선점은 푼다
+        releasePreviousHolds(memberId, ticketing.eventId());
+        int owned = mapper.countActiveSeats(memberId, ticketing.eventId())
+                + mapper.countIncomingTransfers(memberId, ticketing.eventId());
+        // TODO(확인 필요): 공통 규칙 4의 보유 매수 중 구매권·그룹 예매는 해당 기능이 생기면 더한다
         if (owned + seatIds.size() > ticketing.maxPerMember()) {
             throw new BookingException(HttpStatus.CONFLICT,
                     "이 행사는 1인 " + ticketing.maxPerMember() + "매까지예요. 이미 " + owned + "매를 가지고 있어요.");
@@ -55,6 +61,22 @@ public class SeatHoldWriter {
         if (mapper.holdSeats(seatIds, memberId, expiresAt) != seatIds.size()) {
             throw new IllegalStateException("잠근 좌석을 선점하지 못했습니다: " + seatIds);
         }
-        return new HoldResponse(reservation.reservationId, total, expiresAt, now, seatIds);
+        return new HoldResponse(reservation.reservationId, total, expiresAt, now, seatIds,
+                ticketing.showStartsAt().minusHours(Policy.CANCEL_DEADLINE_HOURS));
+    }
+
+    /** 결제가 시작되지 않은 이전 선점 묶음을 포기(CANCELLED) 처리하고 좌석을 반환한다. 잠금 순서: 예매 → 좌석 */
+    private void releasePreviousHolds(long memberId, long eventId) {
+        for (long reservationId : mapper.findReleasablePendingIds(memberId, eventId)) {
+            var previous = mapper.lockReservation(reservationId);
+            if (previous == null || !"PENDING".equals(previous.status()) || mapper.isPaymentInProgress(reservationId)) {
+                continue;
+            }
+            List<Long> previousSeats = mapper.findItemSeatIds(reservationId, "PENDING");
+            mapper.lockSeatsByIds(previousSeats);
+            seatReturn.returnHeldSeats(previousSeats, memberId);
+            mapper.updateItemStatus(reservationId, "PENDING", "CANCELLED");
+            mapper.updateReservationStatus(reservationId, "PENDING", "CANCELLED");
+        }
     }
 }

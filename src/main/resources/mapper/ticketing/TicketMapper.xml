@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [T-16] 모바일 티켓. 레코드 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.ticketing.mapper.TicketMapper">
+
+    <sql id="ticketColumns">
+        ticket_id, reservation_item_id, member_id, event_id, seat_id, status, qr_secret, received_by_transfer
+    </sql>
+
+    <select id="findIssueTargets" resultType="com.popcon.ticketing.mapper.TicketMapper$IssueTarget">
+        SELECT ri.reservation_item_id, r.member_id, ri.event_id, ri.seat_id
+          FROM reservation_item ri
+          JOIN reservation r ON r.reservation_id = ri.reservation_id
+         WHERE ri.reservation_id = #{reservationId} AND ri.status = 'CONFIRMED'
+           AND NOT EXISTS (SELECT 1 FROM ticket t WHERE t.reservation_item_id = ri.reservation_item_id)
+         ORDER BY ri.seat_id
+    </select>
+
+    <insert id="insertTickets">
+        INSERT INTO ticket (reservation_item_id, member_id, event_id, seat_id, status, qr_secret, received_by_transfer)
+        VALUES
+        <foreach collection="tickets" item="t" separator=",">
+            (#{t.reservationItemId}, #{t.memberId}, #{t.eventId}, #{t.seatId}, 'ISSUED', #{t.qrSecret}, #{t.receivedByTransfer})
+        </foreach>
+    </insert>
+
+    <insert id="insertTicket" useGeneratedKeys="true" keyProperty="ticket.ticketId" keyColumn="ticket_id">
+        INSERT INTO ticket (reservation_item_id, member_id, event_id, seat_id, status, qr_secret, received_by_transfer)
+        VALUES (#{ticket.value.reservationItemId}, #{ticket.value.memberId}, #{ticket.value.eventId},
+                #{ticket.value.seatId}, 'ISSUED', #{ticket.value.qrSecret}, #{ticket.value.receivedByTransfer})
+    </insert>
+
+    <select id="lockTicket" resultType="com.popcon.ticketing.mapper.TicketMapper$TicketRow">
+        SELECT <include refid="ticketColumns"/> FROM ticket WHERE ticket_id = #{ticketId} FOR UPDATE
+    </select>
+
+    <select id="findTicket" resultType="com.popcon.ticketing.mapper.TicketMapper$TicketRow">
+        SELECT <include refid="ticketColumns"/> FROM ticket WHERE ticket_id = #{ticketId}
+    </select>
+
+    <update id="updateStatus">
+        UPDATE ticket
+           SET status = #{to},
+               voided_at = CASE WHEN #{to} = 'VOID' THEN CURRENT_TIMESTAMP ELSE voided_at END
+         WHERE ticket_id = #{ticketId} AND status = #{from}
+    </update>
+
+    <update id="voidByItems">
+        UPDATE ticket
+           SET status = 'VOID', voided_at = CURRENT_TIMESTAMP
+         WHERE status = 'ISSUED'
+           AND reservation_item_id IN
+           <foreach collection="itemIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <select id="findView" resultType="com.popcon.ticketing.mapper.TicketMapper$TicketView">
+        SELECT t.ticket_id, t.status, t.member_id, e.title AS event_title, v.name AS venue, s.name AS seat_name,
+               COALESCE(tg.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at, t.used_at
+          FROM ticket t
+          JOIN event e ON e.event_id = t.event_id
+          JOIN ticketing tg ON tg.event_id = t.event_id
+          JOIN layout_seat s ON s.seat_id = t.seat_id
+          LEFT JOIN venue v ON v.venue_id = e.venue_id
+         WHERE t.ticket_id = #{ticketId}
+    </select>
+
+    <select id="findCheckinEvent" resultType="com.popcon.ticketing.mapper.TicketMapper$CheckinEvent">
+        SELECT tg.ticketing_id, e.event_id, e.title, e.owner_member_id,
+               COALESCE(tg.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at,
+               COALESCE(tg.show_ends_at, TIMESTAMP(e.end_date + INTERVAL 1 DAY)) AS show_ends_at,
+               (SELECT COUNT(*) FROM ticket t WHERE t.event_id = e.event_id AND t.status IN ('ISSUED', 'TRANSFERRING', 'USED')) AS issued,
+               (SELECT COUNT(*) FROM ticket t WHERE t.event_id = e.event_id AND t.status = 'USED') AS used
+          FROM ticketing tg
+          JOIN event e ON e.event_id = tg.event_id
+         WHERE tg.ticketing_id = #{ticketingId}
+    </select>
+
+    <update id="markUsed">
+        UPDATE ticket
+           SET status = 'USED', used_at = #{now}, checked_by_member_id = #{checkerId}
+         WHERE ticket_id = #{ticketId} AND event_id = #{eventId} AND status = 'ISSUED'
+    </update>
+
+    <select id="findChecked" resultType="com.popcon.ticketing.mapper.TicketMapper$CheckedTicket">
+        SELECT t.ticket_id, t.event_id, t.status, s.name AS seat_name, m.nickname AS holder_nickname, t.used_at
+          FROM ticket t
+          JOIN layout_seat s ON s.seat_id = t.seat_id
+          JOIN member m ON m.member_id = t.member_id
+         WHERE t.ticket_id = #{ticketId}
+    </select>
+</mapper>

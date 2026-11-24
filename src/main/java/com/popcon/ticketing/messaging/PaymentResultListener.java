@@ -3,6 +3,7 @@ package com.popcon.ticketing.messaging;
 import com.popcon.ticketing.config.PaymentMessagingConfig;
 import com.popcon.ticketing.dto.BookingDtos.PaymentResultMessage;
 import com.popcon.ticketing.service.ReservationStateService;
+import com.popcon.ticketing.service.TicketTransferService;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -16,13 +17,20 @@ import org.springframework.stereotype.Component;
 @Profile("cluster")
 public class PaymentResultListener {
     private final ReservationStateService stateService;
+    private final TicketTransferService transferService;
 
-    public PaymentResultListener(ReservationStateService stateService) {
+    public PaymentResultListener(ReservationStateService stateService, TicketTransferService transferService) {
         this.stateService = stateService;
+        this.transferService = transferService;
     }
 
+    /** [T-08] 예매 결제는 예매 확정, [T-21] 양도 결제는 양도 성사 */
     @RabbitListener(queues = PaymentMessagingConfig.RESULT_QUEUE, concurrency = "2-4")
     public void onPaymentResult(PaymentResultMessage message) {
-        stateService.applyPaymentResult(message);
+        if (message.isTransfer()) {
+            transferService.applyPaymentResult(message);
+        } else {
+            stateService.applyPaymentResult(message);
+        }
     }
 }

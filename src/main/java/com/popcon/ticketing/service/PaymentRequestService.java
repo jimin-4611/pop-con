@@ -38,9 +38,9 @@ public class PaymentRequestService {
         this.paymentRestClient = paymentRestClient;
     }
 
-    public ReservationStatus requestPayment(long reservationId, long memberId) {
+    public ReservationStatus requestPayment(long reservationId, long memberId, boolean agreeNoCancel) {
         // 이미 결제가 시작된 주문(버튼 연타)이면 결제 서버를 다시 부르지 않는다
-        if (stateService.preparePayment(reservationId, memberId, LocalDateTime.now(Policy.ZONE)) == null) {
+        if (stateService.preparePayment(reservationId, memberId, agreeNoCancel, LocalDateTime.now(Policy.ZONE)) == null) {
             callPaymentServer(reservationId, memberId);
         }
         return status(reservationId, memberId);

@@ -13,8 +13,12 @@ public final class BookingDtos {
 
     public record HoldRequest(List<Long> seatIds) {}
 
+    /** cancelDeadline: 이 시각이 지나면 취소할 수 없다 (공연 시작 24시간 전). 지났으면 결제 전에 동의를 받는다 */
     public record HoldResponse(long reservationId, int totalAmount, LocalDateTime holdExpiresAt,
-                               LocalDateTime serverNow, List<Long> seatIds) {}
+                               LocalDateTime serverNow, List<Long> seatIds, LocalDateTime cancelDeadline) {}
+
+    /** 결제 요청. 취소 기한이 지난 예매는 agreeNoCancel=true여야 결제할 수 있다 */
+    public record PayRequest(boolean agreeNoCancel) {}
 
     /**
      * 화면 표시용 상태.
@@ -24,6 +28,13 @@ public final class BookingDtos {
                                     String paymentStatus, int totalAmount, LocalDateTime holdExpiresAt,
                                     LocalDateTime serverNow) {}
 
-    /** 결제 서버가 RabbitMQ로 보내는 승인 결과. result: APPROVED / FAILED */
-    public record PaymentResultMessage(long orderId, long memberId, String result, int amount, String pgTid) {}
+    /**
+     * 결제 서버가 RabbitMQ로 보내는 승인 결과. result: APPROVED / FAILED
+     * type: RESERVATION(orderId = 예매 ID) / TRANSFER(orderId = 양도 ID). 예전 메시지는 type이 없어 예매로 본다
+     */
+    public record PaymentResultMessage(String type, long orderId, long memberId, String result, int amount, String pgTid) {
+        public boolean isTransfer() {
+            return "TRANSFER".equals(type);
+        }
+    }
 }

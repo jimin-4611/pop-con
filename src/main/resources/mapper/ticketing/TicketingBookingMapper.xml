@@ -5,7 +5,8 @@
 
     <select id="findBookingTicketing" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$BookingTicketing">
         SELECT t.ticketing_id, t.event_id, t.seat_layout_id, t.booking_opens_at, t.booking_closes_at,
-               t.max_per_member, e.owner_member_id
+               t.max_per_member, e.owner_member_id,
+               COALESCE(t.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at
           FROM ticketing t
           JOIN event e ON e.event_id = t.event_id
          WHERE t.ticketing_id = #{ticketingId}
@@ -31,6 +32,16 @@
          WHERE r.member_id = #{memberId}
            AND r.event_id = #{eventId}
            AND ri.status IN ('PENDING', 'CONFIRMED')
+    </select>
+
+    <!-- [T-21] 규칙 4: 수락 대기 중인 양도(받는 쪽)도 보유 매수에 넣는다 -->
+    <select id="countIncomingTransfers" resultType="int">
+        SELECT COUNT(*)
+          FROM ticket_transfer tt
+          JOIN ticket tk ON tk.ticket_id = tt.ticket_id
+         WHERE tt.recipient_member_id = #{memberId}
+           AND tk.event_id = #{eventId}
+           AND tt.status IN ('PENDING', 'PAYING')
     </select>
 
     <select id="lockSeats" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$LockedSeat">
@@ -95,7 +106,7 @@
     </select>
 
     <select id="findPaymentStatus" resultType="string">
-        SELECT status FROM payment WHERE order_id = #{orderId}
+        SELECT status FROM payment WHERE order_type = 'RESERVATION' AND order_id = #{orderId}
     </select>
 
     <update id="extendHolds">
@@ -122,6 +133,23 @@
            <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
     </update>
 
+    <!-- [T-10] 취소로 판매 좌석 반환. SeatReturnService만 부른다 -->
+    <update id="returnBookedSeats">
+        UPDATE layout_seat
+           SET status = 'AVAILABLE', hold_member_id = NULL, hold_expires_at = NULL
+         WHERE status = 'BOOKED'
+           AND seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <!-- [T-10] 공연 시작 24시간 전 판단용. 예매의 행사로 공연 시작 시각을 찾는다 -->
+    <select id="findShowStartsAtByEvent" resultType="java.time.LocalDateTime">
+        SELECT COALESCE(t.show_starts_at, TIMESTAMP(e.start_date))
+          FROM ticketing t
+          JOIN event e ON e.event_id = t.event_id
+         WHERE t.event_id = #{eventId}
+    </select>
+
     <update id="updateItemStatus">
         UPDATE reservation_item SET status = #{to}
          WHERE reservation_id = #{reservationId} AND status = #{from}
@@ -140,15 +168,25 @@
          WHERE r.status = 'PENDING'
            AND s.status = 'HOLD' AND s.hold_member_id = r.member_id AND s.hold_expires_at &lt;= #{now}
            AND NOT EXISTS (SELECT 1 FROM payment p
-                            WHERE p.order_id = r.reservation_id
+                            WHERE p.order_type = 'RESERVATION' AND p.order_id = r.reservation_id
                               AND p.status IN ('REQUESTED', 'UNKNOWN', 'APPROVED'))
          ORDER BY r.reservation_id
          LIMIT #{limit}
     </select>
 
+    <select id="findReleasablePendingIds" resultType="long">
+        SELECT r.reservation_id
+          FROM reservation r
+         WHERE r.member_id = #{memberId} AND r.event_id = #{eventId} AND r.status = 'PENDING'
+           AND NOT EXISTS (SELECT 1 FROM payment p
+                            WHERE p.order_type = 'RESERVATION' AND p.order_id = r.reservation_id)
+         ORDER BY r.reservation_id
+    </select>
+
     <select id="isPaymentInProgress" resultType="boolean">
         SELECT EXISTS (SELECT 1 FROM payment
-                        WHERE order_id = #{orderId} AND status IN ('REQUESTED', 'UNKNOWN', 'APPROVED'))
+                        WHERE order_type = 'RESERVATION' AND order_id = #{orderId}
+                          AND status IN ('REQUESTED', 'UNKNOWN', 'APPROVED'))
     </select>
 
     <select id="findReservationView" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$ReservationView">
@@ -159,7 +197,7 @@
                  WHERE ri.reservation_id = r.reservation_id AND ri.status = 'PENDING'
                    AND s.hold_member_id = r.member_id) AS hold_expires_at
           FROM reservation r
-          LEFT JOIN payment p ON p.order_id = r.reservation_id
+          LEFT JOIN payment p ON p.order_type = 'RESERVATION' AND p.order_id = r.reservation_id
          WHERE r.reservation_id = #{reservationId} AND r.member_id = #{memberId}
     </select>
 </mapper>

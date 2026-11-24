@@ -12,8 +12,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 
 /**
- * [T-07] 메인 앱(Spring A·B·C)만 부르는 내부 API. NGINX에 연결하지 않고 Docker 내부망에서만 열려 있다.
- * TODO(확인 필요): 운영 배포 시 내부 호출 인증(공유 비밀 헤더 또는 mTLS) 추가
+ * [T-07][T-21] 메인 앱(Spring A·B·C)만 부르는 내부 API. NGINX에 연결하지 않고 Docker 내부망에서만 열려 있고,
+ * 공유 비밀 헤더(InternalTokenFilter)가 맞아야 한다.
  */
 @RestController
 @Profile("payment")
@@ -26,9 +26,18 @@ public class PaymentInternalController {
 
     public record PayRequest(long orderId, long memberId) {}
 
+    public record TransferPayRequest(long transferId, long memberId) {}
+
     @PostMapping("/internal/payments")
     public Map<String, Object> pay(@RequestBody PayRequest request) {
-        return Map.of("orderId", request.orderId(), "status", paymentService.pay(request.orderId(), request.memberId()));
+        return Map.of("orderId", request.orderId(),
+                "status", paymentService.payReservation(request.orderId(), request.memberId()));
+    }
+
+    @PostMapping("/internal/payments/transfer")
+    public Map<String, Object> payTransfer(@RequestBody TransferPayRequest request) {
+        return Map.of("transferId", request.transferId(),
+                "status", paymentService.payTransfer(request.transferId(), request.memberId()));
     }
 
     @ExceptionHandler(PaymentException.class)

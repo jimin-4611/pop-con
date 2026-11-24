@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [T-09][T-10] 내 예매 내역·취소. 레코드 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.ticketing.mapper.MyReservationMapper">
+
+    <!-- 결제 전 선점(PENDING)과 선점 만료(EXPIRED)는 내역에 보이지 않는다 -->
+    <sql id="mineWhere">
+         WHERE r.member_id = #{memberId} AND r.status IN ('CONFIRMED', 'CANCELLED')
+           AND EXISTS (SELECT 1 FROM ticket t
+                         JOIN reservation_item ri ON ri.reservation_item_id = t.reservation_item_id
+                        WHERE ri.reservation_id = r.reservation_id)
+    </sql>
+
+    <sql id="reservationSelect">
+        SELECT r.reservation_id, r.event_id, tg.ticketing_id, e.title AS event_title, v.name AS venue,
+               COALESCE(tg.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at,
+               r.status, r.total_amount, r.created_at
+          FROM reservation r
+          JOIN event e ON e.event_id = r.event_id
+          JOIN ticketing tg ON tg.event_id = r.event_id
+          LEFT JOIN venue v ON v.venue_id = e.venue_id
+    </sql>
+
+    <select id="countMine" resultType="long">
+        SELECT COUNT(*) FROM reservation r <include refid="mineWhere"/>
+    </select>
+
+    <select id="findMine" resultType="com.popcon.ticketing.mapper.MyReservationMapper$ReservationRow">
+        <include refid="reservationSelect"/>
+        <include refid="mineWhere"/>
+         ORDER BY r.reservation_id DESC
+         LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="findOne" resultType="com.popcon.ticketing.mapper.MyReservationMapper$ReservationRow">
+        <include refid="reservationSelect"/>
+         WHERE r.reservation_id = #{reservationId}
+    </select>
+
+    <!-- 양도 표시: 진행 중이면 받는 사람, 성사됐으면 받은 사람 닉네임 -->
+    <select id="findItems" resultType="com.popcon.ticketing.mapper.MyReservationMapper$ItemRow">
+        SELECT ri.reservation_item_id, ri.reservation_id, ri.seat_id, s.name AS seat_name, ri.unit_price, ri.status,
+               t.ticket_id, t.status AS ticket_status, t.received_by_transfer,
+               tt.transfer_id, tt.status AS transfer_status, rm.nickname AS transfer_partner_nickname,
+               tt.expires_at AS transfer_expires_at
+          FROM reservation_item ri
+          JOIN reservation r ON r.reservation_id = ri.reservation_id
+          JOIN layout_seat s ON s.seat_id = ri.seat_id
+          LEFT JOIN ticket t ON t.reservation_item_id = ri.reservation_item_id
+          LEFT JOIN ticket_transfer tt ON tt.ticket_id = t.ticket_id
+                AND tt.sender_member_id = #{memberId}
+                AND tt.status IN ('PENDING', 'PAYING', 'COMPLETED')
+          LEFT JOIN member rm ON rm.member_id = tt.recipient_member_id
+         WHERE ri.reservation_id IN
+               <foreach collection="reservationIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+           AND ri.status IN ('CONFIRMED', 'CANCELLED')
+         ORDER BY ri.reservation_id, ri.seat_id
+    </select>
+
+    <select id="findRefunds" resultType="com.popcon.ticketing.mapper.MyReservationMapper$RefundRow">
+        SELECT refund_id, reservation_id, reason, amount, fee, status, requested_at
+          FROM payment_refund
+         WHERE reservation_id IN
+               <foreach collection="reservationIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY refund_id
+    </select>
+
+    <select id="findConfirmedItemIds" resultType="long">
+        SELECT reservation_item_id FROM reservation_item
+         WHERE reservation_id = #{reservationId} AND status = 'CONFIRMED'
+         ORDER BY seat_id
+    </select>
+
+    <select id="lockItemsForCancel" resultType="com.popcon.ticketing.mapper.MyReservationMapper$CancelItem">
+        SELECT ri.reservation_item_id, ri.seat_id, ri.unit_price, ri.status, t.ticket_id, t.status AS ticket_status
+          FROM reservation_item ri
+          LEFT JOIN ticket t ON t.reservation_item_id = ri.reservation_item_id
+         WHERE ri.reservation_id = #{reservationId}
+           AND ri.reservation_item_id IN
+               <foreach collection="itemIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY ri.seat_id
+           FOR UPDATE
+    </select>
+
+    <update id="cancelItems">
+        UPDATE reservation_item SET status = 'CANCELLED'
+         WHERE status = 'CONFIRMED'
+           AND reservation_item_id IN
+               <foreach collection="itemIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <select id="findPaymentIdForReservation" resultType="java.lang.Long">
+        SELECT p.payment_id
+          FROM payment p
+         WHERE p.status = 'APPROVED'
+           AND ((p.order_type = 'RESERVATION' AND p.order_id = #{reservationId})
+             OR (p.order_type = 'TRANSFER' AND p.order_id =
+                   (SELECT tt.transfer_id FROM ticket_transfer tt WHERE tt.new_reservation_id = #{reservationId})))
+         LIMIT 1
+    </select>
+
+    <insert id="insertRefund">
+        INSERT INTO payment_refund (payment_id, reason, amount, fee, reservation_id, transfer_id)
+        VALUES (#{paymentId}, #{reason}, #{amount}, #{fee}, #{reservationId}, #{transferId})
+    </insert>
+</mapper>

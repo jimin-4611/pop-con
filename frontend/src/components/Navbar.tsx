@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
 
-export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'admin' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search';
+export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'admin' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'my-tickets' | 'checkin';
 
 interface NavbarProps {
   activeTab: MainNavTab;

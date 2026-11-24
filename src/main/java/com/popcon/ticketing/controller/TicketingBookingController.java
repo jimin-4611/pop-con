@@ -3,6 +3,7 @@ package com.popcon.ticketing.controller;
 import com.popcon.member.security.LoginMember;
 import com.popcon.ticketing.dto.BookingDtos.HoldRequest;
 import com.popcon.ticketing.dto.BookingDtos.HoldResponse;
+import com.popcon.ticketing.dto.BookingDtos.PayRequest;
 import com.popcon.ticketing.dto.BookingDtos.ReservationStatus;
 import com.popcon.ticketing.dto.BookingDtos.SeatStatus;
 import com.popcon.ticketing.service.BookingException;
@@ -51,8 +52,10 @@ public class TicketingBookingController {
 
     @PostMapping("/api/ticketing/reservations/{reservationId}/payment")
     public ResponseEntity<ReservationStatus> pay(@PathVariable("reservationId") long reservationId,
+                                                 @RequestBody(required = false) PayRequest request,
                                                  @AuthenticationPrincipal LoginMember member) {
-        return noStore(paymentRequestService.requestPayment(reservationId, memberId(member)));
+        return noStore(paymentRequestService.requestPayment(reservationId, memberId(member),
+                request != null && request.agreeNoCancel()));
     }
 
     @GetMapping("/api/ticketing/reservations/{reservationId}")

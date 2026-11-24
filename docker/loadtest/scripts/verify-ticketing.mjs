@@ -189,8 +189,8 @@ async function main() {
     (await winner.req('GET', `/api/ticketing/reservations/${order}`)).body?.displayStatus === 'CONFIRMED', 45_000, 500);
   check('예매 확정', !!confirmed);
   check('결제 기록·발행 기록 각 1건 (중복 승인 없음)',
-    sqlValue(`SELECT COUNT(*) FROM payment WHERE order_id = ${order}`) === '1'
-    && sqlValue(`SELECT COUNT(*) FROM payment_outbox WHERE order_id = ${order}`) === '1');
+    sqlValue(`SELECT COUNT(*) FROM payment WHERE order_type = 'RESERVATION' AND order_id = ${order}`) === '1'
+    && sqlValue(`SELECT COUNT(*) FROM payment_outbox WHERE event_type = 'PAYMENT_RESULT' AND order_id = ${order}`) === '1');
   check('좌석 BOOKED', sqlValue(`SELECT status FROM layout_seat WHERE seat_id = ${target}`) === 'BOOKED');
 
   const spare = [...won];
@@ -244,7 +244,7 @@ async function main() {
       log('RabbitMQ 중단');
       await ch.member.req('POST', `/api/ticketing/reservations/${id}/payment`);
       const pending = await waitFor('아웃박스 재시도', async () =>
-        Number(sqlValue(`SELECT attempt_count FROM payment_outbox WHERE order_id = ${id} AND status = 'PENDING'`)) > 0, 20_000);
+        Number(sqlValue(`SELECT attempt_count FROM payment_outbox WHERE event_type = 'PAYMENT_RESULT' AND order_id = ${id} AND status = 'PENDING'`)) > 0, 20_000);
       check('RabbitMQ가 꺼져 있으면 아웃박스에 대기로 남음', !!pending);
       docker(['stop', 'spring-a', 'spring-b', 'spring-c']);
       log('Spring 3대 중단');
@@ -252,7 +252,7 @@ async function main() {
       log('RabbitMQ 복구');
       const queued = await waitFor('큐 적재', async () => (await queueDepth('popcon.ticketing.payment-result')) === 1, 60_000, 2000);
       check('복구 후 아웃박스 발행 → 소비자 없이 큐에 보관',
-        !!queued && sqlValue(`SELECT status FROM payment_outbox WHERE order_id = ${id}`) === 'PUBLISHED');
+        !!queued && sqlValue(`SELECT status FROM payment_outbox WHERE event_type = 'PAYMENT_RESULT' AND order_id = ${id}`) === 'PUBLISHED');
       docker(['start', 'spring-a']);
       log('Spring A 복구');
       const done = await waitFor('Spring 복구 후 확정', async () =>
@@ -271,7 +271,7 @@ async function main() {
     sqlValue(`SELECT COUNT(*) FROM layout_seat WHERE layout_id = ${layoutId} AND status = 'BOOKED'`)
     === sqlValue(`SELECT COUNT(*) FROM reservation_item WHERE event_id = ${ev} AND status = 'CONFIRMED'`));
   check('승인 결제 수 = 확정 예매 수',
-    sqlValue(`SELECT COUNT(*) FROM payment p JOIN reservation r ON r.reservation_id = p.order_id WHERE r.event_id = ${ev} AND p.status = 'APPROVED'`)
+    sqlValue(`SELECT COUNT(*) FROM payment p JOIN reservation r ON p.order_type = 'RESERVATION' AND r.reservation_id = p.order_id WHERE r.event_id = ${ev} AND p.status = 'APPROVED'`)
     === sqlValue(`SELECT COUNT(*) FROM reservation WHERE event_id = ${ev} AND status = 'CONFIRMED'`));
   check('발행 대기 아웃박스 0건', sqlValue(`SELECT COUNT(*) FROM payment_outbox WHERE status = 'PENDING'`) === '0');
   check('DLQ 0건', (await queueDepth('popcon.ticketing.payment-result.dlq')) === 0);

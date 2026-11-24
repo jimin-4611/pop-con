@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Ticket } from 'lucide-react';
+import { ArrowLeft, ScanLine, Ticket } from 'lucide-react';
 import { fetchTicketingDetail } from '../api/ticketing';
 import { categoryName, priceLabel } from './ticketingDisplay';
 import { TicketingLayoutInfo } from './TicketingLayoutInfo';
@@ -18,9 +18,11 @@ interface Props {
   signedIn: boolean;
   onLogin: () => void;
   onBack: () => void;
+  /** [T-16] 관계자에게만 검표 화면 바로가기 (행사 소유자 확인은 서버가 한다) */
+  onOpenCheckin?: () => void;
 }
 
-export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack }: Props) {
+export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, onOpenCheckin }: Props) {
   const [detail, setDetail] = useState<Detail>();
   const [now, setNow] = useState<number>();
   const [error, setError] = useState('');
@@ -129,6 +131,12 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack }: 
                 <Ticket size={16} />
                 {state === 'closed' ? '판매 종료' : state === 'upcoming' ? '오픈 예정' : '예매하기'}
               </button>
+              {onOpenCheckin && (
+                <button type="button" onClick={onOpenCheckin}
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50">
+                  <ScanLine size={16} /> 검표 화면 (관계자)
+                </button>
+              )}
             </div>
           </section>
         </div>

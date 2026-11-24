@@ -26,10 +26,15 @@ public class ReservationStateService {
 
     private final TicketingBookingMapper mapper;
     private final BookingGuardRepository guard;
+    private final SeatReturnService seatReturn;
+    private final TicketIssuer ticketIssuer;
 
-    public ReservationStateService(TicketingBookingMapper mapper, BookingGuardRepository guard) {
+    public ReservationStateService(TicketingBookingMapper mapper, BookingGuardRepository guard,
+                                   SeatReturnService seatReturn, TicketIssuer ticketIssuer) {
         this.mapper = mapper;
         this.guard = guard;
+        this.seatReturn = seatReturn;
+        this.ticketIssuer = ticketIssuer;
     }
 
     /**
@@ -37,13 +42,20 @@ public class ReservationStateService {
      * @return 이미 결제가 시작된 주문이면 그 결제 상태, 처음이면 null
      */
     @Transactional
-    public String preparePayment(long reservationId, long memberId, LocalDateTime now) {
+    public String preparePayment(long reservationId, long memberId, boolean agreeNoCancel, LocalDateTime now) {
         LockedReservation reservation = mapper.lockReservation(reservationId);
         if (reservation == null || reservation.memberId() != memberId) {
             throw new BookingException(HttpStatus.NOT_FOUND, "예매를 찾을 수 없어요.");
         }
         String paymentStatus = mapper.findPaymentStatus(reservationId);
         if (paymentStatus != null) return paymentStatus;
+        // [T-10] 취소 기한이 지난 뒤의 예매는 취소할 수 없다는 데 동의해야 결제한다
+        LocalDateTime cancelDeadline = mapper.findShowStartsAtByEvent(reservation.eventId())
+                .minusHours(Policy.CANCEL_DEADLINE_HOURS);
+        if (!now.isBefore(cancelDeadline) && !agreeNoCancel) {
+            throw new BookingException(HttpStatus.CONFLICT, "공연 시작 " + Policy.CANCEL_DEADLINE_HOURS
+                    + "시간 전부터는 예매를 취소할 수 없어요. 동의한 뒤 결제해 주세요.");
+        }
         if (!"PENDING".equals(reservation.status())) {
             throw new BookingException(HttpStatus.CONFLICT, "결제할 수 없는 예매예요. (" + reservation.status() + ")");
         }
@@ -89,6 +101,8 @@ public class ReservationStateService {
                 }
                 mapper.updateItemStatus(reservation.reservationId(), "PENDING", "CONFIRMED");
                 mapper.updateReservationStatus(reservation.reservationId(), "PENDING", "CONFIRMED");
+                // [T-16] 좌석마다 회전 QR 티켓 발급 (같은 트랜잭션)
+                ticketIssuer.issueForReservation(reservation.reservationId());
                 log.info("[T-08] 예매 확정 orderId={} seats={}", reservation.reservationId(), seatIds);
             }
             // TODO(확인 필요): 결제는 승인됐는데 예매가 이미 만료·취소된 경우의 자동 환불 정책
@@ -116,8 +130,7 @@ public class ReservationStateService {
         if (!"PENDING".equals(reservation.status())) return;
         List<Long> seatIds = mapper.findItemSeatIds(reservation.reservationId(), "PENDING");
         mapper.lockSeatsByIds(seatIds);
-        // TODO(확인 필요): 공통 규칙 2 — 반환 좌석은 대기열 배정(W-03)을 먼저 거쳐야 한다. W 파트 구현 후 연결
-        mapper.releaseSeats(seatIds, reservation.memberId());
+        seatReturn.returnHeldSeats(seatIds, reservation.memberId());
         mapper.updateItemStatus(reservation.reservationId(), "PENDING", to);
         mapper.updateReservationStatus(reservation.reservationId(), "PENDING", to);
         log.info("[T-08] 좌석 반환 orderId={} status={} seats={}", reservation.reservationId(), to, seatIds);

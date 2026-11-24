@@ -4,7 +4,7 @@ import type { TicketingLayout } from '../api/ticketing';
 import { ApiError } from '../api/http';
 import {
   fetchReservationStatus, fetchSeatStatuses, holdSeats, localDeadline, requestPayment,
-  type DisplayStatus, type ReservationStatus,
+  type DisplayStatus, type ReservationStatus, type SeatState,
 } from '../api/ticketingBooking';
 import { formatSeatPrice } from './ticketingSeat';
 import { TicketingLayoutInfo } from './TicketingLayoutInfo';
@@ -17,7 +17,7 @@ const finalStatuses: DisplayStatus[] = ['CONFIRMED', 'FAILED', 'EXPIRED', 'CANCE
 
 type Stage =
   | { kind: 'select' }
-  | { kind: 'held'; reservationId: number; seatIds: number[]; totalAmount: number; deadline: number | null }
+  | { kind: 'held'; reservationId: number; seatIds: number[]; totalAmount: number; deadline: number | null; noCancel: boolean }
   | { kind: 'confirming'; reservationId: number; seatIds: number[]; totalAmount: number }
   | { kind: 'done'; reservationId: number; seatIds: number[]; totalAmount: number; status: DisplayStatus };
 
@@ -37,6 +37,8 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
 }) {
   const [stage, setStage] = useState<Stage>({ kind: 'select' });
   const [unavailable, setUnavailable] = useState<ReadonlySet<number>>(new Set());
+  const [statuses, setStatuses] = useState<ReadonlyMap<number, SeatState>>(new Map());
+  const [agreeNoCancel, setAgreeNoCancel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [needsReentry, setNeedsReentry] = useState(false);
@@ -46,8 +48,9 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
   const namesOf = (ids: number[]) => ids.map(id => seatNames.get(id) ?? `#${id}`).join(', ');
 
   const refreshSeats = useCallback(async (signal?: AbortSignal) => {
-    const statuses = await fetchSeatStatuses(ticketingId, signal);
-    setUnavailable(new Set(statuses.filter(seat => seat.status !== 'AVAILABLE').map(seat => seat.seatId)));
+    const result = await fetchSeatStatuses(ticketingId, signal);
+    setUnavailable(new Set(result.filter(seat => seat.status !== 'AVAILABLE').map(seat => seat.seatId)));
+    setStatuses(new Map(result.map(seat => [seat.seatId, seat.status])));
   }, [ticketingId]);
 
   // 좌석 고르는 동안 다른 사람이 가져간 좌석을 주기적으로 반영
@@ -102,9 +105,11 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
     try {
       const result = await holdSeats(ticketingId, seatIds);
       setNow(Date.now());
+      setAgreeNoCancel(false);
       setStage({
         kind: 'held', reservationId: result.reservationId, seatIds: result.seatIds,
         totalAmount: result.totalAmount, deadline: localDeadline(result.holdExpiresAt, result.serverNow),
+        noCancel: Date.parse(result.cancelDeadline) <= Date.parse(result.serverNow),
       });
     } catch (error) {
       setMessage(errorMessage(error));
@@ -121,7 +126,7 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
     setBusy(true);
     setMessage('');
     try {
-      const status = await requestPayment(stage.reservationId);
+      const status = await requestPayment(stage.reservationId, agreeNoCancel);
       if (finalStatuses.includes(status.displayStatus)) finish(base, status);
       else setStage({ kind: 'confirming', ...base });
     } catch (error) {
@@ -143,6 +148,8 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
 
   if (stage.kind === 'select') {
     return (
+      <div className="space-y-3">
+      <SeatAvailability layout={layout} statuses={statuses} />
       <TicketingLayoutInfo layout={layout} selectionLimit={maxPerMember} unavailableSeatIds={unavailable}
         selectionAction={seats => (
           <div className="space-y-2 pt-1">
@@ -161,6 +168,7 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
             )}
           </div>
         )} />
+      </div>
     );
   }
 
@@ -183,8 +191,15 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
         </div>
         {summary}
         <p className="text-xs text-stone-600">시간 안에 결제하지 않으면 좌석이 반환돼요. 결제를 시작하면 결제 제한 시간만큼 한 번 연장돼요.</p>
+        {stage.noCancel && (
+          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+            <input type="checkbox" checked={agreeNoCancel} onChange={e => setAgreeNoCancel(e.target.checked)}
+              className="mt-0.5 size-4 cursor-pointer accent-stone-900" />
+            <span>공연 시작 24시간 전이 지나 <strong>예매 후 취소할 수 없어요.</strong> 양도만 가능하다는 데 동의해요.</span>
+          </label>
+        )}
         {message && <p role="alert" className="text-sm text-rose-800">{message}</p>}
-        <button type="button" disabled={busy} onClick={pay}
+        <button type="button" disabled={busy || (stage.noCancel && !agreeNoCancel)} onClick={pay}
           className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-3 text-sm font-bold text-white hover:bg-stone-700 disabled:cursor-default disabled:bg-stone-200 disabled:text-stone-500">
           {busy ? <Loader2 size={16} className="animate-spin" /> : <CreditCard size={16} />}
           {formatSeatPrice(stage.totalAmount)} 결제하기
@@ -218,10 +233,42 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
       </h2>
       {summary}
       {!confirmed && <p className="text-sm text-stone-700">{failText[stage.status]}</p>}
+      {confirmed && (
+        <a href="?tab=my-tickets"
+          className="block w-full rounded-lg bg-stone-900 px-4 py-2.5 text-center text-sm font-bold text-white hover:bg-stone-700">
+          내 티켓에서 QR 보기
+        </a>
+      )}
       <button type="button" onClick={restart}
         className="w-full cursor-pointer rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-semibold hover:bg-stone-50">
         {confirmed ? '좌석 더 예매하기' : '좌석 다시 고르기'}
       </button>
     </section>
+  );
+}
+
+/** 공통 규칙 3: 가격(등급)별 남은 좌석. 선택 가능 0석이어도 선점 중 좌석이 있으면 매진이 아니라 "결제 진행 중" */
+function SeatAvailability({ layout, statuses }: { layout: TicketingLayout | null; statuses: ReadonlyMap<number, SeatState> }) {
+  if (!layout || statuses.size === 0) return null;
+  const groups = new Map<number, { available: number; holding: number }>();
+  for (const seat of layout.seats) {
+    const group = groups.get(seat.price) ?? { available: 0, holding: 0 };
+    const status = statuses.get(seat.id);
+    if (status === 'AVAILABLE') group.available++;
+    else if (status === 'HOLD') group.holding++;
+    groups.set(seat.price, group);
+  }
+  return (
+    <ul aria-label="가격별 남은 좌석" className="flex flex-wrap gap-2 text-sm">
+      {[...groups.entries()].sort(([a], [b]) => b - a).map(([price, group]) => (
+        <li key={price} className="rounded-lg border border-stone-200 bg-white px-3 py-1.5">
+          <span className="font-semibold">{formatSeatPrice(price)}</span>{' '}
+          {group.available > 0 ? <span className="text-emerald-700">남은 {group.available}석</span>
+            : group.holding > 0 ? <span className="text-amber-700">결제 진행 중 {group.holding}석</span>
+            : <span className="font-bold text-rose-700">매진</span>}
+          {group.available > 0 && group.holding > 0 && <span className="text-stone-500"> · 결제 진행 중 {group.holding}석</span>}
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -17,11 +17,15 @@ x-rabbitmq: &rabbitmq-client
   SPRING_RABBITMQ_PASSWORD: popcon-rabbit
 
 # 이미지는 spring-a에서 한 번만 빌드하고 B·C는 같은 이미지를 쓴다 (예전엔 같은 빌드를 3번 돌렸다)
+# Spring → 결제 서버 내부 API 인증용 공유 비밀값. 이 로컬 스택 전용 공개 테스트 값이다 (운영 값은 환경변수로 따로 준다)
+x-internal-token: &internal-token
+  POPCON_INTERNAL_TOKEN: ${POPCON_INTERNAL_TOKEN:-loadtest-internal-token}
+
 x-spring: &spring
   image: popcon-app:loadtest
   pull_policy: never
   environment:
-    <<: [*database, *rabbitmq-client]
+    <<: [*database, *rabbitmq-client, *internal-token]
     # local: DB·메일 설정, cluster: Redis 세션 공유 + RabbitMQ + 예매·결제 흐름
     SPRING_PROFILES_ACTIVE: local,cluster
     SERVER_ADDRESS: 0.0.0.0
@@ -119,6 +123,8 @@ services:
       - ./docker/team-dev/mysql/02-demo.sql:/docker-entrypoint-initdb.d/02-demo.sql:ro
       - ./docker/loadtest/mysql/03-payment.sql:/docker-entrypoint-initdb.d/03-payment.sql:ro
       - ./docker/loadtest/mysql/04-loadtest-seed.sql:/docker-entrypoint-initdb.d/04-loadtest-seed.sql:ro
+      - ./docker/loadtest/mysql/05-ticketing-after-sale.sql:/docker-entrypoint-initdb.d/05-ticketing-after-sale.sql:ro
+      - ./docker/loadtest/mysql/06-trial-seed.sql:/docker-entrypoint-initdb.d/06-trial-seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --host=127.0.0.1 --user=\"$$MYSQL_USER\" --database=\"$$MYSQL_DATABASE\" --execute='SELECT 1 FROM payment_outbox LIMIT 1' >/dev/null 2>&1"]
       interval: 5s
@@ -150,7 +156,7 @@ services:
     build: ./payment-server
     image: popcon-payment:loadtest
     environment:
-      <<: [*database, *rabbitmq-client]
+      <<: [*database, *rabbitmq-client, *internal-token]
       SPRING_PROFILES_ACTIVE: payment
       JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Seoul -Xms128m -Xmx384m
       POPCON_PG_BASE_URL: http://mock-pg:8082

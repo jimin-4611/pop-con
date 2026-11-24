@@ -23,5 +23,7 @@ mybatis:
     log-impl: ${PAYMENT_SQL_LOG:org.apache.ibatis.logging.nologging.NoLoggingImpl}
 
 popcon:
+  # 메인 앱 → 결제 서버 내부 API 공유 비밀값. 비어 있으면 내부 API를 모두 막는다
+  internal-token: ${POPCON_INTERNAL_TOKEN:}
   pg:
     base-url: ${POPCON_PG_BASE_URL:http://mock-pg:8082}

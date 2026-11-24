@@ -16,6 +16,8 @@ export interface HoldResponse {
   holdExpiresAt: string;
   serverNow: string;
   seatIds: number[];
+  /** 이 시각이 지나면 취소할 수 없다 (공연 시작 24시간 전). 지났으면 결제 전에 동의를 받는다 */
+  cancelDeadline: string;
 }
 
 export type DisplayStatus = 'HOLDING' | 'CONFIRMING' | 'CONFIRMED' | 'FAILED' | 'EXPIRED' | 'CANCELLED';
@@ -40,8 +42,10 @@ export function holdSeats(ticketingId: string, seatIds: number[]) {
   });
 }
 
-export function requestPayment(reservationId: number) {
-  return apiFetch<ReservationStatus>(`/api/ticketing/reservations/${reservationId}/payment`, { method: 'POST' });
+export function requestPayment(reservationId: number, agreeNoCancel: boolean) {
+  return apiFetch<ReservationStatus>(`/api/ticketing/reservations/${reservationId}/payment`, {
+    method: 'POST', body: JSON.stringify({ agreeNoCancel }),
+  });
 }
 
 export function fetchReservationStatus(reservationId: number, signal?: AbortSignal) {
