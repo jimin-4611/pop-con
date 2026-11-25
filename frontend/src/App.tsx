@@ -27,6 +27,7 @@ import { PopcornConfetti, PopcornConfettiRef } from './components/PopcornConfett
 import { VerifyEmailResultDialog, EmailVerifyBanner } from './components/EmailVerification';
 import { fetchAllEvents, toHeroBanner } from './api/events';
 import { fetchMe, logout } from './api/auth';
+import { fetchWishlist, removeWishlistEvent, saveWishlistEvent } from './api/wishlist';
 import { CultureEvent, CurrentUser, SpecScreenItem } from './types';
 import { X, ChevronDown, Loader2 } from 'lucide-react';
 
@@ -80,8 +81,6 @@ export default function Home() {
 
   React.useEffect(() => loadEvents(), [loadEvents]);
 
-  // 찜 목록 (TODO(확인 필요): wishlist 테이블 API가 생기면 서버에 저장. 지금은 이 화면 안에서만 유지)
-  const [wishlist, setWishlist] = useState<number[]>([]);
 
   // [M-10] 메일 링크(?verifyToken=)로 들어온 경우
   const [verifyToken, setVerifyToken] = useState<string | null>(null);
@@ -260,15 +259,61 @@ export default function Home() {
   }, []);
   React.useEffect(() => refreshMe(), [refreshMe]);
 
-  const toggleWishlist = (id: number) => {
-    const isAdding = !wishlist.includes(id);
-    if (isAdding) {
-      setTimeout(() => triggerConfetti(), 0);
+  // [C-07] 찜은 현재 로그인한 회원의 DB 상태를 읽는다.
+  const wishlistMemberId = currentUser?.suspended ? undefined : currentUser?.memberId;
+  const [savedWishlist, setSavedWishlist] = useState<{ memberId: number; events: CultureEvent[] }>();
+  const [wishlistError, setWishlistError] = useState('');
+  const [wishlistRetry, setWishlistRetry] = useState(0);
+  const pendingWishes = React.useRef(new Set<string>());
+  const wishlistReady = savedWishlist !== undefined && savedWishlist.memberId === wishlistMemberId;
+  const wishlistEvents = wishlistReady ? savedWishlist.events : [];
+  const wishlist = wishlistEvents.map(event => event.id);
+
+  React.useEffect(() => {
+    setSavedWishlist(undefined);
+    setWishlistError('');
+    if (wishlistMemberId === undefined) return;
+
+    const controller = new AbortController();
+    fetchWishlist(controller.signal).then(events => {
+      if (!controller.signal.aborted) setSavedWishlist({ memberId: wishlistMemberId, events });
+    }).catch(() => {
+      if (!controller.signal.aborted) setWishlistError('찜 목록을 불러오지 못했어요.');
+    });
+    return () => controller.abort();
+  }, [wishlistMemberId, wishlistRetry]);
+
+  async function toggleWishlist(id: number) {
+    if (!currentUser) {
+      setAuthModalTab('login');
+      setAuthModalOpen(true);
+      return;
     }
-    setWishlist((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
+    if (currentUser.suspended) {
+      setWishlistError('이용이 제한된 계정에서는 찜을 변경할 수 없어요.');
+      return;
+    }
+    if (!wishlistReady) return;
+
+    const memberId = currentUser.memberId;
+    const pendingKey = `${memberId}:${id}`;
+    if (pendingWishes.current.has(pendingKey)) return;
+    pendingWishes.current.add(pendingKey);
+    setWishlistError('');
+
+    try {
+      const event = wishlist.includes(id) ? await removeWishlistEvent(id) : await saveWishlistEvent(id);
+      setSavedWishlist(previous => {
+        if (previous?.memberId !== memberId) return previous;
+        const remaining = previous.events.filter(item => item.id !== id);
+        return { memberId, events: event ? [event, ...remaining] : remaining };
+      });
+    } catch {
+      setWishlistError('찜 변경을 저장하지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      pendingWishes.current.delete(pendingKey);
+    }
+  }
 
   const handleTabChange = (tab: MainNavTab) => {
     if (tab !== activeTab || selectedEvent || ticketingId) {
@@ -435,6 +480,14 @@ export default function Home() {
 
       {/* [M-10] 이메일 미인증 안내 */}
       {currentUser && !currentUser.emailVerified && <EmailVerifyBanner />}
+      {currentUser && wishlistError && (
+        <p role="alert" className="mx-auto my-2 px-4 text-sm text-rose-700">
+          {wishlistError}
+          {!wishlistReady && !currentUser.suspended && (
+            <button type="button" className="ml-2 underline" onClick={() => setWishlistRetry(value => value + 1)}>다시 시도</button>
+          )}
+        </p>
+      )}
 
       {/* [M-10] 메일 링크로 들어온 경우 인증 결과 */}
       {verifyToken && (
@@ -739,16 +792,21 @@ export default function Home() {
         )}
 
         {/* ================= VIEW 8: 관심 목록 (WISHLIST) ================= */}
-        {activeTab === 'wishlist' && (
+        {activeTab === 'wishlist' && (wishlistReady ? (
           <WishlistView
-            events={events}
-            wishlist={wishlist}
+            events={wishlistEvents}
             onToggleWishlist={toggleWishlist}
             onOpenEvent={(ev) => setSelectedEvent(ev)}
             onGoToGroupBooking={(ev) => setGroupBookingEvent(ev)}
-            onGoToExplore={() => setActiveTab('explore')}
+            onGoToExplore={() => handleTabChange('explore')}
           />
-        )}
+        ) : !currentUser ? (
+          <button type="button" className="underline" onClick={() => { setAuthModalTab('login'); setAuthModalOpen(true); }}>
+            로그인하고 찜 목록 보기
+          </button>
+        ) : currentUser.suspended ? (
+          <p>이용이 제한된 계정에서는 찜 목록을 볼 수 없어요.</p>
+        ) : !wishlistError && <p role="status">찜 목록을 불러오는 중…</p>)}
 
         {/* ================= VIEW 9: 통합 검색 (SEARCH - 화면 중앙 전환) ================= */}
         {activeTab === 'search' && (

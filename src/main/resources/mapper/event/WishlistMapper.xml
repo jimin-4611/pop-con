@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.event.mapper.WishlistMapper">
+
+    <sql id="memberWishlist">
+        INNER JOIN wishlist w ON w.event_id = e.event_id
+        WHERE w.member_id = #{memberId}
+          AND (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/> OR e.status = 'ENDED')
+    </sql>
+
+    <select id="findAll" resultType="com.popcon.event.dto.EventCard">
+        SELECT <include refid="com.popcon.event.mapper.EventMapper.cardColumns"/>
+        <include refid="com.popcon.event.mapper.EventMapper.cardJoins"/>
+        <include refid="memberWishlist"/>
+        ORDER BY w.created_at DESC, w.event_id DESC
+        LIMIT #{page.offset}, #{page.size}
+    </select>
+
+    <select id="countAll" resultType="long">
+        SELECT COUNT(*)
+        FROM event e
+        <include refid="memberWishlist"/>
+    </select>
+
+    <select id="findById" resultType="com.popcon.event.dto.EventCard">
+        SELECT <include refid="com.popcon.event.mapper.EventMapper.cardColumns"/>
+        <include refid="com.popcon.event.mapper.EventMapper.cardJoins"/>
+        WHERE e.event_id = #{eventId}
+          AND (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/> OR e.status = 'ENDED')
+    </select>
+
+    <insert id="insert">
+        INSERT INTO wishlist (member_id, event_id)
+        VALUES (#{memberId}, #{eventId})
+        ON DUPLICATE KEY UPDATE created_at = wishlist.created_at
+    </insert>
+
+    <delete id="deleteById">
+        DELETE FROM wishlist WHERE member_id = #{memberId} AND event_id = #{eventId}
+    </delete>
+
+</mapper>
