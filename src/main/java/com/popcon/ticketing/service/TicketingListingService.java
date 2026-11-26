@@ -4,6 +4,8 @@ import com.popcon.common.constant.Policy;
 import com.popcon.ticketing.dto.TicketingLayout;
 import com.popcon.ticketing.dto.TicketingListingRow;
 import com.popcon.ticketing.mapper.TicketingListingMapper;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,14 +17,16 @@ import java.util.List;
 @Service
 public class TicketingListingService {
     private final TicketingListingMapper mapper;
+    private final boolean bookingEnabled;
 
-    public TicketingListingService(TicketingListingMapper mapper) {
+    public TicketingListingService(TicketingListingMapper mapper, Environment environment) {
         this.mapper = mapper;
+        this.bookingEnabled = environment.acceptsProfiles(Profiles.of("cluster"));
     }
 
     public record Listing(OffsetDateTime serverNow, List<Event> events) {}
 
-    public record Detail(OffsetDateTime serverNow, Event event, TicketingLayout layout) {}
+    public record Detail(OffsetDateTime serverNow, Event event, TicketingLayout layout, boolean bookingEnabled) {}
 
     public record Event(long id, String title, String category, String venue, String address,
                         String description, String imageUrl, Integer minPrice, Integer maxPrice,
@@ -51,6 +55,6 @@ public class TicketingListingService {
         var size = mapper.findLayoutSize(row.layoutId());
         var layout = size == null ? null : new TicketingLayout(size.columns(), size.rows(),
                 mapper.findSeats(row.layoutId()), mapper.findFacilities(row.layoutId()));
-        return new Detail(OffsetDateTime.now(Policy.ZONE), Event.from(row), layout);
+        return new Detail(OffsetDateTime.now(Policy.ZONE), Event.from(row), layout, bookingEnabled);
     }
 }

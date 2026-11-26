@@ -25,7 +25,7 @@ RUN --mount=type=cache,target=/root/.gradle \
 # jar 하나를 라이브러리·로더·우리 코드 층으로 나눠 푼다 (Spring Boot layered jar)
 RUN java -Djarmode=tools -jar /app.jar extract --layers --launcher --destination /extracted
 
-FROM eclipse-temurin:21-jre-jammy
+FROM eclipse-temurin:21-jre-jammy 
 WORKDIR /app
 # 거의 안 바뀜: 외부 라이브러리 (수십 MB) → 코드만 고치면 이 층은 그대로 재사용된다
 COPY --from=build /extracted/dependencies/ ./

@@ -31,5 +31,5 @@ export function fetchTicketing(signal: AbortSignal) {
 
 export function fetchTicketingDetail(id: string, signal: AbortSignal) {
   const params = new URLSearchParams({ id });
-  return apiFetch<{ serverNow: string; event: TicketingEvent; layout: TicketingLayout | null }>(`/api/ticketing?${params}`, { signal });
+  return apiFetch<{ serverNow: string; event: TicketingEvent; layout: TicketingLayout | null; bookingEnabled: boolean }>(`/api/ticketing?${params}`, { signal });
 }
