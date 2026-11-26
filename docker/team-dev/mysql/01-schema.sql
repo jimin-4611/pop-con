@@ -541,6 +541,26 @@ CREATE TABLE `venue` (
   CONSTRAINT `fk_venue_sigungu_code` FOREIGN KEY (`sigungu_code`) REFERENCES `region` (`region_code`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='장소';
 /*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `wishlist`
+-- [C-07] 행사 찜. 기준 DDL이 없어 event/WishlistMapper.xml 기준으로 만들었다.
+-- TODO(확인 필요): 스키마 담당자가 기준 스키마의 wishlist 정의와 맞출 것.
+--
+
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wishlist` (
+  `member_id` bigint NOT NULL COMMENT '찜한 회원 ID',
+  `event_id` bigint NOT NULL COMMENT '찜한 행사 ID',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '찜한 시각 (목록 정렬 기준)',
+  PRIMARY KEY (`member_id`,`event_id`),
+  KEY `idx_wishlist_member_created` (`member_id`,`created_at`),
+  KEY `idx_wishlist_event` (`event_id`),
+  CONSTRAINT `fk_wishlist_member_id` FOREIGN KEY (`member_id`) REFERENCES `member` (`member_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_wishlist_event_id` FOREIGN KEY (`event_id`) REFERENCES `event` (`event_id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='행사 찜 (회원·행사당 1건)';
+/*!40101 SET character_set_client = @saved_cs_client */;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
 
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
