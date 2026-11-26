@@ -1,38 +1,335 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Ban, CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, History, LayoutDashboard,
+  RefreshCw, Shield, Store, UserCheck, UserPlus, Users, X,
+} from 'lucide-react';
+import { ApiError } from '../api/http';
+import {
+  AdminActivityRow, AdminActivityType, AdminSummary, Page, fetchAdminActivity, fetchAdminSummary,
+} from '../api/admin';
 import { AdminMemberPanel } from './AdminMemberPanel';
 import { TicketingReviewPanel } from './TicketingReviewPanel';
 
-const sections = [
-  { id: 'events', label: '행사 심사' },
-  { id: 'members', label: '회원 관리' },
-  { id: 'requests', label: '관계자 신청' },
-] as const;
+/**
+ * 관리자 콘솔 ([A] 파트 1). 모든 숫자와 목록은 /api/admin/** 에서 온다.
+ * 대시보드(지금 상태) · 회원 관리(A-02) · 관계자 신청(A-03) · 처리 이력.
+ */
+
+type SectionId = 'dashboard' | 'events' | 'members' | 'requests' | 'activity';
+
+const SECTIONS: { id: SectionId; label: string; icon: typeof Users }[] = [
+  { id: 'dashboard', label: '대시보드', icon: LayoutDashboard },
+  { id: 'events', label: '행사 심사', icon: CalendarDays },
+  { id: 'members', label: '회원 관리', icon: Users },
+  { id: 'requests', label: '관계자 신청', icon: ClipboardCheck },
+  { id: 'activity', label: '처리 이력', icon: History },
+];
+
+const ACTIVITY_PAGE_SIZE = 20;
+const DASHBOARD_ACTIVITY_COUNT = 5;
+
+const ACTIVITY_LABEL: Record<AdminActivityType, { label: string; style: string }> = {
+  SUSPEND: { label: '계정 정지', style: 'bg-rose-100 text-rose-900 border-rose-300' },
+  RELEASE: { label: '정지 해제', style: 'bg-emerald-100 text-emerald-900 border-emerald-300' },
+  PARTNER_APPROVED: { label: '관계자 승인', style: 'bg-purple-100 text-purple-900 border-purple-300' },
+  PARTNER_REJECTED: { label: '관계자 반려', style: 'bg-stone-100 text-stone-700 border-stone-300' },
+};
+
+function errorMessage(error: unknown): string {
+  return error instanceof ApiError ? error.message : '불러오지 못했어요. 잠시 후 다시 시도해 주세요.';
+}
+
+function formatDateTime(value: string): string {
+  return value.replace('T', ' ').slice(0, 16);
+}
+
+function ActivityList({ rows }: { rows: AdminActivityRow[] }) {
+  if (rows.length === 0) {
+    return <p className="text-sm text-stone-400 py-6 text-center">아직 처리한 내역이 없습니다.</p>;
+  }
+  return (
+    <ul className="divide-y divide-stone-200">
+      {rows.map((row, index) => {
+        const meta = ACTIVITY_LABEL[row.type] ?? { label: row.type, style: 'bg-stone-100 text-stone-700 border-stone-300' };
+        return (
+          <li key={`${row.type}-${row.targetMemberId}-${row.actedAt}-${index}`} className="py-3 flex flex-col sm:flex-row sm:items-start gap-1.5 sm:gap-3">
+            <span className={`self-start flex-shrink-0 px-2 py-0.5 rounded-full border text-[11px] font-black ${meta.style}`}>
+              {meta.label}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-bold text-stone-900 break-words">
+                {row.targetNickname}
+                <span className="font-mono font-normal text-stone-400 text-xs"> #{row.targetMemberId}</span>
+                {row.organization && <span className="font-normal text-stone-600"> · {row.organization}</span>}
+              </div>
+              {row.reason && <p className="text-xs text-stone-600 mt-0.5 whitespace-pre-wrap break-words">{row.reason}</p>}
+            </div>
+            <div className="flex-shrink-0 text-[11px] font-mono text-stone-500 sm:text-right">
+              <div>{formatDateTime(row.actedAt)}</div>
+              <div>처리: {row.adminNickname}</div>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+interface StatProps {
+  icon: typeof Users;
+  label: string;
+  value: number | undefined;
+  unit: string;
+  tone: string;
+  onClick?: () => void;
+}
+
+function Stat({ icon: Icon, label, value, unit, tone, onClick }: StatProps) {
+  const body = (
+    <>
+      <div className="flex items-center gap-1.5 text-[11px] font-bold">
+        <Icon className="w-3.5 h-3.5" />
+        <span>{label}</span>
+      </div>
+      <div className="text-2xl font-black font-mono mt-1">
+        {value === undefined ? '-' : value.toLocaleString()}
+        <span className="text-xs font-bold ml-0.5">{unit}</span>
+      </div>
+    </>
+  );
+  const className = `p-3.5 rounded-2xl border-2 text-left ${tone}`;
+  return onClick ? (
+    <button type="button" onClick={onClick} className={`${className} cursor-pointer hover:brightness-95 transition-all`}>
+      {body}
+    </button>
+  ) : (
+    <div className={className}>{body}</div>
+  );
+}
 
 export function AdminConsole({ isAdmin }: { isAdmin: boolean }) {
-  const [section, setSection] = useState<(typeof sections)[number]['id']>('events');
+  const [section, setSection] = useState<SectionId>('dashboard');
   const [message, setMessage] = useState('');
+  const [summary, setSummary] = useState<AdminSummary | null>(null);
+  const [recent, setRecent] = useState<AdminActivityRow[] | null>(null);
+  const [activity, setActivity] = useState<Page<AdminActivityRow> | null>(null);
+  const [activityPage, setActivityPage] = useState(1);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadDashboard = useCallback(async () => {
+    try {
+      const [nextSummary, nextRecent] = await Promise.all([
+        fetchAdminSummary(),
+        fetchAdminActivity(1, DASHBOARD_ACTIVITY_COUNT),
+      ]);
+      setSummary(nextSummary);
+      setRecent(nextRecent.content);
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(errorMessage(error));
+    }
+  }, []);
+
+  const loadActivity = useCallback(async () => {
+    try {
+      setActivity(await fetchAdminActivity(activityPage, ACTIVITY_PAGE_SIZE));
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(errorMessage(error));
+    }
+  }, [activityPage]);
+
+  useEffect(() => {
+    if (isAdmin) void loadDashboard();
+  }, [isAdmin, loadDashboard]);
+
+  useEffect(() => {
+    if (isAdmin && section === 'activity') void loadActivity();
+  }, [isAdmin, section, loadActivity]);
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(''), 4000);
+    return () => clearTimeout(timer);
+  }, [message]);
+
+  const go = (next: SectionId) => {
+    setSection(next);
+    if (next === 'dashboard') void loadDashboard();
+  };
+
+  // 회원 패널에서 정지·승인 등을 처리하면 알림이 온다. 그때 대시보드 숫자도 다시 맞춘다
+  const onPanelToast = (text: string) => {
+    setMessage(text);
+    void loadDashboard();
+  };
+
+  if (!isAdmin) {
+    return (
+      <section className="max-w-xl mx-auto bg-white border-2 border-stone-900 rounded-3xl p-8 text-center space-y-2">
+        <Shield className="w-8 h-8 text-stone-400 mx-auto" />
+        <h1 className="text-lg font-black text-stone-900">관리자 콘솔</h1>
+        <p className="text-sm text-stone-600">관리자 계정으로 로그인하면 볼 수 있어요.</p>
+      </section>
+    );
+  }
+
+  const pending = summary?.pendingPartnerRequests ?? 0;
 
   return (
-    <section className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
-      <h1 className="mb-4 text-xl font-bold">관리자 콘솔</h1>
-      {!isAdmin ? (
-        <p className="rounded-lg border border-stone-200 bg-white p-4 text-sm">관리자 계정으로 로그인해 주세요.</p>
-      ) : (
-        <>
-          <nav aria-label="관리자 메뉴" className="mb-4 flex flex-wrap gap-1 border-b border-stone-200">
-            {sections.map(({ id, label }) => (
-              <button key={id} type="button" aria-current={section === id ? 'page' : undefined}
-                onClick={() => { setSection(id); setMessage(''); }}
-                className={`cursor-pointer border-b-2 px-3 py-2 text-sm font-semibold ${section === id
-                  ? 'border-stone-900 text-stone-900' : 'border-transparent text-stone-600 hover:text-stone-900'}`}>
-                {label}
+    <section className="w-full space-y-4">
+      <div className="bg-stone-900 text-white rounded-3xl border-2 border-stone-900 px-5 sm:px-7 py-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-2xl bg-amber-400 text-stone-900 flex items-center justify-center flex-shrink-0">
+            <Shield className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-black tracking-tight">관리자 콘솔</h1>
+            <p className="text-xs text-stone-300">행사 심사 · 회원 관리 · 관계자 신청 · 처리 이력</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void (section === 'activity' ? loadActivity() : loadDashboard())}
+          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-bold cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
+          새로고침
+        </button>
+      </div>
+
+      <nav aria-label="관리자 메뉴" className="flex gap-1.5 overflow-x-auto bg-white border-2 border-stone-900 rounded-2xl p-1.5">
+        {SECTIONS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            aria-current={section === id ? 'page' : undefined}
+            onClick={() => go(id)}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap cursor-pointer transition-colors ${
+              section === id ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-100'
+            }`}
+          >
+            <Icon className="w-4 h-4" />
+            {label}
+            {id === 'requests' && pending > 0 && (
+              <span className="px-1.5 rounded-full bg-amber-400 text-stone-950 text-[11px] font-mono">{pending}</span>
+            )}
+          </button>
+        ))}
+      </nav>
+
+      {message && (
+        <div role="status" className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-emerald-50 border-2 border-emerald-300 text-sm font-bold text-emerald-900">
+          <span>{message}</span>
+          <button type="button" onClick={() => setMessage('')} aria-label="알림 닫기" className="cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+      {loadError && (
+        <div role="alert" className="px-4 py-3 rounded-2xl bg-rose-50 border-2 border-rose-300 text-sm font-bold text-rose-800">
+          {loadError}
+        </div>
+      )}
+
+      {section === 'dashboard' && (
+        <div className="space-y-4">
+          {pending > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-amber-50 border-2 border-amber-400">
+              <div className="flex items-center gap-2.5 text-sm font-bold text-amber-950">
+                <ClipboardCheck className="w-5 h-5 text-amber-600 flex-shrink-0" />
+                <span>검토를 기다리는 관계자 신청이 {pending}건 있어요.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => go('requests')}
+                className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 border-2 border-stone-900 text-xs font-black text-stone-950 cursor-pointer"
+              >
+                검토하기
               </button>
-            ))}
-          </nav>
-          {message && <p role="status" className="mb-3 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm">{message}</p>}
-          {section === 'events' ? <TicketingReviewPanel onMessage={setMessage} />
-            : <AdminMemberPanel key={section} view={section} onToast={setMessage} />}
-        </>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <Stat icon={Users} label="전체 회원" value={summary?.members.total} unit="명"
+              tone="bg-white border-stone-900 text-stone-900" onClick={() => go('members')} />
+            <Stat icon={UserCheck} label="정상" value={summary?.members.active} unit="명"
+              tone="bg-emerald-50 border-emerald-800 text-emerald-900" />
+            <Stat icon={Ban} label="정지" value={summary?.members.suspended} unit="명"
+              tone="bg-rose-50 border-rose-800 text-rose-900" />
+            <Stat icon={Store} label="관계자" value={summary?.members.partners} unit="명"
+              tone="bg-purple-50 border-purple-800 text-purple-900" />
+            <Stat icon={UserPlus} label={`최근 ${summary?.recentJoinDays ?? 7}일 가입`} value={summary?.members.joinedRecently} unit="명"
+              tone="bg-sky-50 border-sky-800 text-sky-900" />
+            <Stat icon={CalendarDays} label="진행 중·예정 행사" value={summary?.ongoingEvents} unit="건"
+              tone="bg-amber-50 border-amber-700 text-amber-950" />
+          </div>
+
+          <div className="bg-white border-2 border-stone-900 rounded-2xl p-4 sm:p-5">
+            <div className="flex items-center justify-between pb-2 border-b-2 border-stone-900">
+              <h2 className="text-sm font-black text-stone-900 flex items-center gap-1.5">
+                <History className="w-4 h-4" />
+                최근 처리 이력
+              </h2>
+              <button type="button" onClick={() => go('activity')} className="text-xs font-bold text-stone-600 hover:text-stone-900 underline cursor-pointer">
+                전체 보기
+              </button>
+            </div>
+            {recent === null ? <p className="text-sm text-stone-400 py-6 text-center">불러오는 중…</p> : <ActivityList rows={recent} />}
+          </div>
+        </div>
+      )}
+
+      {section === 'events' && (
+        <div className="bg-white border-2 border-stone-900 rounded-2xl p-3 sm:p-4">
+          <TicketingReviewPanel onMessage={setMessage} />
+        </div>
+      )}
+
+      {(section === 'members' || section === 'requests') && (
+        <div className="bg-white border-2 border-stone-900 rounded-2xl p-3 sm:p-4">
+          <AdminMemberPanel key={section} view={section} onToast={onPanelToast} />
+        </div>
+      )}
+
+      {section === 'activity' && (
+        <div className="bg-white border-2 border-stone-900 rounded-2xl p-4 sm:p-5">
+          <h2 className="text-sm font-black text-stone-900 pb-2 border-b-2 border-stone-900">
+            처리 이력
+            <span className="font-normal text-stone-500 text-xs"> · 계정 정지·해제, 관계자 승인·반려</span>
+          </h2>
+          {activity === null ? (
+            <p className="text-sm text-stone-400 py-6 text-center">불러오는 중…</p>
+          ) : (
+            <>
+              <ActivityList rows={activity.content} />
+              <div className="flex items-center justify-between pt-3 border-t-2 border-stone-200 text-xs font-bold text-stone-600">
+                <span>총 {activity.totalCount.toLocaleString()}건</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!activity.hasPrev}
+                    onClick={() => setActivityPage(activity.page - 1)}
+                    aria-label="이전 페이지"
+                    className="p-1.5 rounded-lg border border-stone-300 disabled:opacity-30 hover:bg-stone-100 cursor-pointer disabled:cursor-default"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="font-mono">{activity.page} / {activity.totalPages}</span>
+                  <button
+                    type="button"
+                    disabled={!activity.hasNext}
+                    onClick={() => setActivityPage(activity.page + 1)}
+                    aria-label="다음 페이지"
+                    className="p-1.5 rounded-lg border border-stone-300 disabled:opacity-30 hover:bg-stone-100 cursor-pointer disabled:cursor-default"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
       )}
     </section>
   );

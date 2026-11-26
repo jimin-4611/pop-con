@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.member.mapper.AdminDashboardMapper">
+
+    <select id="findMemberSummary" resultType="com.popcon.member.dto.AdminMemberSummary">
+        SELECT COUNT(*)                                          AS total,
+               COALESCE(SUM(status = 'ACTIVE'), 0)               AS active,
+               COALESCE(SUM(status = 'SUSPENDED'), 0)            AS suspended,
+               COALESCE(SUM(status = 'WITHDRAWN'), 0)            AS withdrawn,
+               COALESCE(SUM(role = 'ROLE_PARTNER'), 0)           AS partners,
+               COALESCE(SUM(role = 'ROLE_ADMIN'), 0)             AS admins,
+               COALESCE(SUM(created_at &gt;= #{recentSince}), 0) AS joined_recently
+          FROM member
+    </select>
+
+    <select id="findActivity" resultType="com.popcon.member.dto.AdminActivityRow">
+        SELECT t.type, t.target_member_id, t.target_nickname, t.organization, t.reason, t.admin_nickname, t.acted_at
+          FROM (
+                SELECT s.action AS type, s.member_id AS target_member_id, m.nickname AS target_nickname,
+                       NULL AS organization, s.reason AS reason, a.nickname AS admin_nickname,
+                       s.created_at AS acted_at
+                  FROM member_suspension s
+                  JOIN member m ON m.member_id = s.member_id
+                  JOIN member a ON a.member_id = s.admin_id
+                 UNION ALL
+                SELECT CONCAT('PARTNER_', r.status), r.member_id, m.nickname,
+                       r.organization, r.reject_reason, a.nickname,
+                       r.reviewed_at
+                  FROM partner_request r
+                  JOIN member m ON m.member_id = r.member_id
+                  JOIN member a ON a.member_id = r.reviewed_by
+                 WHERE r.status IN ('APPROVED', 'REJECTED')
+                   AND r.reviewed_at IS NOT NULL
+               ) t
+         ORDER BY t.acted_at DESC
+         LIMIT #{page.offset}, #{page.size}
+    </select>
+
+    <select id="countActivity" resultType="long">
+        SELECT (SELECT COUNT(*) FROM member_suspension)
+             + (SELECT COUNT(*)
+                  FROM partner_request
+                 WHERE status IN ('APPROVED', 'REJECTED')
+                   AND reviewed_at IS NOT NULL
+                   AND reviewed_by IS NOT NULL)
+    </select>
+
+</mapper>

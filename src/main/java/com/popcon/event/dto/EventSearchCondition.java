@@ -18,6 +18,13 @@ public class EventSearchCondition extends PageRequest {
     private String sigunguCode;
     private Sort sort = Sort.LATEST;
 
+    /** [S] 자연어 검색용 선택 조건. null이면 조건에서 뺀다 */
+    private LocalDate dateFrom;
+    private LocalDate dateTo;
+    private Integer maxPrice;
+    /** 지역 코드가 없는 지역: 장소 주소에 들어 있는 지역 이름 */
+    private String addressKeyword;
+
     /** 서버 날짜. 종료된 행사 제외용 */
     private LocalDate today;
 
@@ -37,6 +44,16 @@ public class EventSearchCondition extends PageRequest {
     }
     public Sort getSort() { return sort; }
     public void setSort(Sort sort) { this.sort = sort == null ? Sort.LATEST : sort; }
+    public LocalDate getDateFrom() { return dateFrom; }
+    public void setDateFrom(LocalDate dateFrom) { this.dateFrom = dateFrom; }
+    public LocalDate getDateTo() { return dateTo; }
+    public void setDateTo(LocalDate dateTo) { this.dateTo = dateTo; }
+    public Integer getMaxPrice() { return maxPrice; }
+    public void setMaxPrice(Integer maxPrice) { this.maxPrice = maxPrice; }
+    public String getAddressKeyword() { return addressKeyword; }
+    public void setAddressKeyword(String addressKeyword) {
+        this.addressKeyword = (addressKeyword == null || addressKeyword.isBlank()) ? null : addressKeyword.trim();
+    }
     public LocalDate getToday() { return today; }
     public void setToday(LocalDate today) { this.today = today; }
 }

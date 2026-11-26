@@ -61,6 +61,8 @@ public class SecurityConfig {
                 // React 빌드 결과물 (test01)
                 .requestMatchers(HttpMethod.GET, "/", "/popspot", "/popspot/**").permitAll()
                 .requestMatchers(HttpMethod.HEAD, "/", "/popspot", "/popspot/**").permitAll()
+                // [S] AI 대화 검색은 Claude API 비용이 들어 로그인 회원만 (아래 공개 규칙보다 먼저)
+                .requestMatchers(HttpMethod.GET, "/api/events/ai-search").authenticated()
                 // 행사 조회 (C, D 파트) - 비회원 공개
                 .requestMatchers(HttpMethod.GET, "/api/events/**", "/api/regions/**", "/api/ticketing").permitAll()
                 // 로그인·가입·이메일 인증 (M-01, M-02, M-10)

@@ -2,11 +2,13 @@ package com.popcon.member.controller;
 
 import com.popcon.common.dto.PageRequest;
 import com.popcon.common.dto.PageResponse;
+import com.popcon.member.dto.AdminActivityRow;
 import com.popcon.member.dto.AdminMemberRow;
 import com.popcon.member.dto.PartnerRequestRow;
 import com.popcon.member.dto.SuspensionHistoryRow;
 import com.popcon.member.security.LoginMember;
 import com.popcon.member.service.AdminActionException;
+import com.popcon.member.service.AdminDashboardService;
 import com.popcon.member.service.MemberSuspensionService;
 import com.popcon.member.service.PartnerRequestService;
 import org.springframework.http.ResponseEntity;
@@ -33,11 +35,26 @@ public class AdminApiController {
 
     private final MemberSuspensionService suspensionService;
     private final PartnerRequestService partnerRequestService;
+    private final AdminDashboardService dashboardService;
 
     public AdminApiController(MemberSuspensionService suspensionService,
-                              PartnerRequestService partnerRequestService) {
+                              PartnerRequestService partnerRequestService,
+                              AdminDashboardService dashboardService) {
         this.suspensionService = suspensionService;
         this.partnerRequestService = partnerRequestService;
+        this.dashboardService = dashboardService;
+    }
+
+    /** 대시보드: 회원 수, 승인 대기 신청 수, 진행 중 행사 수 */
+    @GetMapping("/summary")
+    public AdminDashboardService.Summary summary() {
+        return dashboardService.summary();
+    }
+
+    /** 처리 이력: 정지·해제, 관계자 승인·반려 (최신순) */
+    @GetMapping("/activity")
+    public PageResponse<AdminActivityRow> activity(PageRequest page) {
+        return dashboardService.activity(page);
     }
 
     public record ReasonRequest(String reason) {

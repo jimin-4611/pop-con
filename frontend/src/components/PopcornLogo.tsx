@@ -94,7 +94,7 @@ export const PopcornLogo: React.FC<PopconLogoProps> = ({
             <span className={`font-black tracking-tight text-stone-900 leading-none ${textSizes[size]}`}>
               팝콘
             </span>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 tracking-wider">
+            <span className="max-[380px]:hidden text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 tracking-wider">
               pop-con
             </span>
           </div>

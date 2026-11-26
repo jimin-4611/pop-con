@@ -204,7 +204,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent }) => {
             ))}
           </div>
 
-          <div className="grid grid-cols-7 gap-1.5 mt-2">
+          <p className="sm:hidden flex items-center justify-end gap-3 mt-2 text-[10px] font-bold text-stone-500">
+            <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />오픈</span>
+            <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-rose-500" />마감</span>
+          </p>
+          <div className="grid grid-cols-7 gap-1 sm:gap-1.5 mt-2">
             {cells.map((cell) => {
               const isSelected = cell.date === selectedDate;
               const isToday = cell.date === today;
@@ -218,7 +222,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent }) => {
                     if (!cell.inMonth) setMonth(cell.date.slice(0, 7));
                     setSelectedDate(cell.date);
                   }}
-                  className={`h-16 sm:h-[4.5rem] p-1.5 rounded-xl border flex flex-col justify-between text-left transition-all ${
+                  className={`h-16 sm:h-[4.5rem] p-1 sm:p-1.5 rounded-lg sm:rounded-xl border flex flex-col justify-between text-left transition-all ${
                     isSelected
                       ? 'bg-stone-900 text-white border-stone-900'
                       : isToday
@@ -234,12 +238,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent }) => {
                   <span className="flex flex-col gap-0.5 min-w-0">
                     {openCount > 0 && (
                       <span className={`text-[10px] font-bold truncate ${isSelected ? 'text-emerald-300' : 'text-emerald-700'}`}>
-                        오픈 {openCount}
+                        <span className="sm:hidden">●</span><span className="hidden sm:inline">오픈 </span>{openCount}
                       </span>
                     )}
                     {closeCount > 0 && (
                       <span className={`text-[10px] font-bold truncate ${isSelected ? 'text-rose-300' : 'text-rose-600'}`}>
-                        마감 {closeCount}
+                        <span className="sm:hidden">●</span><span className="hidden sm:inline">마감 </span>{closeCount}
                       </span>
                     )}
                   </span>

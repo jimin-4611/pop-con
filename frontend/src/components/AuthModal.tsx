@@ -73,6 +73,26 @@ const TERMS = [
 ] as const;
 type TermKey = (typeof TERMS)[number]['key'];
 
+// 아이디 저장: 비밀번호는 저장하지 않는다. 저장소가 막힌 브라우저에서는 조용히 넘어간다
+const SAVED_LOGIN_ID_KEY = 'popcon_saved_login_id';
+
+function readSavedLoginId(): string | null {
+  try {
+    return localStorage.getItem(SAVED_LOGIN_ID_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedLoginId(id: string | null) {
+  try {
+    if (id) localStorage.setItem(SAVED_LOGIN_ID_KEY, id);
+    else localStorage.removeItem(SAVED_LOGIN_ID_KEY);
+  } catch {
+    // 저장 실패는 로그인 결과에 영향을 주지 않는다
+  }
+}
+
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSuccess, initialTab = 'signup' }) => {
   const [tab, setTab] = useState<'login' | 'signup'>(initialTab);
   const [memberType, setMemberType] = useState<MemberType>('USER');
@@ -86,6 +106,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
   const [birth, setBirth] = useState('');
   const [gender, setGender] = useState<'M' | 'F' | ''>('');
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberId, setRememberId] = useState(false);
   const [terms, setTerms] = useState<Record<TermKey, boolean>>({
     agreeAge: false, agreeTerms: false, agreePrivacy: false, agreeIdentity: false, agreeMarketing: false,
   });
@@ -137,6 +158,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
       setTab(initialTab);
       setFormError(null);
       setFieldErrors({});
+      const savedId = readSavedLoginId();
+      if (savedId) {
+        setRememberId(true);
+        setLoginId((current) => current || savedId);
+      }
     }
   }, [isOpen, initialTab]);
 
@@ -243,6 +269,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
     try {
       if (tab === 'login') {
         const user = await login(loginId.trim(), password);
+        writeSavedLoginId(rememberId ? loginId.trim() : null);
         setPassword('');
         onLoginSuccess(user);
         onClose();
@@ -617,6 +644,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
               )}
               {errorText('password')}
             </div>
+
+            {/* 아이디 저장 (로그인 성공 시 이 브라우저에 아이디만 기억) */}
+            {tab === 'login' && (
+              <label className="flex items-center gap-2 text-xs font-bold text-stone-700 cursor-pointer select-none w-fit">
+                <input
+                  type="checkbox"
+                  checked={rememberId}
+                  onChange={(e) => setRememberId(e.target.checked)}
+                  className="w-4 h-4 accent-stone-900 cursor-pointer"
+                />
+                아이디 저장
+              </label>
+            )}
 
             {/* 비밀번호 확인 */}
             {tab === 'signup' && (

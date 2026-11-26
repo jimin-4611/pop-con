@@ -19,4 +19,10 @@ public interface RegionMapper {
     /** 시·도 아래 진행 중·예정 행사가 있는 시·군·구 */
     List<RegionCount> findSigunguWithEventCount(@Param("sidoCode") String sidoCode,
                                                 @Param("today") LocalDate today);
+
+    /**
+     * [S] 자연어 검색: 시·도 아래에서 이름이 같은 시·군·구 코드. 없으면 null.
+     * 구가 따로 있는 시(수원시 등)는 장소가 구 코드로 저장되므로 null을 돌려 주소 검색으로 넘긴다
+     */
+    String findSigunguCodeByName(@Param("sidoCode") String sidoCode, @Param("name") String name);
 }

@@ -8,6 +8,8 @@ import { CategoryRemote } from './components/CategoryRemote';
 import { HeroBanner } from './components/HeroBanner';
 import { EventCard } from './components/EventCard';
 import { SearchView } from './components/SearchView';
+import { AiChatSearchView } from './components/AiChatSearchView';
+import { PartnerConsole } from './components/PartnerConsole';
 import { GroupBookingRoom } from './components/GroupBookingRoom';
 import { BookingSuccessModal } from './components/BookingSuccessModal';
 import { BookingFlowModal } from './components/BookingFlowModal';
@@ -144,7 +146,7 @@ export default function Home() {
         pendingEventRef.current = { id: String(savedEventId), booking: savedBooking };
       } else if (
         tabParam &&
-        ['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'my-tickets', 'checkin'].includes(tabParam)
+        ['explore', 'calendar', 'map', 'ticketing', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch', 'admin', 'partner', 'my-tickets', 'checkin'].includes(tabParam)
       ) {
         setActiveTab(tabParam);
         if (tabParam === 'ticketing' || tabParam === 'checkin') setTicketingId(params.get('ticketingId'));
@@ -429,7 +431,7 @@ export default function Home() {
     } else if (url.includes('wishlist')) {
       setActiveTab('wishlist');
     } else if (url.includes('layouts') || url.includes('grades') || url.includes('partner/events')) {
-      handleTabChange('event-registration');
+      handleTabChange('partner');
     } else if (url.includes('group')) {
       const target = events.find((e) => e.bookingType === 'seat');
       if (target) setGroupBookingEvent(target);
@@ -517,12 +519,10 @@ export default function Home() {
       />
 
       {/* Main Container (전체 여백을 살짝 더 넓혀 시원하게 배치) */}
-      <main className={`w-full mx-auto flex-1 ${activeTab === 'admin' ? 'max-w-[1720px]' : activeTab === 'event-registration' ? 'max-w-5xl' : 'max-w-5xl px-5 sm:px-8 lg:px-10 py-7 sm:py-9'}`}>
+      <main className={`w-full mx-auto flex-1 ${activeTab === 'event-registration' ? 'max-w-5xl' : 'max-w-5xl px-5 sm:px-8 lg:px-10 py-7 sm:py-9'}`}>
         
         {/* Dedicated Event Detail Page (C-05, C-10, T-05: 모달이 아닌 독립 상세 페이지) */}
-        {activeTab === 'admin' ? (
-          <AdminConsole isAdmin={currentUser?.role === 'admin'} />
-        ) : activeTab === 'event-registration' ? (
+        {activeTab === 'event-registration' ? (
           <EventRegistrationPage />
         ) : selectedEvent ? (
           <EventDetailPage
@@ -673,7 +673,7 @@ export default function Home() {
                       <Loader2 className="w-6 h-6 animate-spin" />
                     </div>
                   ) : sortedEvents.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
                       {pagedEvents.map((ev) => (
                         <EventCard
                           key={ev.id}
@@ -820,6 +820,40 @@ export default function Home() {
             wishlist={wishlist}
             onToggleWishlist={toggleWishlist}
             initialQuery={searchQuery}
+          />
+        )}
+
+        {/* ================= VIEW 11: 관리자 콘솔 ([A] 파트 1) ================= */}
+        {activeTab === 'admin' && <AdminConsole isAdmin={currentUser?.role === 'admin'} />}
+
+        {/* ================= VIEW 12: 관계자 센터 ([M-08] 파트 1) ================= */}
+        {activeTab === 'partner' && <PartnerConsole user={currentUser} />}
+
+        {/* ================= VIEW 10: AI 대화 검색 ([S] 자연어 검색) ================= */}
+        {activeTab === 'aisearch' && !currentUser && (
+          <section className="max-w-xl mx-auto bg-white border-2 border-stone-900 rounded-3xl p-8 text-center space-y-3">
+            <h1 className="text-lg font-black text-stone-900">AI 대화 검색</h1>
+            <p className="text-sm text-stone-600">로그인하면 말하듯 물어보고 행사를 찾을 수 있어요.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthModalTab('login');
+                setAuthModalOpen(true);
+              }}
+              className="px-4 py-2 rounded-xl bg-stone-900 text-white text-sm font-bold cursor-pointer hover:bg-stone-800"
+            >
+              로그인
+            </button>
+          </section>
+        )}
+        {activeTab === 'aisearch' && currentUser && (
+          <AiChatSearchView
+            onOpenDetail={(target) => {
+              setSelectedEvent(target);
+              window.scrollTo({ top: 0, behavior: 'instant' });
+            }}
+            wishlist={wishlist}
+            onToggleWishlist={toggleWishlist}
           />
         )}
 

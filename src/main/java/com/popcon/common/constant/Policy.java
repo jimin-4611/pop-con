@@ -36,6 +36,21 @@ public final class Policy {
     /** [N-04] 커밋 직후 발송이 실패·누락된 메일을 재시도 스케줄러가 집어 가기까지 기다리는 시간 (초) */
     public static final int MAIL_RETRY_GRACE_SECONDS = 60;
 
+    /**
+     * [S] 자연어 검색: 질문 최대 길이, IP당 분당 호출 수, 해석 결과 캐시 시간.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int AI_SEARCH_MAX_QUERY_LENGTH = 200;
+    public static final int AI_SEARCH_PER_MINUTE = 10;
+    public static final int AI_SEARCH_CACHE_HOURS = 24;
+
+    /**
+     * [T] 행사 등록 좌석 배치도 사진 분석: 회원당 분당 호출 수, 사진(base64) 최대 길이.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int AI_SEAT_MAP_PER_MINUTE = 3;
+    public static final int AI_SEAT_MAP_MAX_IMAGE_CHARS = 6_000_000;
+
     /** [T-06] 좌석 선점 유지 시간 (분) */
     public static final int SEAT_HOLD_MINUTES = 5;
 
