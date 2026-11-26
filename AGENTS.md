@@ -11,7 +11,7 @@
 
 1. **기준 문서가 우선이다.** 기능 동작은 `상세 기능설계서 v1.6`, 테이블 구조는 `popcorn_schema.sql`이 기준이다. 문서와 다르게 만들어야 하면 먼저 사람에게 묻는다. 추측으로 컬럼·테이블·정책값·URL을 새로 만들지 않는다.
 2. **기능 ID를 쓴다.** 모든 기능에는 `M-01`, `T-06`, `W-03` 같은 ID가 있다. 커밋 메시지, 주석, PR 제목에 기능 ID를 적는다.
-3. **DB 접근은 MyBatis만 쓴다.** JPA/Hibernate/Spring Data JPA 의존성을 추가하지 않는다.
+3. **DB 접근은 MyBatis와 JPA를 함께 쓴다.** 동시성 SQL(4장)과 복잡한 조회는 MyBatis, 단순 등록·수정은 JPA를 쓸 수 있다. JPA로 테이블을 만들거나 바꾸지 않는다 (3장).
 4. **요청받은 파트 밖의 파일은 고치지 않는다.** 공통 코드(공통 DTO, 설정, 보안 설정, 스키마)를 바꿔야 하면 바꾸기 전에 사람에게 알리고, 커밋 메시지에 이유를 남긴다.
 5. **스키마(DDL)는 직접 바꾸지 않는다.** 컬럼이 필요하면 사람에게 제안만 한다. 스키마 변경은 담당자 한 명이 한다.
 6. **재고·좌석을 "조회 → 자바에서 계산 → 저장"하지 않는다.** 반드시 4장의 동시성 SQL 패턴을 쓴다.
@@ -27,7 +27,7 @@
 | 백엔드 | Java, Spring Boot, Spring Security (폼 로그인 + 세션) |
 | 화면 | 서버 렌더링 위주 (템플릿 엔진: `TODO(확인 필요)`) |
 | DB | MySQL 8.0 (InnoDB, utf8mb4, `Asia/Seoul`) |
-| DB 접근 | **MyBatis** |
+| DB 접근 | **MyBatis + JPA** (Spring Data JPA, Hibernate) |
 | 캐시·실시간 | Redis |
 | 실시간 통신 | WebSocket (STOMP), SSE |
 | 검색 | Elasticsearch + nori |
@@ -46,7 +46,8 @@ src/main/java/<기본패키지>/
   <도메인>/controller/   요청 처리. 비즈니스 로직 넣지 않음
   <도메인>/service/      비즈니스 로직. @Transactional은 여기에만
   <도메인>/mapper/       MyBatis Mapper 인터페이스
-  <도메인>/domain/       테이블과 1:1 대응 객체
+  <도메인>/repository/   JPA Repository (Spring Data 인터페이스 또는 EntityManager 사용 클래스)
+  <도메인>/domain/       테이블과 1:1 대응 객체 (JPA 엔티티 포함)
   <도메인>/dto/          요청/응답 객체
 src/main/resources/
   mapper/<도메인>/*.xml  Mapper 인터페이스와 같은 이름
@@ -62,12 +63,39 @@ docs/                    설계서
 
 ---
 
-## 3. MyBatis·트랜잭션 규칙
+## 3. MyBatis·JPA·트랜잭션 규칙
 
+**어느 쪽을 쓰나**
+
+| MyBatis | JPA |
+|---|---|
+| 4장 동시성 패턴 (선점·재고 차감·낙관적 락) | 엔티티 하나 또는 부모·자식 묶음을 등록·수정 (예: 행사·배치도 등록) |
+| 여러 테이블 조인, 통계, 목록·검색 조회 | 단건 조회 후 단순 수정 |
+| 회차 단위 대량 조회 (좌석 현황 등) | |
+
+- 기존 기능을 다른 기술로 옮기지 않는다. 옮겨야 하면 사람에게 먼저 묻는다.
+- TODO(확인 필요): 도메인(파트)별로 어느 쪽을 기본으로 쓸지 팀 결정이 있으면 이 표에 적는다.
+
+**MyBatis**
 - 값 바인딩은 **무조건 `#{}`**. `${}`는 SQL Injection 위험 때문에 금지. 정렬 컬럼처럼 꼭 필요하면 허용 목록으로 검증한 값만 넣는다.
-- `@Transactional`은 **Service 메서드에만** 붙인다. Mapper·Controller에는 붙이지 않는다.
-- 실행 SQL이 콘솔 로그에 보이게 설정한다.
 - 좌석 선택 화면처럼 많은 행이 필요한 곳은 회차 단위로 한 번에 조회한다 (행마다 쿼리 금지).
+
+**JPA**
+- `spring.jpa.hibernate.ddl-auto`는 **`none`으로 둔다.** 테이블은 DDL 파일(`popcorn_schema.sql`, `docker/team-dev/mysql/*.sql`)로만 만든다. JPA가 테이블을 자동으로 만들어 주지 않으므로, 엔티티를 추가하면 DDL 반영을 사람에게 요청한다 (0장 5번).
+- 엔티티는 DDL의 테이블·컬럼 이름을 그대로 매핑한다 (`@Table(name = "...")`, 필요하면 `@Column(name = "...")`). 없는 컬럼을 엔티티에 만들지 않는다.
+- 재고·좌석 수량을 엔티티로 읽어 자바에서 바꾸고 저장하지 않는다 (변경 감지로 저장되는 것도 포함). 0장 6번 위반이다. 수량·상태 변경은 4장 SQL로 한다.
+- 낙관적 락이 필요한 엔티티는 `version` 컬럼에 `@Version`을 붙인다. 4장 ③과 같은 효과다.
+- `open-in-view`는 `false`. 화면에 필요한 값은 Service 안에서 다 읽어 DTO로 바꿔 넘긴다 (엔티티를 Controller 응답으로 그대로 내보내지 않는다).
+- 연관관계는 기본 `LAZY`. 목록 조회에서 N+1이 생기면 MyBatis 조회로 바꾼다.
+
+**함께 쓸 때 (트랜잭션)**
+- `@Transactional`은 **Service 메서드에만** 붙인다. Mapper·Repository·Controller에는 붙이지 않는다.
+- MyBatis와 JPA는 같은 DataSource·같은 트랜잭션을 쓴다. 한 Service 메서드 안에서 둘을 섞어도 함께 커밋·롤백된다.
+- JPA로 저장·수정한 내용은 바로 DB에 나가지 않는다. 같은 트랜잭션에서 이어서 MyBatis로 그 데이터를 읽으려면 먼저 `entityManager.flush()`를 호출한다.
+- 반대로 MyBatis로 바꾼 행을 같은 트랜잭션의 JPA 엔티티가 이미 들고 있으면 옛 값이 보인다. 그 엔티티는 다시 읽거나(`refresh`) 섞어 쓰지 않는다.
+
+**공통**
+- 실행 SQL이 콘솔 로그에 보이게 설정한다 (MyBatis 로그, JPA는 `org.hibernate.SQL` 로그).
 
 ---
 
