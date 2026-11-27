@@ -115,6 +115,8 @@ export interface AiSearchResult {
   query: string;
   /** false면 AI 없이 질문 전체를 키워드로 검색한 결과 */
   aiApplied: boolean;
+  /** true면 행사 검색이 아닌 질문이라 검색하지 않았다 */
+  offTopic: boolean;
   summary: string | null;
   /** 조건을 그대로 적용하지 못했을 때의 안내 */
   notice: string | null;
@@ -130,6 +132,7 @@ export async function aiSearchEvents(q: string, previous?: string, signal?: Abor
   const res = await apiFetch<{
     query: string;
     aiApplied: boolean;
+    offTopic: boolean;
     summary: string | null;
     notice: string | null;
     filters: AiSearchFilters;
@@ -138,6 +141,7 @@ export async function aiSearchEvents(q: string, previous?: string, signal?: Abor
   return {
     query: res.query,
     aiApplied: res.aiApplied,
+    offTopic: res.offTopic,
     summary: res.summary,
     notice: res.notice,
     filters: res.filters,

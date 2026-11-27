@@ -8,6 +8,7 @@ import com.popcon.ticketing.mapper.TicketingBookingMapper;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.ReservationView;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -37,6 +38,9 @@ public class PaymentRequestService {
     private final RestClient paymentRestClient;
     private final PaymentServerClient paymentServer;
 
+    @Value("${popcon.payment.allow-skip:false}")
+    private boolean paymentSkipAllowed;
+
     public PaymentRequestService(ReservationStateService stateService, TicketingBookingMapper mapper,
                                  RestClient paymentRestClient, PaymentServerClient paymentServer) {
         this.stateService = stateService;
@@ -54,7 +58,21 @@ public class PaymentRequestService {
     public ReservationStatus requestPayment(long reservationId, long memberId, PayRequest request) {
         // 이미 결제가 시작된 주문(버튼 연타, 결제창 결과 페이지 새로고침)이면 결제 서버를 다시 부르지 않는다
         if (stateService.preparePayment(reservationId, memberId, request.agreeNoCancel(), LocalDateTime.now(Policy.ZONE)) == null) {
-            callPaymentServer(reservationId, memberId, request);
+            callPaymentServer("/internal/payments", reservationId, memberId, request);
+        }
+        return status(reservationId, memberId);
+    }
+
+    /**
+     * [T-07] 테스트 환경 전용 결제 건너뛰기. 결제 서버가 PG 없이 승인으로 기록하고, 확정은 일반 결제처럼 메시지로 온다.
+     * 메인 앱과 결제 서버 양쪽에서 popcon.payment.allow-skip을 확인한다.
+     */
+    public ReservationStatus skipPayment(long reservationId, long memberId, boolean agreeNoCancel) {
+        if (!paymentSkipAllowed) {
+            throw new BookingException(HttpStatus.FORBIDDEN, "이 환경에서는 결제를 건너뛸 수 없어요.");
+        }
+        if (stateService.preparePayment(reservationId, memberId, agreeNoCancel, LocalDateTime.now(Policy.ZONE)) == null) {
+            callPaymentServer("/internal/payments/skip", reservationId, memberId, new PayRequest(agreeNoCancel, null, null, null));
         }
         return status(reservationId, memberId);
     }
@@ -66,7 +84,7 @@ public class PaymentRequestService {
                 view.totalAmount(), view.holdExpiresAt(), LocalDateTime.now(Policy.ZONE));
     }
 
-    private void callPaymentServer(long reservationId, long memberId, PayRequest request) {
+    private void callPaymentServer(String uri, long reservationId, long memberId, PayRequest request) {
         Map<String, Object> body = new HashMap<>();
         body.put("orderId", reservationId);
         body.put("memberId", memberId);
@@ -75,7 +93,7 @@ public class PaymentRequestService {
         body.put("amount", request.amount());
         try {
             paymentRestClient.post()
-                    .uri("/internal/payments")
+                    .uri(uri)
                     .body(body)
                     .retrieve()
                     .toBodilessEntity();

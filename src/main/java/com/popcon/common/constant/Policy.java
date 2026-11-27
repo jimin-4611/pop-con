@@ -44,12 +44,6 @@ public final class Policy {
     public static final int AI_SEARCH_PER_MINUTE = 10;
     public static final int AI_SEARCH_CACHE_HOURS = 24;
 
-    /**
-     * [T] 행사 등록 좌석 배치도 사진 분석: 회원당 분당 호출 수, 사진(base64) 최대 길이.
-     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
-     */
-    public static final int AI_SEAT_MAP_PER_MINUTE = 3;
-    public static final int AI_SEAT_MAP_MAX_IMAGE_CHARS = 6_000_000;
 
     /** [T-06] 좌석 선점 유지 시간 (분) */
     public static final int SEAT_HOLD_MINUTES = 5;

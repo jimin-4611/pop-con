@@ -19,6 +19,8 @@ export interface HoldResponse {
   seatIds: number[];
   /** 이 시각이 지나면 취소할 수 없다 (공연 시작 24시간 전). 지났으면 결제 전에 동의를 받는다 */
   cancelDeadline: string;
+  /** 테스트 환경에서만 true. 결제 건너뛰기 버튼을 보여 준다 */
+  paymentSkipAllowed: boolean;
 }
 
 export type DisplayStatus = 'HOLDING' | 'CONFIRMING' | 'CONFIRMED' | 'FAILED' | 'EXPIRED' | 'CANCELLED';
@@ -54,6 +56,13 @@ export function checkoutPayment(reservationId: number, agreeNoCancel: boolean) {
 export function requestPayment(reservationId: number, agreeNoCancel: boolean, authorization?: PgAuthorization) {
   return apiFetch<ReservationStatus>(`/api/ticketing/reservations/${reservationId}/payment`, {
     method: 'POST', body: JSON.stringify({ agreeNoCancel, ...authorization }),
+  });
+}
+
+/** [T-07] 테스트 환경 전용: 결제창 없이 예매 확정 (서버가 허용할 때만 동작) */
+export function skipPayment(reservationId: number, agreeNoCancel: boolean) {
+  return apiFetch<ReservationStatus>(`/api/ticketing/reservations/${reservationId}/payment/skip`, {
+    method: 'POST', body: JSON.stringify({ agreeNoCancel }),
   });
 }
 

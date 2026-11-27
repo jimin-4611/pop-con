@@ -38,7 +38,7 @@ public class EventAiSearchService {
     private static final int KEYWORD_MAX_LENGTH = 50;
     private static final int REGION_TEXT_MAX_LENGTH = 20;
     /** 해석 스키마가 바뀌면 버전을 올려 이전 캐시를 버린다 */
-    private static final String CACHE_PREFIX = "ai-search:intent:v3:";
+    private static final String CACHE_PREFIX = "ai-search:intent:v4:";
     private static final String RATE_PREFIX = "ai-search:rate:";
 
     private final SearchIntentParser parser;
@@ -72,9 +72,17 @@ public class EventAiSearchService {
         }
     }
 
-    /** notice: 조건을 그대로 적용하지 못했을 때 사용자에게 알릴 말 (없으면 null) */
-    public record Result(boolean aiApplied, String summary, String notice, Filters filters,
+    /**
+     * offTopic: 행사 검색이 아닌 질문이라 검색하지 않았다 (aiApplied=false, 결과 0건).
+     * notice: 조건을 그대로 적용하지 못했을 때 사용자에게 알릴 말 (없으면 null)
+     */
+    public record Result(boolean aiApplied, boolean offTopic, String summary, String notice, Filters filters,
                          PageResponse<EventCard> page, EventSearchCondition condition) {
+
+        static Result ofOffTopic(EventSearchCondition condition) {
+            return new Result(false, true, null, null, Filters.of(condition, null, null),
+                    new PageResponse<>(List.of(), 0, condition), condition);
+        }
     }
 
     public static class TooManyRequestsException extends RuntimeException {
@@ -86,6 +94,14 @@ public class EventAiSearchService {
      * @param clientKey 호출 제한 단위 (IP)
      */
     public Result search(String query, String previousQuery, String clientKey, int page, int size) {
+        EventSearchCondition condition = new EventSearchCondition();
+        condition.setPage(page);
+        condition.setSize(size);
+        condition.setSort(EventSearchCondition.Sort.POPULAR);
+        if (!hasWord(query)) {
+            return Result.ofOffTopic(condition);
+        }
+
         LocalDate today = eventService.today();
         // 진행 중 행사가 있는 시·도만 모델에 준다 (광주광역시처럼 통합 전 코드에 행사가 없는 경우를 피한다)
         List<Region> sidoList = regionMapper.findSidoWithEventCount(today).stream().map(rc -> {
@@ -96,15 +112,13 @@ public class EventAiSearchService {
         }).toList();
         Optional<SearchIntent> intent = findIntent(query, previousQuery, clientKey, today, sidoList);
 
-        EventSearchCondition condition = new EventSearchCondition();
-        condition.setPage(page);
-        condition.setSize(size);
-        condition.setSort(EventSearchCondition.Sort.POPULAR);
-
         if (intent.isEmpty()) {
             condition.setKeyword(truncate(query, KEYWORD_MAX_LENGTH));
             Filters filters = Filters.of(condition, null, null);
-            return new Result(false, null, null, filters, eventService.search(condition), condition);
+            return new Result(false, false, null, null, filters, eventService.search(condition), condition);
+        }
+        if (intent.get().offTopic()) {
+            return Result.ofOffTopic(condition);
         }
 
         Filters filters = apply(intent.get(), condition, today, sidoList);
@@ -119,7 +133,17 @@ public class EventAiSearchService {
                 filters = Filters.of(condition, filters.sidoName(), filters.sigunguName());
             }
         }
-        return new Result(true, truncate(intent.get().summary(), 100), notice, filters, found, condition);
+        return new Result(true, false, truncate(intent.get().summary(), 100), notice, filters, found, condition);
+    }
+
+    /** "ㅋㅋㅋ", "?!"처럼 낱자·기호뿐인 입력은 모델을 부르지 않고 걸러 낸다 */
+    private static boolean hasWord(String query) {
+        return query.codePoints().anyMatch(cp -> {
+            Character.UnicodeBlock block = Character.UnicodeBlock.of(cp);
+            return Character.isLetterOrDigit(cp)
+                    && block != Character.UnicodeBlock.HANGUL_COMPATIBILITY_JAMO
+                    && block != Character.UnicodeBlock.HANGUL_JAMO;
+        });
     }
 
     private Optional<SearchIntent> findIntent(String query, String previousQuery, String clientKey, LocalDate today,

@@ -1,10 +1,24 @@
 name: popcon
 
+# [T-07] 예매 결제용 공통 값. 모든 값은 이 로컬 개발 환경에서만 쓰는 공개 테스트 값이다
+x-rabbitmq: &rabbitmq-client
+  SPRING_RABBITMQ_HOST: rabbitmq
+  SPRING_RABBITMQ_USERNAME: popcon
+  SPRING_RABBITMQ_PASSWORD: popcon-rabbit
+
+x-internal-token: &internal-token
+  POPCON_INTERNAL_TOKEN: ${POPCON_INTERNAL_TOKEN:-local-internal-token}
+
+# 테스트 환경 전용 '결제 건너뛰기' 버튼. 켜려면 .env에 POPCON_PAYMENT_ALLOW_SKIP=true
+x-payment-skip: &payment-skip
+  POPCON_PAYMENT_ALLOW_SKIP: ${POPCON_PAYMENT_ALLOW_SKIP:-false}
+
 services:
   spring:
     build: .
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      # local: DB·메일 설정, cluster: Redis 세션 + RabbitMQ + 좌석 선점·결제·예매 확정 [T-06][T-07][T-08]
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local,cluster}
       SERVER_ADDRESS: 0.0.0.0
       MYSQL_HOST: ${MYSQL_HOST:?Set MYSQL_HOST in .env}
       MYSQL_PORT: ${MYSQL_PORT:?Set MYSQL_PORT in .env}
@@ -22,12 +36,19 @@ services:
       # [S] 자연어 검색 (비우면 일반 키워드 검색으로 동작)
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
+      # [T-07] 결제 서버 연결
+      <<: [*rabbitmq-client, *internal-token, *payment-skip]
+      POPCON_PAYMENT_BASE_URL: http://payment:8081
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
       redis:
         condition: service_healthy
       elasticsearch:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      payment:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "bash", "-c", ": </dev/tcp/127.0.0.1/8080"]
@@ -67,5 +88,69 @@ services:
       retries: 20
       start_period: 30s
 
+  # ---------- [T-07] 예매 결제: RabbitMQ + 결제 서버 + 모의 PG ----------
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine
+    # 노드 이름이 호스트 이름을 따르므로 고정해야 재시작 뒤에도 같은 데이터 폴더를 쓴다
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: popcon
+      RABBITMQ_DEFAULT_PASS: popcon-rabbit
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq/mnesia
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 5672"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  payment:
+    build: ./payment-server
+    image: popcon-payment:latest
+    environment:
+      <<: [*rabbitmq-client, *internal-token, *payment-skip]
+      SPRING_PROFILES_ACTIVE: payment
+      JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Seoul -Xms128m -Xmx384m
+      MYSQL_HOST: ${MYSQL_HOST:?Set MYSQL_HOST in .env}
+      MYSQL_PORT: ${MYSQL_PORT:?Set MYSQL_PORT in .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?Set MYSQL_DATABASE in .env}
+      MYSQL_USER: ${MYSQL_USER:?Set MYSQL_USER in .env}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      # mock(기본): 결제창 없이 모의 PG로 승인 / toss: 토스 결제창(테스트 모드). 키는 .env에만 둔다
+      POPCON_PG_PROVIDER: ${POPCON_PG_PROVIDER:-mock}
+      POPCON_PG_BASE_URL: http://mock-pg:8082
+      TOSS_CLIENT_KEY: ${TOSS_CLIENT_KEY:-}
+      TOSS_SECRET_KEY: ${TOSS_SECRET_KEY:-}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      mock-pg:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", ": </dev/tcp/127.0.0.1/8081"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+  mock-pg:
+    # 결제 서버와 같은 이미지를 mock-pg 프로필로 띄운다 (두 번 빌드하지 않음)
+    image: popcon-payment:latest
+    pull_policy: never
+    environment:
+      SPRING_PROFILES_ACTIVE: mock-pg
+      JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Seoul -Xms64m -Xmx256m
+    depends_on:
+      rabbitmq:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "bash", "-c", ": </dev/tcp/127.0.0.1/8082"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
 volumes:
   elasticsearch-data:
+  rabbitmq-data:

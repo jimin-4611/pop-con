@@ -49,6 +49,13 @@ public class PaymentInternalController {
                 request.orderId(), request.memberId(), request.paymentKey(), request.orderKey(), request.amount()));
     }
 
+    /** [T-07] 테스트 환경 전용 결제 건너뛰기 (popcon.payment.allow-skip=true일 때만) */
+    @PostMapping("/internal/payments/skip")
+    public Map<String, Object> skip(@RequestBody PayRequest request) {
+        return Map.of("orderId", request.orderId(), "status", paymentService.skip(PaymentWriter.RESERVATION,
+                request.orderId(), request.memberId()));
+    }
+
     @PostMapping("/internal/payments/transfer")
     public Map<String, Object> payTransfer(@RequestBody TransferPayRequest request) {
         return Map.of("transferId", request.transferId(), "status", paymentService.pay(PaymentWriter.TRANSFER,

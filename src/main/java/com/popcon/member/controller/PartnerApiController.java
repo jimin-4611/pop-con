@@ -1,6 +1,5 @@
 package com.popcon.member.controller;
 
-import com.popcon.event.ai.SeatMapAnalysis;
 import com.popcon.member.domain.Member;
 import com.popcon.member.domain.PartnerRequest;
 import com.popcon.member.dto.PartnerTypeRow;
@@ -8,14 +7,11 @@ import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.mapper.PartnerRequestMapper;
 import com.popcon.member.security.LoginMember;
 import com.popcon.member.service.AdminActionException;
-import com.popcon.member.service.PartnerSeatMapService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -35,17 +31,10 @@ public class PartnerApiController {
 
     private final MemberMapper memberMapper;
     private final PartnerRequestMapper requestMapper;
-    private final PartnerSeatMapService seatMapService;
 
-    public PartnerApiController(MemberMapper memberMapper, PartnerRequestMapper requestMapper,
-                                PartnerSeatMapService seatMapService) {
+    public PartnerApiController(MemberMapper memberMapper, PartnerRequestMapper requestMapper) {
         this.memberMapper = memberMapper;
         this.requestMapper = requestMapper;
-        this.seatMapService = seatMapService;
-    }
-
-    /** imageBase64: data URL 앞부분("data:image/jpeg;base64,")을 뗀 값 */
-    public record SeatMapRequest(String imageBase64, String mediaType) {
     }
 
     /** 승인된 신청이 없으면(직접 권한을 받은 계정) 신청 관련 값은 null */
@@ -68,21 +57,6 @@ public class PartnerApiController {
         return ResponseEntity.ok(new PartnerProfile(approved.getOrganization(), approved.getManagerName(),
                 approved.getContact(), approved.getContactEmail(), approved.getBizNo(), approved.getIntroduction(),
                 approved.getPlannedEventName(), approved.getCreatedAt(), approved.getReviewedAt(), types));
-    }
-
-    /**
-     * 행사 등록: 좌석 배치도 사진을 읽어 구역 초안을 돌려준다. 저장은 하지 않는다.
-     * TODO(확인 필요): 기능설계서에 없는 경로. 팀 확인 후 확정한다.
-     */
-    @PostMapping("/seat-map/analyze")
-    public ResponseEntity<?> analyzeSeatMap(@RequestBody SeatMapRequest body,
-                                            @AuthenticationPrincipal LoginMember loginMember) {
-        Member member = activePartner(loginMember);
-        if (member == null) {
-            return forbidden();
-        }
-        SeatMapAnalysis result = seatMapService.analyze(member.getMemberId(), body.imageBase64(), body.mediaType());
-        return ResponseEntity.ok(result);
     }
 
     @ExceptionHandler(AdminActionException.class)

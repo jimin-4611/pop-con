@@ -28,5 +28,7 @@ server:
 popcon:
   payment:
     base-url: ${POPCON_PAYMENT_BASE_URL:http://payment:8081}
+    # 테스트 환경 전용: 결제창 없이 예매를 확정하는 '결제 건너뛰기' 버튼. 운영에서는 켜지 않는다
+    allow-skip: ${POPCON_PAYMENT_ALLOW_SKIP:false}
   # 결제 서버 내부 API 공유 비밀값 (compose.loadtest.yaml의 POPCON_INTERNAL_TOKEN)
   internal-token: ${POPCON_INTERNAL_TOKEN:}

@@ -6,6 +6,7 @@ import com.popcon.payment.pg.PgClient;
 import com.popcon.payment.pg.PgClient.PgResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -31,6 +32,10 @@ public class PaymentService {
     private final PaymentMapper paymentMapper;
     private final PgClient pgClient;
 
+    /** 테스트 환경 전용: PG 없이 승인으로 처리하는 결제 건너뛰기. 기본 꺼짐 (POPCON_PAYMENT_ALLOW_SKIP) */
+    @Value("${popcon.payment.allow-skip:false}")
+    private boolean allowSkip;
+
     public PaymentService(PaymentWriter writer, PaymentMapper paymentMapper, PgClient pgClient) {
         this.writer = writer;
         this.paymentMapper = paymentMapper;
@@ -47,6 +52,24 @@ public class PaymentService {
         String orderName = PaymentWriter.TRANSFER.equals(orderType) ? "POP-CON 티켓 양도" : "POP-CON 좌석 예매";
         return new Checkout(pgClient.provider(), pgClient.clientKey(), order.orderKey(), order.amount(), orderName,
                 prepared.existing() == null ? null : prepared.existing().status());
+    }
+
+    /**
+     * [T-07] 테스트 환경 전용 결제 건너뛰기. PG를 부르지 않고 승인으로 기록한다.
+     * 승인 결과는 일반 결제와 같은 아웃박스 메시지로 나가므로 메인 앱의 예매 확정 흐름은 그대로다.
+     */
+    public String skip(String orderType, long orderId, long memberId) {
+        if (!allowSkip) {
+            throw new PaymentException(HttpStatus.FORBIDDEN, "이 환경에서는 결제를 건너뛸 수 없어요.");
+        }
+        PaymentWriter.Begin begin = writer.begin(orderType, orderId, memberId, null, null, null);
+        PaymentRow payment = begin.payment();
+        if (begin.started()) {
+            writer.complete(payment, true, null, null);
+            log.info("[T-07] 결제 건너뛰기(테스트)로 승인 처리 order={}", PaymentWriter.orderKey(payment));
+        }
+        PaymentRow now = paymentMapper.findPaymentById(payment.paymentId());
+        return now == null ? "UNKNOWN" : now.status();
     }
 
     /** @return 지금의 결제 상태 (REQUESTED / UNKNOWN / APPROVED / FAILED) */

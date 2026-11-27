@@ -8,6 +8,10 @@ import com.fasterxml.jackson.annotation.JsonPropertyDescription;
  * 해당 없음은 빈 문자열 / -1 로 받는다 (모든 필드가 필수인 스키마라서).
  */
 public record SearchIntent(
+        @JsonPropertyDescription("행사를 찾는 질문이 아니면 true (잡담, 욕설, 뜻 없는 문자열, 행사와 무관한 요청). "
+                + "true면 나머지 필드는 모두 비운다. 행사 검색이면 false.")
+        boolean offTopic,
+
         @JsonPropertyDescription("행사 카테고리. PERFORMANCE(공연·뮤지컬·콘서트·연극), MOVIE(영화), EXHIBITION(전시), "
                 + "POPUP(팝업스토어), COLLAB_CAFE(콜라보카페), FESTIVAL(축제) 중 하나. 특정할 수 없으면 빈 문자열.")
         String category,
@@ -42,4 +46,9 @@ public record SearchIntent(
 
         @JsonPropertyDescription("어떤 조건으로 찾았는지 사용자에게 보여 줄 한국어 한 문장 (40자 이내).")
         String summary) {
+
+    /** 행사 검색이 아닌 질문 (모델이 해석을 거절한 경우 포함) */
+    public static SearchIntent ofOffTopic() {
+        return new SearchIntent(true, "", "", "", "", "", "", "", -1, "POPULAR", "");
+    }
 }

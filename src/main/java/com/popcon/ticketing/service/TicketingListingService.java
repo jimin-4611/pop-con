@@ -31,13 +31,14 @@ public class TicketingListingService {
     public record Event(long id, String title, String category, String venue, String address,
                         String description, String imageUrl, Integer minPrice, Integer maxPrice,
                         OffsetDateTime opensAt, OffsetDateTime closesAt, int maxPerMember,
-                        LocalDate startDate, LocalDate endDate, boolean ended) {
+                        LocalDate startDate, LocalDate endDate, boolean ended,
+                        long eventId) {
         static Event from(TicketingListingRow row) {
             return new Event(row.id(), row.title(), row.category(), row.venue(), row.address(),
                     row.description(), row.imageUrl(), row.minPrice(), row.maxPrice(),
                     row.opensAt().atZone(Policy.ZONE).toOffsetDateTime(),
                     row.closesAt().atZone(Policy.ZONE).toOffsetDateTime(), row.maxPerMember(),
-                    row.startDate(), row.endDate(), row.ended());
+                    row.startDate(), row.endDate(), row.ended(), row.eventId());
         }
     }
 

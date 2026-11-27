@@ -5,7 +5,8 @@
         SELECT t.ticketing_id AS id, e.title, e.category, v.name AS venue, v.address,
                e.description, e.poster_url AS image_url, e.min_price, e.max_price,
                t.booking_opens_at AS opens_at, t.booking_closes_at AS closes_at, t.max_per_member,
-               e.start_date, e.end_date, (e.status = 'ENDED') AS ended, t.seat_layout_id AS layout_id
+               e.start_date, e.end_date, (e.status = 'ENDED') AS ended, t.seat_layout_id AS layout_id,
+               e.event_id
           FROM ticketing t
           JOIN event e ON e.event_id = t.event_id
           LEFT JOIN venue v ON v.venue_id = e.venue_id

@@ -13,9 +13,13 @@ public final class BookingDtos {
 
     public record HoldRequest(List<Long> seatIds) {}
 
-    /** cancelDeadline: 이 시각이 지나면 취소할 수 없다 (공연 시작 24시간 전). 지났으면 결제 전에 동의를 받는다 */
+    /**
+     * cancelDeadline: 이 시각이 지나면 취소할 수 없다 (공연 시작 24시간 전). 지났으면 결제 전에 동의를 받는다.
+     * paymentSkipAllowed: 테스트 환경에서 결제 건너뛰기 버튼을 보여 줄지 (popcon.payment.allow-skip)
+     */
     public record HoldResponse(long reservationId, int totalAmount, LocalDateTime holdExpiresAt,
-                               LocalDateTime serverNow, List<Long> seatIds, LocalDateTime cancelDeadline) {}
+                               LocalDateTime serverNow, List<Long> seatIds, LocalDateTime cancelDeadline,
+                               boolean paymentSkipAllowed) {}
 
     /**
      * 결제 준비·승인 요청. 취소 기한이 지난 예매는 agreeNoCancel=true여야 결제할 수 있다.

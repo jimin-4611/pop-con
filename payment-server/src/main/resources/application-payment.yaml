@@ -25,6 +25,9 @@ mybatis:
 popcon:
   # 메인 앱 → 결제 서버 내부 API 공유 비밀값. 비어 있으면 내부 API를 모두 막는다
   internal-token: ${POPCON_INTERNAL_TOKEN:}
+  payment:
+    # 테스트 환경 전용: 결제창 없이 승인 처리하는 '결제 건너뛰기'. 운영에서는 켜지 않는다
+    allow-skip: ${POPCON_PAYMENT_ALLOW_SKIP:false}
   pg:
     # mock: 모의 PG (부하 테스트·키 없는 개발 환경) / toss: 토스페이먼츠 테스트 모드
     provider: ${POPCON_PG_PROVIDER:mock}

@@ -128,6 +128,8 @@ interface Turn {
   id: number;
   question: string;
   aiApplied: boolean;
+  /** 행사 검색이 아닌 질문이라 결과 대신 안내를 보여 준다 */
+  offTopic: boolean;
   summary: string | null;
   notice: string | null;
   filters: AiSearchFilters | null;
@@ -278,11 +280,12 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
     if (!question || loading) return;
     const id = nextId.current++;
     // 바로 앞 질문을 같이 보내서 "그중에 전시만" 같은 이어지는 말을 풀 수 있게 한다
-    const previous = turns.length > 0 ? turns[turns.length - 1].question : undefined;
+    // 검색이 되지 않은 질문(무관한 질문·오류)은 건너뛴다
+    const previous = turns.filter((t) => t.filters && !t.offTopic).at(-1)?.question;
     setTurns((list) => [
       ...list,
       {
-        id, question, aiApplied: false, summary: null, notice: null, filters: null,
+        id, question, aiApplied: false, offTopic: false, summary: null, notice: null, filters: null,
         totalCount: 0, events: [], expanded: false, refining: false, edited: false,
       },
     ]);
@@ -292,6 +295,7 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
       const result: AiSearchResult = await aiSearchEvents(question, previous);
       updateTurn(id, {
         aiApplied: result.aiApplied,
+        offTopic: result.offTopic,
         summary: result.summary,
         notice: result.notice,
         filters: result.filters,
@@ -320,7 +324,7 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
   };
 
   const last = turns[turns.length - 1];
-  const suggestions = !loading && last?.filters ? followUps(last.filters) : [];
+  const suggestions = !loading && last?.filters && !last.offTopic ? followUps(last.filters) : [];
 
   return (
     <div className="w-full max-w-4xl mx-auto py-2 space-y-4">
@@ -433,7 +437,32 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
               </div>
             )}
 
-            {turn.filters && (
+            {turn.offTopic && (
+              <div className="flex items-start gap-2 ai-slide-l">
+                <AiAvatar />
+                <div className="min-w-0 sm:max-w-[92%] p-3.5 rounded-2xl rounded-tl-md bg-stone-50 border-2 border-stone-300 space-y-2">
+                  <p className="text-sm font-bold text-stone-800">
+                    이 질문은 도와드리기 어려워요. 저는 공연·전시·팝업 같은 행사를 찾아 드려요.
+                  </p>
+                  <p className="text-xs text-stone-500">지역, 날짜, 종류를 넣어 이렇게 물어보세요.</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {EXAMPLES.slice(0, 2).map(({ text }) => (
+                      <button
+                        key={text}
+                        type="button"
+                        disabled={loading}
+                        onClick={() => void ask(text)}
+                        className="px-3 py-1.5 rounded-full bg-white border-2 border-stone-200 hover:border-stone-900 hover:bg-amber-50 text-[11px] font-black text-stone-800 transition-colors cursor-pointer disabled:opacity-40"
+                      >
+                        {text}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {turn.filters && !turn.offTopic && (
               <div className="flex items-start gap-2 ai-slide-l">
               <AiAvatar />
               <div className="min-w-0 flex-1 sm:max-w-[92%] p-3.5 rounded-2xl rounded-tl-md bg-amber-50 border-2 border-amber-400 space-y-2.5">

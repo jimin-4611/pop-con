@@ -66,6 +66,15 @@ public class TicketingBookingController {
                 request == null ? new PayRequest(false, null, null, null) : request));
     }
 
+    /** [T-07] 테스트 환경 전용: 결제창 없이 예매 확정 (popcon.payment.allow-skip=true일 때만) */
+    @PostMapping("/api/ticketing/reservations/{reservationId}/payment/skip")
+    public ResponseEntity<ReservationStatus> skipPayment(@PathVariable("reservationId") long reservationId,
+                                                         @RequestBody(required = false) PayRequest request,
+                                                         @AuthenticationPrincipal LoginMember member) {
+        return noStore(paymentRequestService.skipPayment(reservationId, memberId(member),
+                request != null && request.agreeNoCancel()));
+    }
+
     @GetMapping("/api/ticketing/reservations/{reservationId}")
     public ResponseEntity<ReservationStatus> status(@PathVariable("reservationId") long reservationId,
                                                     @AuthenticationPrincipal LoginMember member) {

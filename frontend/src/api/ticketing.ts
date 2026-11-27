@@ -16,6 +16,8 @@ export interface TicketingEvent {
   startDate: string;
   endDate: string;
   ended: boolean;
+  /** 연결된 행사(event.event_id). 행사 상세 → 티켓팅 페이지 이동에 쓴다 */
+  eventId: number;
 }
 
 export interface TicketingLayout {

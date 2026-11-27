@@ -6,6 +6,7 @@ import com.popcon.ticketing.mapper.TicketingBookingMapper;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.BookingTicketing;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.LockedSeat;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.NewReservation;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,10 @@ public class SeatHoldWriter {
     private final TicketingBookingMapper mapper;
 
     private final SeatReturnService seatReturn;
+
+    /** [T-07] 테스트 환경 전용 결제 건너뛰기를 화면에 알릴지 */
+    @Value("${popcon.payment.allow-skip:false}")
+    private boolean paymentSkipAllowed;
 
     public SeatHoldWriter(TicketingBookingMapper mapper, SeatReturnService seatReturn) {
         this.mapper = mapper;
@@ -62,7 +67,7 @@ public class SeatHoldWriter {
             throw new IllegalStateException("잠근 좌석을 선점하지 못했습니다: " + seatIds);
         }
         return new HoldResponse(reservation.reservationId, total, expiresAt, now, seatIds,
-                ticketing.showStartsAt().minusHours(Policy.CANCEL_DEADLINE_HOURS));
+                ticketing.showStartsAt().minusHours(Policy.CANCEL_DEADLINE_HOURS), paymentSkipAllowed);
     }
 
     /** 결제가 시작되지 않은 이전 선점 묶음을 포기(CANCELLED) 처리하고 좌석을 반환한다. 잠금 순서: 예매 → 좌석 */

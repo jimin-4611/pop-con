@@ -30,6 +30,7 @@ import { PopcornConfetti, PopcornConfettiRef } from './components/PopcornConfett
 import { VerifyEmailResultDialog, EmailVerifyBanner } from './components/EmailVerification';
 import { fetchAllEvents, toHeroBanner } from './api/events';
 import { fetchMe, logout } from './api/auth';
+import { fetchTicketing, type TicketingEvent } from './api/ticketing';
 import { fetchWishlist, removeWishlistEvent, saveWishlistEvent } from './api/wishlist';
 import { CultureEvent, CurrentUser, SpecScreenItem } from './types';
 import { X, ChevronDown, Loader2 } from 'lucide-react';
@@ -354,6 +355,25 @@ export default function Home() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
+  // [T-05] 행사 상세의 예매 버튼: 이 행사에 연결된 티켓팅(판매 중·오픈 예정)이 있으면 새 티켓팅 페이지로 보낸다.
+  // 연결된 티켓팅이 없으면 기존 예매 창을 연다
+  const openTicketingFor = async (ev: CultureEvent) => {
+    let ticketing: TicketingEvent | undefined;
+    try {
+      const { events: list } = await fetchTicketing(new AbortController().signal);
+      ticketing = list.find((t) => String(t.eventId) === String(ev.id));
+    } catch {
+      ticketing = undefined;
+    }
+    if (!ticketing) {
+      setBookingFlowEvent(ev);
+      return;
+    }
+    setSelectedEvent(null);
+    setActiveTab('ticketing');
+    navigateTicketing(String(ticketing.id));
+  };
+
   // Search-filtered base events
   const searchedEvents = useMemo(() => {
     if (!searchQuery.trim()) return events;
@@ -532,7 +552,7 @@ export default function Home() {
               setSelectedEvent(null);
               window.scrollTo({ top: 0, behavior: 'instant' });
             }}
-            onBookTickets={(ev) => setBookingFlowEvent(ev)}
+            onBookTickets={(ev) => void openTicketingFor(ev)}
             onGroupBooking={(ev) => setGroupBookingEvent(ev)}
             onWaitlistApply={(ev) => {
               setSelectedEvent(null);
@@ -828,7 +848,7 @@ export default function Home() {
         {activeTab === 'admin' && <AdminConsole isAdmin={currentUser?.role === 'admin'} />}
 
         {/* ================= VIEW 12: 관계자 센터 ([M-08] 파트 1) ================= */}
-        {activeTab === 'partner' && <PartnerConsole user={currentUser} />}
+        {activeTab === 'partner' && <PartnerConsole user={currentUser} onOpenRegistration={() => handleTabChange('event-registration')} />}
 
         {/* ================= VIEW 10: AI 대화 검색 ([S] 자연어 검색) ================= */}
         {activeTab === 'aisearch' && !currentUser && (

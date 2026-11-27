@@ -41,8 +41,11 @@ public class EventApiController {
         this.aiSearchService = aiSearchService;
     }
 
-    /** [S] 자연어 검색 응답. aiApplied=false면 AI 없이 질문 전체를 키워드로 검색한 결과다 */
-    public record AiSearchResponse(String query, boolean aiApplied, String summary, String notice,
+    /**
+     * [S] 자연어 검색 응답. offTopic=true면 행사 검색이 아닌 질문이라 검색하지 않았다.
+     * 그 밖에 aiApplied=false면 AI 없이 질문 전체를 키워드로 검색한 결과다
+     */
+    public record AiSearchResponse(String query, boolean aiApplied, boolean offTopic, String summary, String notice,
                                    EventAiSearchService.Filters filters,
                                    PageResponse<EventSummaryResponse> result) {
     }
@@ -104,7 +107,8 @@ public class EventApiController {
         }
         PageResponse<EventSummaryResponse> result = new PageResponse<>(
                 toSummaries(found.page().getContent()), found.page().getTotalCount(), found.condition());
-        return new AiSearchResponse(query, found.aiApplied(), found.summary(), found.notice(), found.filters(), result);
+        return new AiSearchResponse(query, found.aiApplied(), found.offTopic(), found.summary(), found.notice(),
+                found.filters(), result);
     }
 
     /** 홈 배너·인기 순위: 진행 중·예정 행사 중 조회수 높은 순 */

@@ -3,7 +3,7 @@ import { CheckCircle2, CreditCard, Loader2, XCircle } from 'lucide-react';
 import type { TicketingLayout } from '../api/ticketing';
 import { ApiError } from '../api/http';
 import {
-  checkoutPayment, fetchReservationStatus, fetchSeatStatuses, holdSeats, localDeadline, requestPayment,
+  checkoutPayment, fetchReservationStatus, fetchSeatStatuses, holdSeats, localDeadline, requestPayment, skipPayment,
   type DisplayStatus, type ReservationStatus, type SeatState,
 } from '../api/ticketingBooking';
 import { isPaymentWindowClosed, openTossPayment } from '../api/payment';
@@ -18,7 +18,7 @@ const finalStatuses: DisplayStatus[] = ['CONFIRMED', 'FAILED', 'EXPIRED', 'CANCE
 
 type Stage =
   | { kind: 'select' }
-  | { kind: 'held'; reservationId: number; seatIds: number[]; totalAmount: number; deadline: number | null; noCancel: boolean }
+  | { kind: 'held'; reservationId: number; seatIds: number[]; totalAmount: number; deadline: number | null; noCancel: boolean; skipAllowed: boolean }
   | { kind: 'confirming'; reservationId: number; seatIds: number[]; totalAmount: number }
   | { kind: 'done'; reservationId: number; seatIds: number[]; totalAmount: number; status: DisplayStatus };
 
@@ -119,6 +119,7 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
         kind: 'held', reservationId: result.reservationId, seatIds: result.seatIds,
         totalAmount: result.totalAmount, deadline: localDeadline(result.holdExpiresAt, result.serverNow),
         noCancel: Date.parse(result.cancelDeadline) <= Date.parse(result.serverNow),
+        skipAllowed: result.paymentSkipAllowed,
       });
     } catch (error) {
       setMessage(errorMessage(error));
@@ -129,12 +130,19 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
     }
   }
 
-  async function pay() {
+  async function pay(skip = false) {
     if (stage.kind !== 'held') return;
     const base = { reservationId: stage.reservationId, seatIds: stage.seatIds, totalAmount: stage.totalAmount };
     setBusy(true);
     setMessage('');
     try {
+      // [T-07] 테스트 환경 전용: 결제창 없이 확정
+      if (skip) {
+        const status = await skipPayment(stage.reservationId, agreeNoCancel);
+        if (finalStatuses.includes(status.displayStatus)) finish(base, status);
+        else setStage({ kind: 'confirming', ...base });
+        return;
+      }
       // [T-07] 결제 준비(선점 연장) → 토스면 결제창으로 이동(돌아오면 PaymentReturnDialog가 승인), 모의 PG면 바로 승인
       const checkout = await checkoutPayment(stage.reservationId, agreeNoCancel);
       if (!checkout.paymentStatus && checkout.provider === 'TOSS') {
@@ -218,12 +226,20 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
           </label>
         )}
         {message && <p role="alert" className="text-sm text-rose-800">{message}</p>}
-        <button type="button" disabled={busy || (stage.noCancel && !agreeNoCancel)} onClick={pay}
+        <button type="button" disabled={busy || (stage.noCancel && !agreeNoCancel)} onClick={() => pay()}
           className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-3 text-sm font-bold text-white hover:bg-stone-700 disabled:cursor-default disabled:bg-stone-200 disabled:text-stone-500">
           {busy ? <Loader2 size={16} className="animate-spin" /> : <CreditCard size={16} />}
           {formatSeatPrice(stage.totalAmount)} 결제하기
         </button>
         <p className="text-center text-xs text-stone-500">테스트 결제예요. 실제로 돈이 나가지 않아요.</p>
+        {stage.skipAllowed && (
+          <div className="text-center">
+            <button type="button" disabled={busy || (stage.noCancel && !agreeNoCancel)} onClick={() => pay(true)}
+              className="cursor-pointer rounded-md border border-dashed border-stone-300 px-2.5 py-1 text-[11px] font-semibold text-stone-500 hover:border-stone-500 hover:text-stone-800 disabled:cursor-default disabled:opacity-50">
+              결제 건너뛰기 (테스트)
+            </button>
+          </div>
+        )}
       </section>
     );
   }

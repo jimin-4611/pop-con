@@ -1,23 +1,19 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { BadgeCheck, Building2, CalendarPlus, Clock, IdCard, Pencil, Plus, RefreshCw, Store, Trash2, XCircle } from 'lucide-react';
+import { BadgeCheck, Building2, CalendarPlus, Clock, IdCard, Plus, RefreshCw, Store, XCircle } from 'lucide-react';
 import { ApiError } from '../api/http';
 import { PartnerProfile, PartnerType, fetchPartnerProfile } from '../api/partner';
 import { CurrentUser } from '../types';
 import { formatPhone } from '../utils/phone';
-import { PartnerEventEditor } from './partner/PartnerEventEditor';
-import {
-  CATEGORY_LABEL, EventDraft, SALE_TYPE_INFO, capacityPerSchedule, loadDrafts, newDraft, priceRange, saveDrafts,
-} from './partner/eventDraft';
 
 /**
  * 관계자 센터 ([M-08] 파트 1). 승인받은 관계자 유형과 소속 정보는 /api/partner/me 에서 온다.
- * 내 행사(등록 초안)는 서버 등록 API가 생기기 전까지 이 브라우저에만 저장한다.
+ * 행사 등록은 '행사등록' 화면(EventRegistrationPage, /api/partner/ticketing)으로 보낸다.
  */
 
 type SectionId = 'profile' | 'events';
 
 const SECTIONS: { id: SectionId; label: string; icon: typeof Store }[] = [
-  { id: 'events', label: '내 행사', icon: CalendarPlus },
+  { id: 'events', label: '행사 등록', icon: CalendarPlus },
   { id: 'profile', label: '내 관계자 정보', icon: IdCard },
 ];
 
@@ -41,14 +37,11 @@ function Notice({ icon: Icon, title, children }: { icon: typeof Store; title: st
   );
 }
 
-export function PartnerConsole({ user }: { user: CurrentUser | null }) {
+export function PartnerConsole({ user, onOpenRegistration }: { user: CurrentUser | null; onOpenRegistration: () => void }) {
   const isPartner = user?.role === 'organizer';
-  const memberId = user?.memberId ?? 0;
   const [section, setSection] = useState<SectionId>('events');
   const [profile, setProfile] = useState<PartnerProfile | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<EventDraft[]>([]);
-  const [editing, setEditing] = useState<EventDraft | null>(null);
 
   const load = async () => {
     try {
@@ -62,21 +55,7 @@ export function PartnerConsole({ user }: { user: CurrentUser | null }) {
   useEffect(() => {
     if (!isPartner) return;
     void load();
-    setDrafts(loadDrafts(memberId));
-  }, [isPartner, memberId]);
-
-  const saveDraft = (draft: EventDraft): boolean => {
-    const next = [draft, ...drafts.filter((d) => d.id !== draft.id)];
-    if (!saveDrafts(memberId, next)) return false;
-    setDrafts(next);
-    return true;
-  };
-
-  const removeDraft = (draft: EventDraft) => {
-    if (!confirm(`'${draft.title || '제목 없는 행사'}' 초안을 지울까요? 되돌릴 수 없어요.`)) return;
-    const next = drafts.filter((d) => d.id !== draft.id);
-    if (saveDrafts(memberId, next)) setDrafts(next);
-  };
+  }, [isPartner]);
 
   if (!user) {
     return (
@@ -130,22 +109,16 @@ export function PartnerConsole({ user }: { user: CurrentUser | null }) {
             <p className="text-xs text-stone-300 truncate">{profile?.organization ?? user.nickname} · 행사 등록 · 내 관계자 정보</p>
           </div>
         </div>
-        {!editing && (
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-bold cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-purple-300" />
-            새로고침
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-bold cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5 text-purple-300" />
+          새로고침
+        </button>
       </div>
 
-      {editing ? (
-        <PartnerEventEditor key={editing.id} initial={editing} onSave={saveDraft} onClose={() => setEditing(null)} />
-      ) : (
-        <>
           <nav aria-label="관계자 메뉴" className="flex gap-1.5 overflow-x-auto bg-white border-2 border-stone-900 rounded-2xl p-1.5">
             {SECTIONS.map(({ id, label, icon: Icon }) => (
               <button
@@ -159,9 +132,6 @@ export function PartnerConsole({ user }: { user: CurrentUser | null }) {
               >
                 <Icon className="w-4 h-4" />
                 {label}
-                {id === 'events' && drafts.length > 0 && (
-                  <span className="px-1.5 rounded-full bg-amber-400 text-stone-950 text-[11px] font-mono">{drafts.length}</span>
-                )}
               </button>
             ))}
           </nav>
@@ -176,15 +146,15 @@ export function PartnerConsole({ user }: { user: CurrentUser | null }) {
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3 bg-white border-2 border-stone-900 rounded-2xl p-4">
                 <div className="min-w-0">
-                  <h2 className="text-sm font-black text-stone-900">내 행사</h2>
+                  <h2 className="text-sm font-black text-stone-900">행사 등록</h2>
                   <p className="text-xs text-stone-500">
-                    행사 등록 서버가 열리기 전이라 작성한 내용은 이 브라우저에만 저장됩니다. 다른 기기에서는 보이지 않아요.
+                    기본 정보·장소·좌석 배치·티켓팅 설정을 입력하면 관리자 심사 후 공개됩니다.
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={!canRegister}
-                  onClick={() => setEditing(newDraft(profile?.organization ?? ''))}
+                  onClick={onOpenRegistration}
                   className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 border-2 border-stone-900 text-sm font-black text-stone-950 cursor-pointer disabled:opacity-40 disabled:cursor-default"
                 >
                   <Plus className="w-4 h-4" />
@@ -193,49 +163,6 @@ export function PartnerConsole({ user }: { user: CurrentUser | null }) {
               </div>
               {profile && !canRegister && (
                 <p className="text-xs font-bold text-stone-600 px-1">'행사 주최' 유형을 승인받은 계정만 행사를 등록할 수 있어요.</p>
-              )}
-
-              {drafts.length === 0 ? (
-                <div className="bg-white border-2 border-dashed border-stone-300 rounded-2xl p-10 text-center text-sm text-stone-500">
-                  아직 작성한 행사가 없어요. '새 행사 등록'으로 시작해 보세요.
-                </div>
-              ) : (
-                <ul className="space-y-2">
-                  {drafts.map((draft) => (
-                    <li key={draft.id} className="bg-white border-2 border-stone-900 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className={`px-2 py-0.5 rounded-full border text-[11px] font-black ${
-                            draft.status === 'READY' ? 'bg-emerald-100 text-emerald-900 border-emerald-300' : 'bg-stone-100 text-stone-700 border-stone-300'
-                          }`}>
-                            {draft.status === 'READY' ? '작성 완료' : '작성 중'}
-                          </span>
-                          <span className="text-[11px] font-bold text-stone-500">
-                            {draft.category ? CATEGORY_LABEL[draft.category] : '카테고리 미정'} · {SALE_TYPE_INFO[draft.saleType].label}
-                          </span>
-                        </div>
-                        <div className="text-sm font-black text-stone-900 mt-1 break-words">{draft.title || '제목 없는 행사'}</div>
-                        <div className="text-xs text-stone-500 mt-0.5">
-                          {draft.startDate ? `${draft.startDate} ~ ${draft.endDate}` : '기간 미정'}
-                          {draft.saleType !== 'INFO' && ` · ${draft.schedules.length}회차 · 회차당 ${capacityPerSchedule(draft).toLocaleString()}${draft.saleType === 'SEAT' ? '석' : '매'}`}
-                          {` · ${priceRange(draft)}`}
-                        </div>
-                        <div className="text-[11px] font-mono text-stone-400 mt-0.5">마지막 저장 {formatDate(new Date(draft.updatedAt).toLocaleString('sv-SE'))}</div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button type="button" onClick={() => setEditing(draft)}
-                          className="flex items-center gap-1 px-3 py-1.5 rounded-xl border-2 border-stone-900 bg-white hover:bg-stone-100 text-xs font-black cursor-pointer">
-                          <Pencil className="w-3.5 h-3.5" />
-                          {draft.status === 'READY' ? '수정' : '이어서 작성'}
-                        </button>
-                        <button type="button" onClick={() => removeDraft(draft)} aria-label={`${draft.title || '제목 없는 행사'} 삭제`}
-                          className="p-2 rounded-xl text-stone-500 hover:bg-rose-50 hover:text-rose-700 cursor-pointer">
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
               )}
             </div>
           )}
@@ -305,8 +232,6 @@ export function PartnerConsole({ user }: { user: CurrentUser | null }) {
               </div>
             </div>
           )}
-        </>
-      )}
     </section>
   );
 }
