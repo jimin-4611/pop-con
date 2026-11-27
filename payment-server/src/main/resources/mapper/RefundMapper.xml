@@ -4,7 +4,11 @@
 <mapper namespace="com.popcon.payment.mapper.RefundMapper">
 
     <select id="lockRequested" resultType="com.popcon.payment.mapper.RefundMapper$RefundRow">
-        SELECT r.refund_id, p.order_type, p.order_id, r.amount, r.attempt_count
+        SELECT r.refund_id, p.order_type, p.order_id, r.amount, r.attempt_count, p.pg_tid,
+               CASE p.order_type
+                   WHEN 'TRANSFER' THEN (SELECT t.created_at FROM ticket_transfer t WHERE t.transfer_id = p.order_id)
+                   ELSE (SELECT rv.created_at FROM reservation rv WHERE rv.reservation_id = p.order_id)
+               END AS order_created_at
           FROM payment_refund r
           JOIN payment p ON p.payment_id = r.payment_id
          WHERE r.status = 'REQUESTED'

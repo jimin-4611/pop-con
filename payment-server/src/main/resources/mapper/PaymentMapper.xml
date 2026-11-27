@@ -3,17 +3,23 @@
 <!-- [T-07][T-21] 레코드 생성자 순서대로 컬럼을 고른다 -->
 <mapper namespace="com.popcon.payment.mapper.PaymentMapper">
 
-    <sql id="paymentColumns">payment_id, order_type, order_id, member_id, amount, status</sql>
+    <sql id="paymentColumns">
+        p.payment_id, p.order_type, p.order_id, p.member_id, p.amount, p.status, p.pg_tid,
+        CASE p.order_type
+            WHEN 'TRANSFER' THEN (SELECT t.created_at FROM ticket_transfer t WHERE t.transfer_id = p.order_id)
+            ELSE (SELECT r.created_at FROM reservation r WHERE r.reservation_id = p.order_id)
+        END AS order_created_at
+    </sql>
 
     <select id="lockOrder" resultType="com.popcon.payment.mapper.PaymentMapper$OrderRow">
-        SELECT reservation_id, member_id, status, total_amount
+        SELECT reservation_id, member_id, status, total_amount, created_at
           FROM reservation
          WHERE reservation_id = #{orderId}
            FOR UPDATE
     </select>
 
     <select id="lockTransfer" resultType="com.popcon.payment.mapper.PaymentMapper$TransferRow">
-        SELECT transfer_id, recipient_member_id, price, status, expires_at
+        SELECT transfer_id, recipient_member_id, price, status, expires_at, created_at
           FROM ticket_transfer
          WHERE transfer_id = #{transferId}
            FOR UPDATE
@@ -39,22 +45,22 @@
 
     <select id="findPayment" resultType="com.popcon.payment.mapper.PaymentMapper$PaymentRow">
         SELECT <include refid="paymentColumns"/>
-          FROM payment
-         WHERE order_type = #{orderType} AND order_id = #{orderId}
+          FROM payment p
+         WHERE p.order_type = #{orderType} AND p.order_id = #{orderId}
     </select>
 
     <select id="findPaymentById" resultType="com.popcon.payment.mapper.PaymentMapper$PaymentRow">
-        SELECT <include refid="paymentColumns"/> FROM payment WHERE payment_id = #{paymentId}
+        SELECT <include refid="paymentColumns"/> FROM payment p WHERE p.payment_id = #{paymentId}
     </select>
 
     <insert id="insertPayment">
-        INSERT INTO payment (order_type, order_id, member_id, amount, status)
-        VALUES (#{orderType}, #{orderId}, #{memberId}, #{amount}, 'REQUESTED')
+        INSERT INTO payment (order_type, order_id, member_id, amount, status, pg_tid)
+        VALUES (#{orderType}, #{orderId}, #{memberId}, #{amount}, 'REQUESTED', #{pgTid})
     </insert>
 
     <update id="completePayment">
         UPDATE payment
-           SET status = #{status}, pg_tid = #{pgTid}, fail_reason = #{failReason},
+           SET status = #{status}, pg_tid = COALESCE(#{pgTid}, pg_tid), fail_reason = #{failReason},
                approved_at = CASE WHEN #{status} = 'APPROVED' THEN CURRENT_TIMESTAMP(3) ELSE NULL END
          WHERE payment_id = #{paymentId} AND status IN ('REQUESTED', 'UNKNOWN')
     </update>
@@ -65,9 +71,9 @@
 
     <select id="findUnresolved" resultType="com.popcon.payment.mapper.PaymentMapper$PaymentRow">
         SELECT <include refid="paymentColumns"/>
-          FROM payment
-         WHERE status IN ('REQUESTED', 'UNKNOWN') AND updated_at &lt;= #{before}
-         ORDER BY payment_id
+          FROM payment p
+         WHERE p.status IN ('REQUESTED', 'UNKNOWN') AND p.updated_at &lt;= #{before}
+         ORDER BY p.payment_id
          LIMIT #{limit}
     </select>
 </mapper>

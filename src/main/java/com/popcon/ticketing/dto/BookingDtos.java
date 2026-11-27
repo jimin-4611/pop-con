@@ -17,8 +17,18 @@ public final class BookingDtos {
     public record HoldResponse(long reservationId, int totalAmount, LocalDateTime holdExpiresAt,
                                LocalDateTime serverNow, List<Long> seatIds, LocalDateTime cancelDeadline) {}
 
-    /** 결제 요청. 취소 기한이 지난 예매는 agreeNoCancel=true여야 결제할 수 있다 */
-    public record PayRequest(boolean agreeNoCancel) {}
+    /**
+     * 결제 준비·승인 요청. 취소 기한이 지난 예매는 agreeNoCancel=true여야 결제할 수 있다.
+     * paymentKey·orderKey·amount: 토스 결제창 인증 뒤 successUrl로 받은 값 (모의 PG는 비운다)
+     */
+    public record PayRequest(boolean agreeNoCancel, String paymentKey, String orderKey, Integer amount) {}
+
+    /**
+     * 결제창을 열 값 (결제 서버가 정한다). provider: MOCK이면 결제창 없이 바로 승인 요청 / TOSS면 토스 결제창.
+     * paymentStatus가 있으면 이미 결제가 시작된 주문이라 결제창을 열지 않는다
+     */
+    public record PaymentCheckout(String provider, String clientKey, String orderKey, int amount, String orderName,
+                                  String paymentStatus) {}
 
     /**
      * 화면 표시용 상태.

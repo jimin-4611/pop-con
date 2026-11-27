@@ -3,9 +3,10 @@ import { CheckCircle2, CreditCard, Loader2, XCircle } from 'lucide-react';
 import type { TicketingLayout } from '../api/ticketing';
 import { ApiError } from '../api/http';
 import {
-  fetchReservationStatus, fetchSeatStatuses, holdSeats, localDeadline, requestPayment,
+  checkoutPayment, fetchReservationStatus, fetchSeatStatuses, holdSeats, localDeadline, requestPayment,
   type DisplayStatus, type ReservationStatus, type SeatState,
 } from '../api/ticketingBooking';
+import { isPaymentWindowClosed, openTossPayment } from '../api/payment';
 import { formatSeatPrice } from './ticketingSeat';
 import { TicketingLayoutInfo } from './TicketingLayoutInfo';
 
@@ -134,14 +135,24 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
     setBusy(true);
     setMessage('');
     try {
-      const status = await requestPayment(stage.reservationId, agreeNoCancel);
+      // [T-07] 결제 준비(선점 연장) → 토스면 결제창으로 이동(돌아오면 PaymentReturnDialog가 승인), 모의 PG면 바로 승인
+      const checkout = await checkoutPayment(stage.reservationId, agreeNoCancel);
+      if (!checkout.paymentStatus && checkout.provider === 'TOSS') {
+        await openTossPayment(checkout, 'reservation', stage.reservationId, agreeNoCancel);
+        return;
+      }
+      const status = checkout.paymentStatus
+        ? await fetchReservationStatus(stage.reservationId)
+        : await requestPayment(stage.reservationId, agreeNoCancel);
       if (finalStatuses.includes(status.displayStatus)) finish(base, status);
       else setStage({ kind: 'confirming', ...base });
     } catch (error) {
-      setMessage(errorMessage(error));
+      setMessage(isPaymentWindowClosed(error) ? '결제를 취소했어요. 남은 시간 안에 다시 결제할 수 있어요.' : errorMessage(error));
       // 결제 요청이 실패해도 서버에서는 진행됐을 수 있으니 상태를 다시 확인
       fetchReservationStatus(stage.reservationId).then(status => {
         if (status.displayStatus === 'CONFIRMING') setStage({ kind: 'confirming', ...base });
+        // 결제를 시작하면 선점이 연장되므로 남은 시간을 서버 값으로 다시 맞춘다
+        else if (status.displayStatus === 'HOLDING') setStage({ ...stage, deadline: localDeadline(status.holdExpiresAt, status.serverNow) });
         else finish(base, status);
       }).catch(() => undefined);
     } finally {

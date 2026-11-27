@@ -1,6 +1,8 @@
 package com.popcon.ticketing.service;
 
 import com.popcon.common.constant.Policy;
+import com.popcon.ticketing.dto.BookingDtos.PayRequest;
+import com.popcon.ticketing.dto.BookingDtos.PaymentCheckout;
 import com.popcon.ticketing.dto.BookingDtos.ReservationStatus;
 import com.popcon.ticketing.mapper.TicketingBookingMapper;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.ReservationView;
@@ -15,10 +17,13 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
- * [T-07] 결제 요청. 선점 연장을 커밋한 뒤 결제 서버(내부망)에 승인을 맡긴다.
+ * [T-07] 결제 준비와 결제 요청. 선점 연장을 커밋한 뒤 결제 서버(내부망)에 승인을 맡긴다.
+ * 토스: 결제 준비(checkout) → 화면이 토스 결제창을 연다 → 인증 결과(paymentKey)로 결제 요청.
+ * 모의 PG: 결제 준비 직후 화면이 paymentKey 없이 바로 결제 요청.
  * 결제 서버가 orderId로 금액을 다시 계산하므로 화면에서 온 금액은 쓰지 않는다.
  * 확정은 RabbitMQ 메시지로 따로 오므로, 승인이 끝나도 화면은 예매 상태를 조회해 "확정 대기"를 보여준다.
  */
@@ -30,18 +35,26 @@ public class PaymentRequestService {
     private final ReservationStateService stateService;
     private final TicketingBookingMapper mapper;
     private final RestClient paymentRestClient;
+    private final PaymentServerClient paymentServer;
 
     public PaymentRequestService(ReservationStateService stateService, TicketingBookingMapper mapper,
-                                 RestClient paymentRestClient) {
+                                 RestClient paymentRestClient, PaymentServerClient paymentServer) {
         this.stateService = stateService;
         this.mapper = mapper;
         this.paymentRestClient = paymentRestClient;
+        this.paymentServer = paymentServer;
     }
 
-    public ReservationStatus requestPayment(long reservationId, long memberId, boolean agreeNoCancel) {
-        // 이미 결제가 시작된 주문(버튼 연타)이면 결제 서버를 다시 부르지 않는다
-        if (stateService.preparePayment(reservationId, memberId, agreeNoCancel, LocalDateTime.now(Policy.ZONE)) == null) {
-            callPaymentServer(reservationId, memberId);
+    /** 결제창을 열기 전. 선점을 결제 제한 시간만큼 연장하고 결제 서버에서 주문 키·금액을 받는다 */
+    public PaymentCheckout checkout(long reservationId, long memberId, boolean agreeNoCancel) {
+        stateService.preparePayment(reservationId, memberId, agreeNoCancel, LocalDateTime.now(Policy.ZONE));
+        return paymentServer.checkout("RESERVATION", reservationId, memberId);
+    }
+
+    public ReservationStatus requestPayment(long reservationId, long memberId, PayRequest request) {
+        // 이미 결제가 시작된 주문(버튼 연타, 결제창 결과 페이지 새로고침)이면 결제 서버를 다시 부르지 않는다
+        if (stateService.preparePayment(reservationId, memberId, request.agreeNoCancel(), LocalDateTime.now(Policy.ZONE)) == null) {
+            callPaymentServer(reservationId, memberId, request);
         }
         return status(reservationId, memberId);
     }
@@ -53,18 +66,24 @@ public class PaymentRequestService {
                 view.totalAmount(), view.holdExpiresAt(), LocalDateTime.now(Policy.ZONE));
     }
 
-    private void callPaymentServer(long reservationId, long memberId) {
+    private void callPaymentServer(long reservationId, long memberId, PayRequest request) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("orderId", reservationId);
+        body.put("memberId", memberId);
+        body.put("paymentKey", request.paymentKey());
+        body.put("orderKey", request.orderKey());
+        body.put("amount", request.amount());
         try {
             paymentRestClient.post()
                     .uri("/internal/payments")
-                    .body(Map.of("orderId", reservationId, "memberId", memberId))
+                    .body(body)
                     .retrieve()
                     .toBodilessEntity();
         } catch (RestClientResponseException e) {
             HttpStatusCode code = e.getStatusCode();
             if (code.is4xxClientError()) {
-                Map<?, ?> body = e.getResponseBodyAs(Map.class);
-                Object message = body == null ? null : body.get("message");
+                Map<?, ?> error = e.getResponseBodyAs(Map.class);
+                Object message = error == null ? null : error.get("message");
                 throw new BookingException(HttpStatus.valueOf(code.value()),
                         message == null ? "결제를 시작할 수 없어요." : message.toString());
             }

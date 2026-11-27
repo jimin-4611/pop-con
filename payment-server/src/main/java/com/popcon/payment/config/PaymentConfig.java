@@ -7,16 +7,10 @@ import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.ExchangeBuilder;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
-import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
-import org.springframework.boot.http.client.ClientHttpRequestFactorySettings;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
-import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.EnableScheduling;
-import org.springframework.web.client.RestClient;
-
-import java.time.Duration;
 
 /**
  * [T-07] 결제 서버 설정.
@@ -45,17 +39,5 @@ public class PaymentConfig {
         Binding binding = BindingBuilder.bind(queue).to(exchange).with(ROUTING_KEY);
         Binding deadLetterBinding = BindingBuilder.bind(deadLetterQueue).to(deadLetterExchange).with(ROUTING_KEY);
         return new Declarables(exchange, deadLetterExchange, queue, deadLetterQueue, binding, deadLetterBinding);
-    }
-
-    /** PG 호출. 응답이 5초 안에 없으면 결과 불명확(UNKNOWN)으로 두고 재확인 스케줄러가 이어받는다 */
-    @Bean
-    public RestClient pgRestClient(RestClient.Builder builder, Environment env) {
-        var settings = ClientHttpRequestFactorySettings.defaults()
-                .withConnectTimeout(Duration.ofSeconds(2))
-                .withReadTimeout(Duration.ofSeconds(5));
-        return builder
-                .baseUrl(env.getRequiredProperty("popcon.pg.base-url"))
-                .requestFactory(ClientHttpRequestFactoryBuilder.detect().build(settings))
-                .build();
     }
 }

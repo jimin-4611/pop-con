@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Gift, Loader2, QrCode, Send, Ticket, Undo2 } from 'lucide-react';
 import {
-  cancelReservation, createTransfer, fetchIncomingTransfers, fetchMyReservations, fetchTransfer, formatServerTime,
-  transferAction, won, type Page, type ReservationSeat, type ReservationSummary, type TransferView,
+  acceptTransfer, cancelReservation, checkoutTransfer, createTransfer, fetchIncomingTransfers, fetchMyReservations,
+  fetchTransfer, formatServerTime, transferAction, won, type Page, type ReservationSeat, type ReservationSummary,
+  type TransferView,
 } from '../api/myTicketing';
+import { isPaymentWindowClosed, openTossPayment } from '../api/payment';
 import { Pagination } from './Pagination';
 import { TicketQrModal } from './TicketQrModal';
 
@@ -254,11 +256,24 @@ function IncomingTransfer({ transfer, onDone }: { transfer: TransferView; onDone
     setBusy(true);
     setMessage('');
     try {
-      const result = await transferAction(state.transferId, action);
-      setState(result);
-      if (action === 'decline') { setMessage('양도를 거절했어요.'); onDone(); }
+      if (action === 'decline') {
+        setState(await transferAction(state.transferId, 'decline'));
+        setMessage('양도를 거절했어요.');
+        onDone();
+        return;
+      }
+      // [T-21] 결제 준비 → 토스면 결제창(이 페이지로 돌아와 PaymentReturnDialog가 승인), 모의 PG면 바로 승인
+      const checkout = await checkoutTransfer(state.transferId);
+      if (checkout.paymentStatus) setState(await fetchTransfer(state.transferId));
+      else if (checkout.provider === 'TOSS') await openTossPayment(checkout, 'transfer', state.transferId);
+      else setState(await acceptTransfer(state.transferId));
     } catch (e) {
-      setMessage(errorText(e));
+      // 결제창을 닫았으면 화면은 수락 전으로 둔다 (서버의 결제 없는 수락 상태는 다시 수락하면 이어지고, 시간이 지나면 되돌아간다)
+      if (isPaymentWindowClosed(e)) setMessage('결제를 취소했어요. 기한 안에 다시 수락할 수 있어요.');
+      else {
+        setMessage(errorText(e));
+        fetchTransfer(state.transferId).then(setState).catch(() => undefined);
+      }
     } finally {
       setBusy(false);
     }

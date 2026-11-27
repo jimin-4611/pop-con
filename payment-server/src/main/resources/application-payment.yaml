@@ -26,4 +26,11 @@ popcon:
   # 메인 앱 → 결제 서버 내부 API 공유 비밀값. 비어 있으면 내부 API를 모두 막는다
   internal-token: ${POPCON_INTERNAL_TOKEN:}
   pg:
+    # mock: 모의 PG (부하 테스트·키 없는 개발 환경) / toss: 토스페이먼츠 테스트 모드
+    provider: ${POPCON_PG_PROVIDER:mock}
     base-url: ${POPCON_PG_BASE_URL:http://mock-pg:8082}
+    toss:
+      # 개발자센터(https://developers.tosspayments.com)의 API 개별 연동 테스트 키. 값은 .env에만 둔다
+      client-key: ${TOSS_CLIENT_KEY:}
+      secret-key: ${TOSS_SECRET_KEY:}
+      base-url: ${TOSS_API_BASE_URL:https://api.tosspayments.com}

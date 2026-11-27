@@ -18,6 +18,7 @@ import { TicketCheckinPage } from './components/TicketCheckinPage';
 import { MobileTicketModal } from './components/MobileTicketModal';
 import { CultureRecipe } from './components/CultureRecipe';
 import { AuthModal } from './components/AuthModal';
+import { PaymentReturnDialog } from './components/PaymentReturnDialog';
 import { NearbyView } from './components/NearbyView';
 import { WishlistView } from './components/WishlistView';
 import { CalendarView } from './components/CalendarView';
@@ -922,6 +923,9 @@ export default function Home() {
         onClose={() => setSpecDrawerOpen(false)}
         onNavigateToScreen={handleSpecScreenNavigate}
       />
+
+      {/* [T-07][T-21] 토스 결제창에서 돌아왔을 때 승인·결과 표시 */}
+      <PaymentReturnDialog />
 
       {/* 8. Auth Modal (회원가입 & 로그인) */}
       <AuthModal

@@ -1,4 +1,5 @@
 import { apiFetch } from './http';
+import type { PaymentCheckout, PgAuthorization } from './payment';
 
 /** [T-06][T-07][T-08] 좌석 선점 → 결제 요청 → 예매 확정 대기 API */
 
@@ -42,9 +43,17 @@ export function holdSeats(ticketingId: string, seatIds: number[]) {
   });
 }
 
-export function requestPayment(reservationId: number, agreeNoCancel: boolean) {
-  return apiFetch<ReservationStatus>(`/api/ticketing/reservations/${reservationId}/payment`, {
+/** 결제창을 열기 전: 선점을 결제 제한 시간만큼 연장하고 결제창에 넘길 주문 키·금액을 받는다 */
+export function checkoutPayment(reservationId: number, agreeNoCancel: boolean) {
+  return apiFetch<PaymentCheckout>(`/api/ticketing/reservations/${reservationId}/payment/checkout`, {
     method: 'POST', body: JSON.stringify({ agreeNoCancel }),
+  });
+}
+
+/** 승인 요청. 토스는 결제창 인증 결과(authorization)를 함께 보낸다 */
+export function requestPayment(reservationId: number, agreeNoCancel: boolean, authorization?: PgAuthorization) {
+  return apiFetch<ReservationStatus>(`/api/ticketing/reservations/${reservationId}/payment`, {
+    method: 'POST', body: JSON.stringify({ agreeNoCancel, ...authorization }),
   });
 }
 

@@ -4,6 +4,7 @@ import com.popcon.member.security.LoginMember;
 import com.popcon.ticketing.dto.BookingDtos.HoldRequest;
 import com.popcon.ticketing.dto.BookingDtos.HoldResponse;
 import com.popcon.ticketing.dto.BookingDtos.PayRequest;
+import com.popcon.ticketing.dto.BookingDtos.PaymentCheckout;
 import com.popcon.ticketing.dto.BookingDtos.ReservationStatus;
 import com.popcon.ticketing.dto.BookingDtos.SeatStatus;
 import com.popcon.ticketing.service.BookingException;
@@ -24,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.Map;
 
-/** [T-06][T-07][T-08] 좌석 상태 조회, 좌석 선점, 결제 요청, 예매 상태 조회 */
+/** [T-06][T-07][T-08] 좌석 상태 조회, 좌석 선점, 결제 준비·요청, 예매 상태 조회 */
 @RestController
 @Profile("cluster")
 public class TicketingBookingController {
@@ -49,12 +50,20 @@ public class TicketingBookingController {
         return noStore(seatHoldService.hold(ticketingId, memberId(member), request.seatIds()));
     }
 
+    @PostMapping("/api/ticketing/reservations/{reservationId}/payment/checkout")
+    public ResponseEntity<PaymentCheckout> checkout(@PathVariable("reservationId") long reservationId,
+                                                    @RequestBody(required = false) PayRequest request,
+                                                    @AuthenticationPrincipal LoginMember member) {
+        return noStore(paymentRequestService.checkout(reservationId, memberId(member),
+                request != null && request.agreeNoCancel()));
+    }
+
     @PostMapping("/api/ticketing/reservations/{reservationId}/payment")
     public ResponseEntity<ReservationStatus> pay(@PathVariable("reservationId") long reservationId,
                                                  @RequestBody(required = false) PayRequest request,
                                                  @AuthenticationPrincipal LoginMember member) {
         return noStore(paymentRequestService.requestPayment(reservationId, memberId(member),
-                request != null && request.agreeNoCancel()));
+                request == null ? new PayRequest(false, null, null, null) : request));
     }
 
     @GetMapping("/api/ticketing/reservations/{reservationId}")

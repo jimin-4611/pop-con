@@ -198,7 +198,7 @@ export default function (data) {
   // 4. 결제 → 확정 대기 화면처럼 예매 상태를 조회
   sleep(1 + Math.random() * 2); // 결제 수단 고르는 시간
   const payStart = Date.now();
-  const pay = post(`/api/ticketing/reservations/${hold.reservationId}/payment`, null, 'payment');
+  const pay = post(`/api/ticketing/reservations/${hold.reservationId}/payment`, { agreeNoCancel: true }, 'payment');
   if (!check(pay, { 'payment 200': (r) => r.status === 200 })) {
     confirmRate.add(false);
     bookingNotConfirmed.add(1);

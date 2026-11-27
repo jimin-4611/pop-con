@@ -33,6 +33,24 @@ docker compose -f compose.loadtest.yaml up -d --build --wait
 
 종료는 `docker compose -f compose.loadtest.yaml down`, 데이터까지 지우려면 뒤에 `-v`를 붙입니다. 초기 SQL은 빈 DB 볼륨을 처음 만들 때만 실행됩니다.
 
+## 토스페이먼츠 테스트 결제 (T-07)
+
+기본은 모의 PG입니다. 실제 결제창으로 확인하려면 [토스 개발자센터](https://developers.tosspayments.com)에 가입하고 **API 개별 연동 키**의 테스트 키(`test_ck_...`, `test_sk_...`)를 프로젝트 루트 `.env`에 넣습니다. 값은 커밋하지 않습니다.
+
+```
+POPCON_PG_PROVIDER=toss
+TOSS_CLIENT_KEY=test_ck_...
+TOSS_SECRET_KEY=test_sk_...
+```
+
+결제 서버만 다시 띄우면 됩니다.
+
+```powershell
+docker compose -f compose.loadtest.yaml up -d --wait payment
+```
+
+흐름은 결제 준비(선점 연장, 주문 키·금액 발급) → 토스 결제창(카드 인증) → 이 사이트로 돌아와 승인 요청 → 결제 서버가 금액·주문 키를 다시 확인하고 토스 승인 API 호출 → RabbitMQ로 예매 확정입니다. 테스트 키라 실제로 돈이 나가지 않습니다. 예매 취소·양도 환불은 같은 결제를 토스 부분 취소 API로 돌려줍니다. 시크릿 키가 `test_sk_`로 시작하지 않으면 결제 서버가 뜨지 않습니다.
+
 ## 기존 MySQL에서 결제용 로컬 DB 사용
 
 기존 `pop_con`의 `mysql-local` 컨테이너에 로컬 데이터 사본 `popcon_local_booking`을 준비합니다. 복제 DB에 [결제 SQL](mysql/03-payment.sql)과 [티켓·환불 SQL](mysql/05-ticketing-after-sale.sql)을 이 순서로 적용하고, 기존 로컬 앱 계정에 복제 DB의 조회·등록·수정·삭제 권한을 줍니다. 스키마 준비는 Compose 실행과 별도로 수행합니다.

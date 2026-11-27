@@ -8,6 +8,8 @@ import com.popcon.ticketing.dto.AfterSaleDtos.CancelResult;
 import com.popcon.ticketing.dto.AfterSaleDtos.ReservationSummary;
 import com.popcon.ticketing.dto.AfterSaleDtos.TicketQr;
 import com.popcon.ticketing.dto.AfterSaleDtos.TransferRequest;
+import com.popcon.ticketing.dto.BookingDtos.PayRequest;
+import com.popcon.ticketing.dto.BookingDtos.PaymentCheckout;
 import com.popcon.ticketing.mapper.TicketTransferMapper.TransferView;
 import com.popcon.ticketing.service.BookingException;
 import com.popcon.ticketing.service.MyReservationService;
@@ -98,10 +100,19 @@ public class MyTicketingController {
         return noStore(transferService.decline(memberId(member), transferId));
     }
 
+    /** [T-21] 양도 결제 준비. 수락(PAYING)으로 바꾸고 결제창에 넘길 주문 키·금액을 받는다 */
+    @PostMapping("/api/my/transfers/{transferId}/checkout")
+    public ResponseEntity<PaymentCheckout> checkout(@PathVariable("transferId") long transferId,
+                                                    @AuthenticationPrincipal LoginMember member) {
+        return noStore(transferPaymentService.checkout(activeMemberId(member), transferId));
+    }
+
     @PostMapping("/api/my/transfers/{transferId}/accept")
     public ResponseEntity<TransferView> accept(@PathVariable("transferId") long transferId,
+                                               @RequestBody(required = false) PayRequest request,
                                                @AuthenticationPrincipal LoginMember member) {
-        return noStore(transferPaymentService.accept(activeMemberId(member), transferId));
+        return noStore(transferPaymentService.accept(activeMemberId(member), transferId,
+                request == null ? new PayRequest(false, null, null, null) : request));
     }
 
     private static long memberId(LoginMember member) {

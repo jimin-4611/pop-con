@@ -12,6 +12,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const COMPOSE = ['compose', '-f', resolve(ROOT, 'compose.loadtest.yaml')];
 const BASE = process.env.POPCON_LB_URL ?? 'http://127.0.0.1:8090';
 const MOCK_PG = process.env.POPCON_MOCK_PG_URL ?? 'http://127.0.0.1:8092';
+// 시드 공연은 오늘 시작이라 취소 기한(24시간 전)이 지났다 → 결제 전에 취소 불가 동의가 필요하다 (T-10)
+const PAY_BODY = { agreeNoCancel: true };
 const PASSWORD = 'PopconDev!2026'; // 공개 테스트 계정 비밀번호 (04-loadtest-seed.sql)
 const USERS = 100;
 const CHAOS = process.argv.includes('--chaos');
@@ -182,7 +184,7 @@ async function main() {
   // ---------- 5. 결제 → RabbitMQ → 확정 (+ 결제 버튼 연타) ----------
   console.log('\n[5] 결제 버튼 5번 동시 클릭 → 승인 → 메시지 → 예매 확정');
   const order = okHolds[0].body.reservationId;
-  const pays = await Promise.all(Array.from({ length: 5 }, () => winner.req('POST', `/api/ticketing/reservations/${order}/payment`)));
+  const pays = await Promise.all(Array.from({ length: 5 }, () => winner.req('POST', `/api/ticketing/reservations/${order}/payment`, PAY_BODY)));
   check('결제 요청 응답', pays.every((r) => r.status === 200), pays.map((r) => r.body?.displayStatus ?? r.status).join(','));
   const confirmed = await waitFor('예매 확정', async () =>
     // 기동 직후 첫 PG 호출은 JVM 예열 때문에 5초를 넘겨 재확인 경로(약 20초)로 확정될 수 있다
@@ -213,7 +215,7 @@ async function main() {
   if (dec) {
     await fetch(`${MOCK_PG}/mock-pg/admin/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ latencyMs: 100, declineRate: 1, dropResponseRate: 0 }) });
-    await dec.member.req('POST', `/api/ticketing/reservations/${dec.body.reservationId}/payment`);
+    await dec.member.req('POST', `/api/ticketing/reservations/${dec.body.reservationId}/payment`, PAY_BODY);
     const failed = await waitFor('거절 반영', async () =>
       sqlValue(`SELECT status FROM reservation WHERE reservation_id = ${dec.body.reservationId}`) === 'CANCELLED', 20_000, 500);
     check('거절 시 예매 취소·좌석 반환', !!failed);
@@ -225,7 +227,7 @@ async function main() {
   if (drop) {
     await fetch(`${MOCK_PG}/mock-pg/admin/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ latencyMs: 100, declineRate: 0, dropResponseRate: 1 }) });
-    const r = await drop.member.req('POST', `/api/ticketing/reservations/${drop.body.reservationId}/payment`);
+    const r = await drop.member.req('POST', `/api/ticketing/reservations/${drop.body.reservationId}/payment`, PAY_BODY);
     await fetch(`${MOCK_PG}/mock-pg/admin/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ latencyMs: 150, declineRate: 0, dropResponseRate: 0 }) });
     check('응답 유실 동안 "확정 대기" 표시', r.body?.displayStatus === 'CONFIRMING', `${r.body?.paymentStatus}`);
@@ -242,7 +244,7 @@ async function main() {
       const id = ch.body.reservationId;
       docker(['stop', 'rabbitmq']);
       log('RabbitMQ 중단');
-      await ch.member.req('POST', `/api/ticketing/reservations/${id}/payment`);
+      await ch.member.req('POST', `/api/ticketing/reservations/${id}/payment`, PAY_BODY);
       const pending = await waitFor('아웃박스 재시도', async () =>
         Number(sqlValue(`SELECT attempt_count FROM payment_outbox WHERE event_type = 'PAYMENT_RESULT' AND order_id = ${id} AND status = 'PENDING'`)) > 0, 20_000);
       check('RabbitMQ가 꺼져 있으면 아웃박스에 대기로 남음', !!pending);

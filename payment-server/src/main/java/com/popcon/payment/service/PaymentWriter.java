@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -24,6 +25,7 @@ public class PaymentWriter {
     static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
     public static final String RESERVATION = "RESERVATION";
     public static final String TRANSFER = "TRANSFER";
+    private static final DateTimeFormatter KEY_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private final PaymentMapper paymentMapper;
     private final OutboxMapper outboxMapper;
@@ -35,20 +37,47 @@ public class PaymentWriter {
         this.objectMapper = objectMapper;
     }
 
+    /** 결제할 수 있는 주문. amount는 서버가 다시 계산한 금액 */
+    public record Order(String orderType, long orderId, long memberId, int amount, String orderKey) {}
+
+    /** existing: 이미 결제 기록이 있으면 그 기록 (결제를 새로 시작하지 않는다) */
+    public record Prepared(Order order, PaymentRow existing) {}
+
     public record Begin(boolean started, PaymentRow payment) {}
 
+    /** 결제창을 열기 전에 주문을 확인하고 PG 주문 키와 금액을 정한다. 결제 기록은 만들지 않는다 */
+    @Transactional
+    public Prepared prepare(String orderType, long orderId, long memberId) {
+        return TRANSFER.equals(orderType) ? prepareTransfer(orderId, memberId) : prepareReservation(orderId, memberId);
+    }
+
     /**
-     * [T-07] 예매 결제. 주문과 금액을 확인하고 REQUESTED 기록을 먼저 커밋한다 (PG 호출 전에 주문 ID를 남겨 두는 것).
+     * 승인 직전에 주문을 다시 확인하고 REQUESTED 기록을 먼저 커밋한다 (PG 호출 전에 주문 키를 남겨 두는 것).
      * 이미 결제 기록이 있으면 새로 시작하지 않는다 → 결제 버튼 연타에도 PG 승인은 한 번만 시작된다.
+     * 화면이 결제창에 넘긴 주문 키·금액이 서버 값과 다르면 승인하지 않는다.
      */
     @Transactional
-    public Begin beginReservation(long orderId, long memberId) {
+    public Begin begin(String orderType, long orderId, long memberId, String paymentKey, String orderKey, Integer amount) {
+        Prepared prepared = prepare(orderType, orderId, memberId);
+        if (prepared.existing() != null) return new Begin(false, prepared.existing());
+        Order order = prepared.order();
+        if ((orderKey != null && !orderKey.equals(order.orderKey())) || (amount != null && amount != order.amount())) {
+            throw new PaymentException(HttpStatus.CONFLICT, "결제 정보가 주문과 맞지 않아요. 다시 결제해 주세요.");
+        }
+        paymentMapper.insertPayment(orderType, orderId, memberId, order.amount(), paymentKey);
+        return new Begin(true, paymentMapper.findPayment(orderType, orderId));
+    }
+
+    /** [T-07] 예매 결제. 본인 주문이고, 결제 전이고, 선점이 살아 있고, 금액이 예매 상세 합계와 같아야 한다 */
+    private Prepared prepareReservation(long orderId, long memberId) {
         OrderRow order = paymentMapper.lockOrder(orderId);
         if (order == null || order.memberId() != memberId) {
             throw new PaymentException(HttpStatus.NOT_FOUND, "주문을 찾을 수 없어요.");
         }
+        Order prepared = new Order(RESERVATION, orderId, memberId, order.totalAmount(),
+                orderKey(RESERVATION, orderId, order.createdAt()));
         PaymentRow existing = paymentMapper.findPayment(RESERVATION, orderId);
-        if (existing != null) return new Begin(false, existing);
+        if (existing != null) return new Prepared(prepared, existing);
         if (!"PENDING".equals(order.status())) {
             throw new PaymentException(HttpStatus.CONFLICT, "결제할 수 없는 주문이에요. (" + order.status() + ")");
         }
@@ -56,43 +85,37 @@ public class PaymentWriter {
         if (items == 0 || paymentMapper.countValidHolds(orderId, memberId, LocalDateTime.now(ZONE)) != items) {
             throw new PaymentException(HttpStatus.CONFLICT, "좌석 선점 시간이 지났어요. 좌석을 다시 선택해 주세요.");
         }
-        int amount = paymentMapper.sumPendingItemAmount(orderId);
-        if (amount != order.totalAmount()) {
+        if (paymentMapper.sumPendingItemAmount(orderId) != order.totalAmount()) {
             throw new PaymentException(HttpStatus.CONFLICT, "주문 금액이 맞지 않아요.");
         }
-        return insert(RESERVATION, orderId, memberId, amount);
+        return new Prepared(prepared, null);
     }
 
-    /**
-     * [T-21] 양도 결제. 메인 앱이 수락(PAYING)으로 바꾼 양도만, 받는 사람 본인이, 기한 안에, 정가로 결제한다.
-     */
-    @Transactional
-    public Begin beginTransfer(long transferId, long memberId) {
+    /** [T-21] 양도 결제. 메인 앱이 수락(PAYING)으로 바꾼 양도만, 받는 사람 본인이, 기한 안에, 정가로 결제한다 */
+    private Prepared prepareTransfer(long transferId, long memberId) {
         TransferRow transfer = paymentMapper.lockTransfer(transferId);
         if (transfer == null || transfer.recipientMemberId() != memberId) {
             throw new PaymentException(HttpStatus.NOT_FOUND, "양도를 찾을 수 없어요.");
         }
+        Order prepared = new Order(TRANSFER, transferId, memberId, transfer.price(),
+                orderKey(TRANSFER, transferId, transfer.createdAt()));
         PaymentRow existing = paymentMapper.findPayment(TRANSFER, transferId);
-        if (existing != null) return new Begin(false, existing);
+        if (existing != null) return new Prepared(prepared, existing);
         if (!"PAYING".equals(transfer.status())) {
             throw new PaymentException(HttpStatus.CONFLICT, "결제할 수 없는 양도예요. (" + transfer.status() + ")");
         }
         if (!transfer.expiresAt().isAfter(LocalDateTime.now(ZONE))) {
             throw new PaymentException(HttpStatus.CONFLICT, "양도 수락 기한이 지났어요.");
         }
-        return insert(TRANSFER, transferId, memberId, transfer.price());
-    }
-
-    private Begin insert(String orderType, long orderId, long memberId, int amount) {
-        paymentMapper.insertPayment(orderType, orderId, memberId, amount);
-        return new Begin(true, paymentMapper.findPayment(orderType, orderId));
+        return new Prepared(prepared, null);
     }
 
     /** 승인·거절 결과와 발행할 메시지(아웃박스)를 같은 트랜잭션에 저장한다. 이미 확정된 결과면 아무것도 안 한다 */
     @Transactional
     public boolean complete(PaymentRow payment, boolean approved, String pgTid, String failReason) {
         String status = approved ? "APPROVED" : "FAILED";
-        if (paymentMapper.completePayment(payment.paymentId(), status, pgTid, failReason) == 0) return false;
+        String reason = failReason == null ? null : failReason.substring(0, Math.min(failReason.length(), 200));
+        if (paymentMapper.completePayment(payment.paymentId(), status, pgTid, reason) == 0) return false;
         Map<String, Object> message = new LinkedHashMap<>();
         message.put("type", payment.orderType());
         message.put("orderId", payment.orderId());
@@ -110,9 +133,17 @@ public class PaymentWriter {
         paymentMapper.markUnknown(paymentId);
     }
 
-    /** PG에 넘기는 주문 키. 예매 ID와 양도 ID가 겹치지 않게 종류를 붙인다 (PG 멱등 키) */
-    public static String orderKey(String orderType, long orderId) {
-        return (TRANSFER.equals(orderType) ? "T-" : "R-") + orderId;
+    /**
+     * PG 주문 키 (토스 orderId: 6~64자, 영문·숫자·-_=). 종류 + 주문 ID + 주문 생성 시각.
+     * 개발 DB를 다시 만들어 주문 ID가 되풀이돼도 같은 PG 키로 이전 테스트 결제와 겹치지 않게 생성 시각을 붙인다.
+     */
+    public static String orderKey(String orderType, long orderId, LocalDateTime orderCreatedAt) {
+        String kind = TRANSFER.equals(orderType) ? "T" : "R";
+        return "popcon-" + kind + orderId + "-" + KEY_TIME.format(orderCreatedAt);
+    }
+
+    public static String orderKey(PaymentRow payment) {
+        return orderKey(payment.orderType(), payment.orderId(), payment.orderCreatedAt());
     }
 
     private String toJson(Map<String, Object> message) {

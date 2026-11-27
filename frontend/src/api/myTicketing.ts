@@ -1,4 +1,5 @@
 import { apiFetch } from './http';
+import type { PaymentCheckout, PgAuthorization } from './payment';
 
 /** [T-09][T-10][T-16][T-21] 내 예매·티켓·양도·검표 API. 시각은 서버(Asia/Seoul) LocalDateTime 문자열 */
 
@@ -133,8 +134,20 @@ export function fetchTransfer(transferId: number, signal?: AbortSignal) {
   return apiFetch<TransferView>(`/api/my/transfers/${transferId}`, { signal });
 }
 
-export function transferAction(transferId: number, action: 'cancel' | 'decline' | 'accept') {
+export function transferAction(transferId: number, action: 'cancel' | 'decline') {
   return apiFetch<TransferView>(`/api/my/transfers/${transferId}/${action}`, { method: 'POST' });
+}
+
+/** [T-21] 양도 결제 준비 (수락 상태로 바꾸고 결제창에 넘길 주문 키·금액을 받는다) */
+export function checkoutTransfer(transferId: number) {
+  return apiFetch<PaymentCheckout>(`/api/my/transfers/${transferId}/checkout`, { method: 'POST' });
+}
+
+/** [T-21] 양도 수락 = 결제 승인 요청. 토스는 결제창 인증 결과를 함께 보낸다 */
+export function acceptTransfer(transferId: number, authorization?: PgAuthorization) {
+  return apiFetch<TransferView>(`/api/my/transfers/${transferId}/accept`, {
+    method: 'POST', body: JSON.stringify({ ...authorization }),
+  });
 }
 
 export function fetchCheckinSummary(ticketingId: string, signal?: AbortSignal) {

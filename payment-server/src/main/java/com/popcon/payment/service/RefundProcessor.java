@@ -40,7 +40,8 @@ public class RefundProcessor {
         for (RefundRow row : rows) {
             try {
                 String cancelTid = row.amount() == 0 ? null : pgClient.cancel(
-                        PaymentWriter.orderKey(row.orderType(), row.orderId()), "RF-" + row.refundId(), row.amount());
+                        PaymentWriter.orderKey(row.orderType(), row.orderId(), row.orderCreatedAt()),
+                        row.pgTid(), "RF-" + row.refundId(), row.amount());
                 refundMapper.markDone(row.refundId(), cancelTid);
                 log.info("[T-10] 환불 완료 refundId={} amount={}", row.refundId(), row.amount());
             } catch (RuntimeException e) {
