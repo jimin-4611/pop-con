@@ -48,13 +48,15 @@
 | 영역 | 기술 |
 |---|---|
 | 백엔드 | Java, Spring Boot, Spring Security |
-| DB | MySQL 8.0, MyBatis |
+| DB | MySQL 8.0, MyBatis + JPA |
 | 캐시·실시간 | Redis, WebSocket (STOMP), SSE |
 | 검색 | Elasticsearch + nori |
 | 메일 | Gmail SMTP |
 | 테스트·환경 | k6 (부하 테스트), Docker Compose |
 
-DB 접근 기술로 JPA 대신 MyBatis를 고른 이유는 `팝콘_DB기술선택_MyBatis.docx`에 정리되어 있습니다. 핵심은 좌석·재고의 동시성 제어를 정확한 SQL로 다루기 위해서입니다.
+DB 접근은 MyBatis와 JPA를 함께 씁니다. 좌석·재고의 동시성 제어와 복잡한 조회는 정확한 SQL로 다루기 위해 MyBatis로, 엔티티 단위의 단순 등록·수정은 JPA로 처리합니다. 테이블은 JPA가 자동으로 만들지 않고(`ddl-auto: none`) DDL 파일을 기준으로 합니다. 나눠 쓰는 규칙은 [AGENTS.md](AGENTS.md) 3장에 있습니다.
+
+MyBatis를 처음 고른 이유는 `팝콘_DB기술선택_MyBatis.docx`에 정리되어 있습니다.
 
 ---
 
@@ -75,7 +77,7 @@ DB 접근 기술로 JPA 대신 MyBatis를 고른 이유는 `팝콘_DB기술선�
 |---|---|
 | 상세 기능설계서 v1.6 | 기능 목록, 상세 동작, 공통 규칙, 정책값 |
 | DB 설계서 v1.1 / `popcorn_schema.sql` | ERD, 테이블 정의 (86개 테이블) |
-| DB 기술 선택: MyBatis | 기술 선택 근거와 팀 규칙 |
+| DB 기술 선택: MyBatis | MyBatis 선택 근거 (이후 JPA 병행으로 변경, 규칙은 AGENTS.md 3장) |
 | 화면 설계서 v1.0 / 화면 목업 v1.6 | 화면 구성, 목업 |
 
 > 설계 문서는 `docs/`, 스키마는 `sql/`로 옮길 예정입니다.

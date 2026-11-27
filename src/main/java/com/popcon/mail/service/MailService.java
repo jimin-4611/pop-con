@@ -6,10 +6,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.thymeleaf.ITemplateEngine;
-import org.thymeleaf.context.Context;
 
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -21,13 +18,13 @@ import java.util.Map;
 public class MailService {
 
     private final MailOutboxMapper mailOutboxMapper;
-    private final ITemplateEngine templateEngine;
+    private final MailTemplateRenderer templateRenderer;
     private final ApplicationEventPublisher eventPublisher;
 
-    public MailService(MailOutboxMapper mailOutboxMapper, ITemplateEngine templateEngine,
+    public MailService(MailOutboxMapper mailOutboxMapper, MailTemplateRenderer templateRenderer,
                        ApplicationEventPublisher eventPublisher) {
         this.mailOutboxMapper = mailOutboxMapper;
-        this.templateEngine = templateEngine;
+        this.templateRenderer = templateRenderer;
         this.eventPublisher = eventPublisher;
     }
 
@@ -35,15 +32,14 @@ public class MailService {
      * 메일을 발송함에 넣는다. 반드시 바깥 트랜잭션 안에서 불러야 한다 (커밋 후 발송).
      *
      * @param memberId 받는 회원 (회원이 아닌 주소면 null)
-     * @param template templates/ 아래 메일 템플릿 이름 (예: "mail/signup-verify")
-     * @param vars     템플릿 변수
+     * @param template 메일 템플릿 이름 (예: "mail/signup-verify" → resources/mail/signup-verify.html, 원본은 frontend/src/mail)
+     * @param vars     템플릿 변수 ({{이름}} 자리에 들어감)
      * @return mail_id
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Long enqueue(Long memberId, String toEmail, String mailType, String subject,
                         String template, Map<String, Object> vars) {
-        Context context = new Context(Locale.KOREAN, vars);
-        String body = templateEngine.process(template, context);
+        String body = templateRenderer.render(template, vars);
 
         MailOutbox mail = new MailOutbox();
         mail.setMemberId(memberId);
