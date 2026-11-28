@@ -35,7 +35,7 @@ docker compose -f compose.loadtest.yaml up -d --build --wait
 
 ## 기존 MySQL에서 결제용 로컬 DB 사용
 
-기존 `pop_con`의 `mysql-local` 컨테이너에 로컬 데이터 사본 `popcon_local_booking`을 준비합니다. 복제 DB에 [결제 SQL](mysql/03-payment.sql)과 [티켓·환불 SQL](mysql/05-ticketing-after-sale.sql)을 이 순서로 적용하고, 기존 로컬 앱 계정에 복제 DB의 조회·등록·수정·삭제 권한을 줍니다. 스키마 준비는 Compose 실행과 별도로 수행합니다.
+기존 `pop_con`의 `mysql-local` 컨테이너에 로컬 데이터 사본 `popcon_local_booking`을 준비합니다. 복제 DB에 [결제·티켓·환불 SQL](../team-dev/mysql/03-ticketing-after-sale.sql)을 적용하고, 기존 로컬 앱 계정에 복제 DB의 조회·등록·수정·삭제 권한을 줍니다. 스키마 준비는 Compose 실행과 별도로 수행합니다.
 
 아래 명령은 `popcorn_main_y` 작업 폴더에서 실행합니다. `--env-file`은 기존 로컬 MySQL의 계정 설정을 읽습니다.
 
@@ -115,10 +115,11 @@ docker compose -f compose.loadtest.yaml up -d nginx
 체험 행사(`06-trial-seed.sql`): **팝콘 체험 공연 A**(3일 뒤 19시, 취소·양도 체험), **팝콘 체험 공연 B**(SQL 실행 1시간 뒤 시작, 검표 체험. 관계자 `demo_organizer`).
 양도받는 쪽은 이메일 인증된 회원이어야 해서 `lt0001`~`lt1000`, `demo_buyer`를 쓴다.
 
-이미 떠 있는 DB에는 새 SQL을 한 번 직접 넣는다 (빈 볼륨으로 새로 띄우면 자동 실행).
+스키마는 team-dev와 같은 `docker/team-dev/mysql/01~03`을 쓴다. 스키마가 바뀌었으면 볼륨을 지우고 다시 띄운다 (`down -v` 후 `up`, 빈 볼륨이면 자동 실행).
+체험 행사만 다시 만들려면 `06-trial-seed.sql`을 직접 넣는다.
 
 ```powershell
-Get-Content docker/loadtest/mysql/05-ticketing-after-sale.sql, docker/loadtest/mysql/06-trial-seed.sql -Encoding UTF8 | docker compose -f compose.loadtest.yaml exec -T mysql mysql --default-character-set=utf8mb4 -upopcon_dev -ppopcon-dev-db popcon_dev
+Get-Content docker/loadtest/mysql/06-trial-seed.sql -Encoding UTF8 | docker compose -f compose.loadtest.yaml exec -T mysql mysql --default-character-set=utf8mb4 -upopcon_dev -ppopcon-dev-db popcon_dev
 ```
 
 동시성 테스트 (같은 좌석 동시 선점 100건 → 1건 성공, 실제 MySQL 잠금 확인):
@@ -147,7 +148,7 @@ $env:POPCON_DB_INTEGRATION='true'; $env:MYSQL_HOST='127.0.0.1'; $env:MYSQL_PORT=
 
 ## 아직 없는 것
 
-- 결제·아웃박스 테이블은 [03-payment.sql](mysql/03-payment.sql)에만 있습니다. 팀 기준 스키마 반영은 스키마 담당자 검토가 필요합니다.
+- 결제·아웃박스·티켓 테이블은 [03-ticketing-after-sale.sql](../team-dev/mysql/03-ticketing-after-sale.sql)에 있습니다 (team-dev와 공용). 기준 스키마 반영은 스키마 담당자 검토가 필요합니다.
 - React 예매 화면(`BookingFlowModal`)은 아직 목업이라 위 API를 부르지 않습니다.
 - 결제·아웃박스·티켓·양도·환불 테이블의 팀 스키마 반영 제안: [docs/ticketing-schema-proposal.md](../../docs/ticketing-schema-proposal.md)
 - 반환 좌석의 대기열 배정(W-03), 대기자가 있는 회차의 대기열 양도, 그룹 예매(T-20)는 아직 없습니다. 반환 좌석은 `SeatReturnService` 한 곳에서 AVAILABLE이 됩니다.

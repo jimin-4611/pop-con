@@ -133,12 +133,11 @@ services:
       - "127.0.0.1:${POPCON_LT_MYSQL_PORT:-3309}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
-      # 팀 개발용 스키마·데모를 그대로 쓰고, 결제 테이블과 부하 테스트 데이터만 더한다
+      # 스키마는 team-dev와 같은 파일(01~03)을 쓰고, 부하 테스트·체험 데이터(04, 06)만 더한다
       - ./docker/team-dev/mysql/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./docker/team-dev/mysql/02-demo.sql:/docker-entrypoint-initdb.d/02-demo.sql:ro
-      - ./docker/loadtest/mysql/03-payment.sql:/docker-entrypoint-initdb.d/03-payment.sql:ro
+      - ./docker/team-dev/mysql/03-ticketing-after-sale.sql:/docker-entrypoint-initdb.d/03-ticketing-after-sale.sql:ro
       - ./docker/loadtest/mysql/04-loadtest-seed.sql:/docker-entrypoint-initdb.d/04-loadtest-seed.sql:ro
-      - ./docker/loadtest/mysql/05-ticketing-after-sale.sql:/docker-entrypoint-initdb.d/05-ticketing-after-sale.sql:ro
       - ./docker/loadtest/mysql/06-trial-seed.sql:/docker-entrypoint-initdb.d/06-trial-seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --host=127.0.0.1 --user=\"$$MYSQL_USER\" --database=\"$$MYSQL_DATABASE\" --execute='SELECT 1 FROM payment_outbox LIMIT 1' >/dev/null 2>&1"]
