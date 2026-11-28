@@ -324,6 +324,23 @@ CREATE TABLE `member_partner_type` (
   CONSTRAINT `fk_member_partner_type_request_id` FOREIGN KEY (`request_id`) REFERENCES `partner_request` (`request_id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='회원 관계자 유형';
 /*!40101 SET character_set_client = @saved_cs_client */;
+-- [M-09] 소셜 로그인 연결. TODO(확인 필요): popcorn_schema.sql 기준 정의와 컬럼 대조
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `member_social` (
+  `social_id` bigint NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  `member_id` bigint NOT NULL COMMENT '연결된 회원',
+  `provider` varchar(10) NOT NULL COMMENT 'KAKAO / NAVER / GOOGLE',
+  `provider_user_id` varchar(100) NOT NULL COMMENT '소셜 서비스가 준 사용자 고유 ID',
+  `provider_email` varchar(100) DEFAULT NULL COMMENT '소셜 계정 이메일 (제공 동의 시에만)',
+  `connected_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '연결 시각',
+  `last_login_at` datetime DEFAULT NULL COMMENT '이 소셜 계정으로 마지막 로그인한 시각',
+  PRIMARY KEY (`social_id`),
+  UNIQUE KEY `uk_member_social_provider_user` (`provider`,`provider_user_id`),
+  UNIQUE KEY `uk_member_social_member_provider` (`member_id`,`provider`),
+  CONSTRAINT `fk_member_social_member_id` FOREIGN KEY (`member_id`) REFERENCES `member` (`member_id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='회원 소셜 로그인 연결 (회원·서비스당 1건)';
+/*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `member_suspension` (

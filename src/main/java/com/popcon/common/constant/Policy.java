@@ -18,6 +18,12 @@ public final class Policy {
     public static final int LOGIN_MAX_FAIL = 5;
     public static final int LOGIN_LOCK_MINUTES = 10;
 
+    /**
+     * [M-09] 소셜 가입·로그인 확인 대기 시간 (분). "이미 가입된 계정이에요. 로그인할까요?"에 답할 수 있는 시간.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int SOCIAL_PENDING_MINUTES = 5;
+
     /** 이메일 인증·재설정 링크 유효 시간 (분) */
     public static final int EMAIL_TOKEN_MINUTES = 30;
 

@@ -14,6 +14,69 @@ export function login(loginId: string, password: string): Promise<CurrentUser> {
   });
 }
 
+export type SocialProvider = 'kakao' | 'naver' | 'google';
+
+/** [M-09] 서버에 키가 설정된 소셜 로그인 */
+export function fetchSocialProviders(): Promise<SocialProvider[]> {
+  return apiFetch<SocialProvider[]>('/api/auth/social/providers');
+}
+
+/**
+ * [M-09] 소셜 로그인 시작. 소셜 동의 화면으로 이동했다가 /popspot/index.html 로 돌아온다.
+ * mode: 회원가입 탭이면 signup, 로그인 탭이면 login.
+ *  - 가입하려는데 이미 가입된 계정, 로그인하려는데 가입 안 된 계정이면 ?socialPending=1 로 돌아와 사용자에게 묻는다
+ */
+export function startSocialLogin(provider: SocialProvider, mode: 'signup' | 'login'): void {
+  window.location.href = `/oauth2/authorization/${provider}?mode=${mode}`;
+}
+
+export interface SocialPending {
+  /** ALREADY_REGISTERED: 이미 가입된 계정 → 로그인할까요? / NOT_REGISTERED: 가입 안 된 계정 → 가입할까요? */
+  type: 'ALREADY_REGISTERED' | 'NOT_REGISTERED';
+  provider: 'KAKAO' | 'NAVER' | 'GOOGLE';
+  nickname: string | null;
+}
+
+/** [M-09] 확인 대기 중인 소셜 로그인. 없거나 시간이 지났으면 null */
+export async function fetchSocialPending(): Promise<SocialPending | null> {
+  const pending = await apiFetch<SocialPending | undefined>('/api/auth/social/pending');
+  return pending ?? null;
+}
+
+/** [M-09] "예": 로그인(이미 가입된 경우) 또는 가입 후 로그인 */
+export function confirmSocialPending(): Promise<CurrentUser> {
+  return apiFetch<CurrentUser>('/api/auth/social/pending/confirm', { method: 'POST' });
+}
+
+/** [M-09] "아니오" */
+export async function cancelSocialPending(): Promise<void> {
+  await apiFetch<void>('/api/auth/social/pending/cancel', { method: 'POST' });
+}
+
+export interface SocialProfileInput {
+  name: string;
+  nickname: string;
+  email: string;
+  /** 숫자만 */
+  phone: string;
+  /** yyyy-MM-dd */
+  birthDate: string | null;
+  gender: 'M' | 'F' | '';
+  agreeAge: boolean;
+  agreeTerms: boolean;
+  agreePrivacy: boolean;
+  agreeIdentity: boolean;
+  agreeMarketing: boolean;
+}
+
+/** [M-09] 소셜 가입 회원의 추가 정보 저장. 입력 오류는 ApiError.body.fieldErrors 에 필드별로 온다 */
+export function completeSocialProfile(input: SocialProfileInput): Promise<CurrentUser> {
+  return apiFetch<CurrentUser>('/api/auth/social/profile', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
 export async function logout(): Promise<void> {
   await apiFetch<void>('/api/auth/logout', { method: 'POST' });
 }

@@ -84,6 +84,8 @@ export interface CurrentUser {
   suspended: boolean;
   /** [M-08] 가장 최근 관계자 신청. 신청한 적 없으면 null */
   partnerRequest: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; rejectReason: string | null } | null;
+  /** [M-09] 소셜 가입 후 추가 정보(약관·휴대폰 등)를 아직 입력하지 않았으면 true */
+  profileRequired: boolean;
 }
 
 export type SeatGrade = 'vip' | 'r' | 's' | 'empty';

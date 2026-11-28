@@ -6,7 +6,9 @@ import {
 import { PopcornLogo } from './PopcornLogo';
 import { CurrentUser } from '../types';
 import { ApiError } from '../api/http';
-import { isEmailAvailable, isLoginIdAvailable, login, signup } from '../api/auth';
+import {
+  fetchSocialProviders, isEmailAvailable, isLoginIdAvailable, login, signup, startSocialLogin, SocialProvider,
+} from '../api/auth';
 import { formatPhone, phoneDigits } from '../utils/phone';
 
 /**
@@ -15,8 +17,9 @@ import { formatPhone, phoneDigits } from '../utils/phone';
  * 저장하는 항목: 아이디, 비밀번호, 이름, 닉네임, 이메일, 휴대폰, 생년월일, 성별, 약관 동의 (member)
  * 행사 주최사를 고르면 관계자 신청(M-08, partner_request)도 함께 저장한다. 승인(A-03) 전까지는 일반 회원이다.
  *
+ * [M-09] 소셜 로그인: 카카오·네이버·구글 중 서버에 키가 설정된 것만 켠다. Apple은 준비 중
+ *
  * 비활성(준비 중)으로 남긴 항목
- *  - 소셜 로그인: M-09 확장
  *  - 휴대폰 "인증요청": 본인인증은 범위 밖 (AGENTS.md 12장). 번호는 형식만 검사한다
  *  - 가입 혜택 배너(포인트): 포인트 기능 없음
  *  - 사업자등록번호: 화면만 두고 입력은 막음
@@ -26,6 +29,8 @@ export interface AuthModalProps {
   onClose: () => void;
   onLoginSuccess: (user: CurrentUser) => void;
   initialTab?: 'login' | 'signup';
+  /** [M-09] 소셜 로그인 실패 문구 (서버가 ?socialError= 로 돌려준 것) */
+  initialError?: string | null;
 }
 
 type MemberType = 'USER' | 'ORGANIZER';
@@ -44,7 +49,7 @@ const disabledInput =
   'w-full bg-stone-100 border border-stone-200 rounded-xl px-3.5 py-2.5 text-xs text-stone-400 cursor-not-allowed outline-none';
 
 /** YYMMDD → yyyy-MM-dd. 올해 연도 뒤 두 자리보다 크면 1900년대로 본다. 잘못된 날짜면 null */
-function toBirthDate(yymmdd: string): string | null {
+export function toBirthDate(yymmdd: string): string | null {
   if (!/^\d{6}$/.test(yymmdd)) return null;
   const yy = Number(yymmdd.slice(0, 2));
   const mm = Number(yymmdd.slice(2, 4));
@@ -64,7 +69,7 @@ const FIELD_ORDER = [
   'agreeAge', 'agreeTerms', 'agreePrivacy', 'agreeIdentity',
 ];
 
-const TERMS = [
+export const TERMS = [
   { key: 'agreeAge', label: '만 14세 이상 이용 동의', required: true },
   { key: 'agreeTerms', label: 'POP-CON 서비스 이용약관', required: true, doc: true },
   { key: 'agreePrivacy', label: '개인정보 수집 및 이용 동의', required: true, doc: true },
@@ -93,7 +98,10 @@ function writeSavedLoginId(id: string | null) {
   }
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSuccess, initialTab = 'signup' }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({
+  isOpen, onClose, onLoginSuccess, initialTab = 'signup', initialError = null,
+}) => {
+  const [socialProviders, setSocialProviders] = useState<SocialProvider[]>([]);
   const [tab, setTab] = useState<'login' | 'signup'>(initialTab);
   const [memberType, setMemberType] = useState<MemberType>('USER');
   const [loginId, setLoginId] = useState('');
@@ -156,15 +164,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
   useEffect(() => {
     if (isOpen) {
       setTab(initialTab);
-      setFormError(null);
+      setFormError(initialError);
       setFieldErrors({});
+      fetchSocialProviders()
+        .then(setSocialProviders)
+        .catch(() => setSocialProviders([]));
       const savedId = readSavedLoginId();
       if (savedId) {
         setRememberId(true);
         setLoginId((current) => current || savedId);
       }
     }
-  }, [isOpen, initialTab]);
+  }, [isOpen, initialTab, initialError]);
 
   if (!isOpen) return null;
 
@@ -337,12 +348,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
     fieldErrors[key] ? <p className="text-[11px] font-bold text-rose-600">{fieldErrors[key]}</p> : null;
   const required = <span className="text-rose-500 ml-0.5">*</span>;
 
-  const socialButtons = [
+  const socialButtons: { key: SocialProvider | 'apple'; label: string; cls: string }[] = [
     { key: 'kakao', label: '카카오로 시작', cls: 'bg-[#fee500] text-[#191919]' },
     { key: 'naver', label: '네이버로 시작', cls: 'bg-[#03c75a] text-white' },
     { key: 'apple', label: 'Apple', cls: 'bg-stone-900 text-white' },
     { key: 'google', label: 'Google', cls: 'bg-stone-100 text-stone-800 border border-stone-300' },
   ];
+  const isSocialEnabled = (key: SocialProvider | 'apple'): key is SocialProvider =>
+    key !== 'apple' && socialProviders.includes(key);
 
   return (
     <div className="fixed inset-0 z-50 bg-stone-950/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
@@ -396,25 +409,38 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             ))}
           </div>
 
-          {/* 4. SNS 간편 가입 버튼 (M-09 확장, 비활성) */}
+          {/* 4. SNS 간편 가입·로그인 버튼 (M-09). 서버에 키가 없는 서비스는 꺼 둔다 */}
           <div className="space-y-2">
             <span className="text-[11px] font-bold text-stone-500 block">
               {tab === 'signup' ? 'SNS 계정으로 1초 만에 가입' : 'SNS 계정으로 간편 로그인'}
-              <Soon />
+              {socialProviders.length === 0 && <Soon />}
             </span>
             <div className="grid grid-cols-2 gap-2">
-              {socialButtons.map((b) => (
-                <button
-                  key={b.key}
-                  type="button"
-                  disabled
-                  title="소셜 로그인은 준비 중이에요"
-                  className={`py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 opacity-40 cursor-not-allowed ${b.cls}`}
-                >
-                  {b.label}
-                </button>
-              ))}
+              {socialButtons.map((b) => {
+                const enabled = isSocialEnabled(b.key);
+                return (
+                  <button
+                    key={b.key}
+                    type="button"
+                    disabled={!enabled}
+                    onClick={() => { if (isSocialEnabled(b.key)) startSocialLogin(b.key, tab); }}
+                    title={enabled ? `${b.label}` : '준비 중이에요'}
+                    className={`py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 ${
+                      enabled ? 'hover:brightness-95' : 'opacity-40 cursor-not-allowed'
+                    } ${b.cls}`}
+                  >
+                    {b.label}
+                  </button>
+                );
+              })}
             </div>
+            {socialProviders.length > 0 && (
+              <p className="text-[10.5px] text-stone-500 font-medium leading-relaxed">
+                {tab === 'signup'
+                  ? '가입 후 약관 동의와 추가 정보(이름·휴대폰·생년월일 등)를 입력해요. 이미 가입한 계정이면 로그인할지 물어봐요.'
+                  : '가입하지 않은 SNS 계정이면 가입할지 물어봐요.'}
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-3">

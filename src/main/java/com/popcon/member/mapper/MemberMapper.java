@@ -22,6 +22,12 @@ public interface MemberMapper {
 
     int insert(Member member);
 
+    /** [M-09] 소셜 가입. 비밀번호 없음, 이메일 인증 여부는 소셜 서비스가 확인한 값 */
+    int insertSocial(Member member);
+
+    /** [M-09] 소셜 가입 회원의 추가 정보 저장. 비밀번호 없는 회원만. 0행이면 대상이 아니다 */
+    int updateSocialProfile(Member member);
+
     /** [M-10] 이메일 인증 완료 */
     int updateEmailVerified(Long memberId);
 
