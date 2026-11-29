@@ -1,0 +1,323 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [L-01~L-05] 추첨 판매. 레코드 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.lottery.mapper.LotteryMapper">
+
+    <sql id="lotteryColumns">
+        lottery_id, event_id, entry_opens_at, entry_closes_at, draw_at, max_qty, status, drawn_at
+    </sql>
+
+    <select id="findByEvent" resultType="com.popcon.lottery.mapper.LotteryMapper$LotteryRow">
+        SELECT <include refid="lotteryColumns"/> FROM lottery WHERE event_id = #{eventId}
+    </select>
+
+    <select id="findById" resultType="com.popcon.lottery.mapper.LotteryMapper$LotteryRow">
+        SELECT <include refid="lotteryColumns"/> FROM lottery WHERE lottery_id = #{lotteryId}
+    </select>
+
+    <select id="lockLottery" resultType="com.popcon.lottery.mapper.LotteryMapper$LotteryRow">
+        SELECT <include refid="lotteryColumns"/> FROM lottery WHERE lottery_id = #{lotteryId} FOR UPDATE
+    </select>
+
+    <select id="lockLotterySkipLocked" resultType="com.popcon.lottery.mapper.LotteryMapper$LotteryRow">
+        SELECT <include refid="lotteryColumns"/> FROM lottery WHERE lottery_id = #{lotteryId} FOR UPDATE SKIP LOCKED
+    </select>
+
+    <select id="lockLotteryShared" resultType="com.popcon.lottery.mapper.LotteryMapper$LotteryRow">
+        SELECT <include refid="lotteryColumns"/> FROM lottery WHERE lottery_id = #{lotteryId} FOR SHARE
+    </select>
+
+    <insert id="insertLottery" useGeneratedKeys="true" keyProperty="lotteryId" keyColumn="lottery_id">
+        INSERT INTO lottery (event_id, entry_opens_at, entry_closes_at, draw_at, max_qty, status)
+        VALUES (#{eventId}, #{entryOpensAt}, #{entryClosesAt}, #{drawAt}, #{maxQty}, 'READY')
+    </insert>
+
+    <update id="updateSchedule">
+        UPDATE lottery
+           SET entry_opens_at = #{entryOpensAt}, entry_closes_at = #{entryClosesAt}, draw_at = #{drawAt},
+               max_qty = #{maxQty}, status = 'READY', drawn_at = NULL
+         WHERE lottery_id = #{lotteryId} AND status IN ('READY', 'OPEN', 'CLOSED', 'CANCELLED')
+    </update>
+
+    <update id="cancelLottery">
+        UPDATE lottery SET status = 'CANCELLED'
+         WHERE lottery_id = #{lotteryId} AND status IN ('READY', 'OPEN', 'CLOSED')
+    </update>
+
+    <update id="markDrawn">
+        UPDATE lottery SET status = 'DRAWN', drawn_at = #{now}
+         WHERE lottery_id = #{lotteryId} AND status IN ('READY', 'OPEN', 'CLOSED')
+    </update>
+
+    <update id="completeFinishedLotteries">
+        UPDATE lottery l
+           SET l.status = 'COMPLETED'
+         WHERE l.status = 'DRAWN'
+           AND NOT EXISTS (SELECT 1 FROM lottery_entry e WHERE e.lottery_id = l.lottery_id AND e.status = 'WON')
+    </update>
+
+    <select id="findDueLotteryIds" resultType="long">
+        SELECT lottery_id FROM lottery
+         WHERE status IN ('READY', 'OPEN', 'CLOSED') AND draw_at &lt;= #{now}
+         ORDER BY draw_at, lottery_id
+    </select>
+
+    <select id="countEntries" resultType="int">
+        SELECT COUNT(*) FROM lottery_entry WHERE lottery_id = #{lotteryId} AND status &lt;&gt; 'CANCELLED'
+    </select>
+
+    <sql id="entryColumns">
+        entry_id, lottery_id, member_id, qty, status, pay_deadline_at, result_at, created_at
+    </sql>
+
+    <select id="findActiveEntry" resultType="com.popcon.lottery.mapper.LotteryMapper$EntryRow">
+        SELECT <include refid="entryColumns"/>
+          FROM lottery_entry
+         WHERE member_id = #{memberId} AND active_lottery_id = #{lotteryId}
+    </select>
+
+    <select id="findEntry" resultType="com.popcon.lottery.mapper.LotteryMapper$EntryRow">
+        SELECT <include refid="entryColumns"/> FROM lottery_entry WHERE entry_id = #{entryId}
+    </select>
+
+    <insert id="insertEntry" useGeneratedKeys="true" keyProperty="entryId" keyColumn="entry_id">
+        INSERT INTO lottery_entry (lottery_id, member_id, qty, status)
+        VALUES (#{lotteryId}, #{memberId}, #{qty}, 'APPLIED')
+    </insert>
+
+    <!-- 목록 순서 = 희망 순위 (1부터) -->
+    <insert id="insertEntryGrades">
+        INSERT INTO lottery_entry_grade (entry_id, price, priority)
+        VALUES
+        <foreach collection="prices" item="price" index="i" separator=",">(#{entryId}, #{price}, #{i} + 1)</foreach>
+    </insert>
+
+    <select id="findEntryGrades" resultType="com.popcon.lottery.mapper.LotteryMapper$EntryGrade">
+        SELECT entry_id, price, priority
+          FROM lottery_entry_grade
+         WHERE entry_id IN
+               <foreach collection="entryIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY entry_id, priority
+    </select>
+
+    <update id="cancelEntry">
+        UPDATE lottery_entry SET status = 'CANCELLED'
+         WHERE entry_id = #{entryId} AND member_id = #{memberId} AND status = 'APPLIED'
+    </update>
+
+    <select id="findAppliedEntries" resultType="com.popcon.lottery.mapper.LotteryMapper$EntryRow">
+        SELECT <include refid="entryColumns"/>
+          FROM lottery_entry
+         WHERE lottery_id = #{lotteryId} AND status = 'APPLIED'
+         ORDER BY entry_id
+    </select>
+
+    <update id="cancelAppliedEntries">
+        UPDATE lottery_entry SET status = 'CANCELLED' WHERE lottery_id = #{lotteryId} AND status = 'APPLIED'
+    </update>
+
+    <update id="markWon">
+        UPDATE lottery_entry SET status = 'WON', pay_deadline_at = #{payDeadlineAt}, result_at = #{now}
+         WHERE entry_id = #{entryId} AND status = 'APPLIED'
+    </update>
+
+    <update id="markLost">
+        UPDATE lottery_entry SET status = 'LOST', result_at = #{now}
+         WHERE lottery_id = #{lotteryId} AND status = 'APPLIED'
+    </update>
+
+    <update id="updateEntryStatus">
+        UPDATE lottery_entry SET status = #{to} WHERE entry_id = #{entryId} AND status = #{from}
+    </update>
+
+    <select id="findPriceCounts" resultType="com.popcon.lottery.mapper.LotteryMapper$PriceCount">
+        SELECT price, COUNT(*) AS total
+          FROM layout_seat
+         WHERE layout_id = #{layoutId}
+         GROUP BY price
+         ORDER BY price DESC
+    </select>
+
+    <select id="countNonAvailableSeats" resultType="int">
+        SELECT COUNT(*) FROM layout_seat WHERE layout_id = #{layoutId} AND status &lt;&gt; 'AVAILABLE'
+    </select>
+
+    <select id="lockAvailableSeats" resultType="com.popcon.lottery.mapper.LotteryMapper$DrawSeat">
+        SELECT seat_id, price, grid_row, grid_column
+          FROM layout_seat
+         WHERE layout_id = #{layoutId} AND status = 'AVAILABLE'
+         ORDER BY seat_id
+           FOR UPDATE
+    </select>
+
+    <insert id="insertWinSeats">
+        INSERT INTO lottery_win_seat (lottery_id, entry_id, seat_id, status)
+        VALUES
+        <foreach collection="seatIds" item="seatId" separator=",">(#{lotteryId}, #{entryId}, #{seatId}, 'OFFERED')</foreach>
+    </insert>
+
+    <update id="holdSeatsForWinner">
+        UPDATE layout_seat
+           SET status = 'HOLD', hold_member_id = #{memberId}, hold_expires_at = #{expiresAt}
+         WHERE status = 'AVAILABLE'
+           AND seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <update id="resetHoldExpiry">
+        UPDATE layout_seat
+           SET hold_expires_at = #{expiresAt}
+         WHERE status = 'HOLD' AND hold_member_id = #{memberId}
+           AND seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <sql id="winSeatSelect">
+        SELECT w.win_seat_id, w.lottery_id, w.entry_id, e.member_id, w.seat_id, w.status, w.reservation_id,
+               e.pay_deadline_at
+          FROM lottery_win_seat w
+          JOIN lottery_entry e ON e.entry_id = w.entry_id
+    </sql>
+
+    <select id="findActiveWinSeatsBySeats" resultType="com.popcon.lottery.mapper.LotteryMapper$WinSeatRow">
+        <include refid="winSeatSelect"/>
+         WHERE w.status = 'OFFERED'
+           AND w.seat_id IN
+               <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY w.seat_id
+    </select>
+
+    <select id="findWinSeatsByEntry" resultType="com.popcon.lottery.mapper.LotteryMapper$WinSeatRow">
+        <include refid="winSeatSelect"/>
+         WHERE w.entry_id = #{entryId}
+         ORDER BY w.seat_id
+    </select>
+
+    <select id="lockActiveWinSeats" resultType="com.popcon.lottery.mapper.LotteryMapper$WinSeatRow">
+        <include refid="winSeatSelect"/>
+         WHERE w.entry_id = #{entryId} AND w.status = 'OFFERED'
+         ORDER BY w.seat_id
+           FOR UPDATE
+    </select>
+
+    <update id="closeWinSeats">
+        UPDATE lottery_win_seat SET status = #{to}
+         WHERE status = 'OFFERED'
+           AND win_seat_id IN
+               <foreach collection="winSeatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <update id="setWinSeatReservation">
+        UPDATE lottery_win_seat SET reservation_id = #{reservationId}
+         WHERE status = 'OFFERED'
+           AND win_seat_id IN
+               <foreach collection="winSeatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <select id="findWinSeatsByReservation" resultType="com.popcon.lottery.mapper.LotteryMapper$WinSeatRow">
+        <include refid="winSeatSelect"/>
+         WHERE w.reservation_id = #{reservationId}
+         ORDER BY w.seat_id
+    </select>
+
+    <select id="countActiveWinSeats" resultType="int">
+        SELECT COUNT(*) FROM lottery_win_seat WHERE entry_id = #{entryId} AND status = 'OFFERED'
+    </select>
+
+    <select id="countPaidWinSeats" resultType="int">
+        SELECT COUNT(*) FROM lottery_win_seat WHERE entry_id = #{entryId} AND status = 'PAID'
+    </select>
+
+    <!-- 예매(PENDING·CONFIRMED)로 만든 당첨 좌석은 reservation_item이 이미 세므로 뺀다 -->
+    <select id="countUnreservedWinSeats" resultType="int">
+        SELECT COUNT(*)
+          FROM lottery_win_seat w
+          JOIN lottery_entry e ON e.entry_id = w.entry_id
+          JOIN lottery l ON l.lottery_id = w.lottery_id
+         WHERE e.member_id = #{memberId} AND l.event_id = #{eventId} AND w.status = 'OFFERED'
+           AND NOT EXISTS (SELECT 1 FROM reservation_item ri
+                             JOIN reservation r ON r.reservation_id = ri.reservation_id
+                            WHERE ri.active_seat_id = w.seat_id AND r.member_id = e.member_id)
+    </select>
+
+    <select id="findForfeitDueEntryIds" resultType="long">
+        SELECT e.entry_id
+          FROM lottery_entry e
+         WHERE e.status = 'WON' AND e.pay_deadline_at &lt;= #{now}
+           AND NOT EXISTS (SELECT 1 FROM lottery_win_seat w
+                             JOIN reservation r ON r.reservation_id = w.reservation_id
+                            WHERE w.entry_id = e.entry_id AND w.status = 'OFFERED' AND r.status = 'PENDING')
+         ORDER BY e.entry_id
+         LIMIT #{limit}
+    </select>
+
+    <select id="findMine" resultType="com.popcon.lottery.mapper.LotteryMapper$MyEntryRow">
+        SELECT e.entry_id, e.lottery_id, l.event_id, t.ticketing_id, ev.title, v.name AS venue,
+               COALESCE(t.show_starts_at, TIMESTAMP(ev.start_date)) AS show_starts_at,
+               e.qty, e.status, l.draw_at, e.pay_deadline_at, e.created_at
+          FROM lottery_entry e
+          JOIN lottery l ON l.lottery_id = e.lottery_id
+          JOIN event ev ON ev.event_id = l.event_id
+          JOIN ticketing t ON t.event_id = l.event_id
+          LEFT JOIN venue v ON v.venue_id = ev.venue_id
+         WHERE e.member_id = #{memberId}
+         ORDER BY (e.status IN ('APPLIED', 'WON')) DESC, e.entry_id DESC
+         LIMIT #{limit}
+    </select>
+
+    <select id="findWinSeatViews" resultType="com.popcon.lottery.mapper.LotteryMapper$WinSeatView">
+        SELECT w.win_seat_id, w.entry_id, w.seat_id, s.name AS seat_name, s.price, w.status, w.reservation_id
+          FROM lottery_win_seat w
+          JOIN layout_seat s ON s.seat_id = w.seat_id
+         WHERE w.entry_id IN
+               <foreach collection="entryIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY w.entry_id, w.seat_id
+    </select>
+
+    <sql id="manageSelect">
+        SELECT t.ticketing_id, t.event_id, e.title, e.status AS event_status,
+               t.booking_opens_at AS opens_at, t.booking_closes_at AS closes_at,
+               COALESCE(t.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at,
+               t.max_per_member, e.owner_member_id,
+               l.lottery_id, l.entry_opens_at, l.entry_closes_at, l.draw_at, l.max_qty, l.status AS lottery_status,
+               (SELECT COUNT(*) FROM lottery_entry le
+                 WHERE le.lottery_id = l.lottery_id AND le.status &lt;&gt; 'CANCELLED') AS entry_count
+          FROM ticketing t
+          JOIN event e ON e.event_id = t.event_id
+          LEFT JOIN lottery l ON l.event_id = t.event_id
+    </sql>
+
+    <sql id="manageWhere">
+         WHERE e.sale_type = 'SEAT' AND e.status NOT IN ('ENDED', 'REJECTED')
+        <if test="ownerMemberId != null">
+           AND e.owner_member_id = #{ownerMemberId}
+        </if>
+    </sql>
+
+    <select id="findManageRows" resultType="com.popcon.lottery.mapper.LotteryMapper$ManageRow">
+        <include refid="manageSelect"/>
+        <include refid="manageWhere"/>
+         ORDER BY t.booking_opens_at DESC, t.ticketing_id DESC
+         LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="countManageRows" resultType="long">
+        SELECT COUNT(*)
+          FROM ticketing t
+          JOIN event e ON e.event_id = t.event_id
+        <include refid="manageWhere"/>
+    </select>
+
+    <select id="findManageRow" resultType="com.popcon.lottery.mapper.LotteryMapper$ManageRow">
+        <include refid="manageSelect"/>
+         WHERE t.ticketing_id = #{ticketingId} AND e.sale_type = 'SEAT'
+    </select>
+
+    <select id="findLayoutId" resultType="java.lang.Long">
+        SELECT seat_layout_id FROM ticketing WHERE ticketing_id = #{ticketingId}
+    </select>
+
+    <select id="findAppliedMemberIds" resultType="long">
+        SELECT member_id FROM lottery_entry WHERE lottery_id = #{lotteryId} AND status = 'APPLIED' ORDER BY entry_id
+    </select>
+</mapper>
