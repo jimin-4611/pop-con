@@ -118,7 +118,7 @@ public class MyReservationService {
         mapper.cancelItems(itemIds);
         List<Long> seatIds = items.stream().map(CancelItem::seatId).toList();
         bookingMapper.lockSeatsByIds(seatIds);
-        seatReturn.returnBookedSeats(seatIds);
+        seatReturn.returnBookedSeats(reservation.eventId(), seatIds);
         ticketMapper.voidByItems(itemIds);
 
         String status = "CONFIRMED";

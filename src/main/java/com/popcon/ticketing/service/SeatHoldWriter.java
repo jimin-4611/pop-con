@@ -79,7 +79,7 @@ public class SeatHoldWriter {
             }
             List<Long> previousSeats = mapper.findItemSeatIds(reservationId, "PENDING");
             mapper.lockSeatsByIds(previousSeats);
-            seatReturn.returnHeldSeats(previousSeats, memberId);
+            seatReturn.returnHeldSeats(eventId, previousSeats, memberId);
             mapper.updateItemStatus(reservationId, "PENDING", "CANCELLED");
             mapper.updateReservationStatus(reservationId, "PENDING", "CANCELLED");
         }
