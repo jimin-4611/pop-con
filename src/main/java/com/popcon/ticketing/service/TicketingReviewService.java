@@ -5,6 +5,7 @@ import com.popcon.common.dto.PageRequest;
 import com.popcon.common.dto.PageResponse;
 import com.popcon.member.service.AdminActionException;
 import com.popcon.member.service.AdminGuard;
+import com.popcon.notification.service.ActivityNotifier;
 import com.popcon.ticketing.dto.TicketingReviewRow;
 import com.popcon.ticketing.mapper.TicketingReviewMapper;
 import org.springframework.http.HttpStatus;
@@ -19,10 +20,12 @@ public class TicketingReviewService {
 
     private final AdminGuard adminGuard;
     private final TicketingReviewMapper mapper;
+    private final ActivityNotifier notifier;
 
-    public TicketingReviewService(AdminGuard adminGuard, TicketingReviewMapper mapper) {
+    public TicketingReviewService(AdminGuard adminGuard, TicketingReviewMapper mapper, ActivityNotifier notifier) {
         this.adminGuard = adminGuard;
         this.mapper = mapper;
+        this.notifier = notifier;
     }
 
     @Transactional(readOnly = true)
@@ -39,12 +42,15 @@ public class TicketingReviewService {
     public void approve(Long adminId, long eventId) {
         adminGuard.requireActiveAdmin(adminId);
         requirePending(mapper.approve(eventId, LocalDateTime.now(Policy.ZONE).withNano(0)));
+        notifier.ticketingApproved(eventId); // [N-03] 커밋 후 관계자에게 알림
     }
 
     @Transactional
     public void reject(Long adminId, long eventId, String reason) {
         adminGuard.requireActiveAdmin(adminId);
-        requirePending(mapper.reject(eventId, AdminGuard.requireReason(reason)));
+        String trimmed = AdminGuard.requireReason(reason);
+        requirePending(mapper.reject(eventId, trimmed));
+        notifier.ticketingRejected(eventId, trimmed); // [N-03] 커밋 후 관계자에게 알림
     }
 
     private void requirePending(int updated) {

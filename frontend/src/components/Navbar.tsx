@@ -23,10 +23,14 @@ import {
   UserCog
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
+import { NotificationBell } from './NotificationBell';
 
 export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch' | 'admin' | 'partner' | 'my-tickets' | 'checkin'
   // [M-05] 내 정보
   | 'my';
+
+// [N-01] 알림 링크(/popspot/?tab=...)로 옮겨 갈 수 있는 탭
+const NOTIFICATION_TABS: readonly MainNavTab[] = ['explore', 'calendar', 'map', 'ticketing', 'gatherings', 'ticketbook', 'taste', 'waitlist', 'wishlist', 'partner', 'my-tickets', 'admin'];
 
 interface NavbarProps {
   activeTab: MainNavTab;
@@ -41,6 +45,8 @@ interface NavbarProps {
   onOpenTicketPocket: () => void;
   onOpenSpecDrawer?: () => void;
   onSelectEventById: (id: number) => void;
+  /** [R-02] 내 관심사 설정 창 */
+  onOpenPreferences?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -55,15 +61,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenOrganizerStudio,
   onOpenTicketPocket,
   onSelectEventById,
+  onOpenPreferences,
 }) => {
   const [isMegaMenuOpen, setIsMegaMenuOpen] = useState(false);
   const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [notiOpen, setNotiOpen] = useState(false);
-  const [notiCount, setNotiCount] = useState<number>(0);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
-  const notiRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const navContainerRef = useRef<HTMLDivElement>(null);
 
@@ -99,9 +103,6 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (notiRef.current && !notiRef.current.contains(e.target as Node)) {
-        setNotiOpen(false);
-      }
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setUserMenuOpen(false);
       }
@@ -216,40 +217,15 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="hidden lg:inline font-mono">{wishlistCount}</span>
             </button>
 
-            {/* Notification Bell */}
-            <div ref={notiRef} className="relative">
-              <button
-                onClick={() => setNotiOpen(!notiOpen)}
-                className="relative p-2 rounded-xl text-stone-700 hover:bg-stone-100 transition-colors border border-stone-200 cursor-pointer"
-                aria-label="알림"
-              >
-                <Bell className="w-4 h-4" />
-                {notiCount > 0 && (
-                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white font-mono text-[9px] font-black flex items-center justify-center">
-                    {notiCount}
-                  </span>
-                )}
-              </button>
-
-              {/* Notification Dropdown */}
-              {notiOpen && (
-                <div className="fixed inset-x-4 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 bg-white border-2 border-stone-900 rounded-2xl p-3 z-50 text-xs">
-                  <div className="flex items-center justify-between pb-2 border-b border-stone-200">
-                    <span className="font-bold text-stone-900">실시간 알림</span>
-                    <button
-                      onClick={() => setNotiCount(0)}
-                      className="text-[11px] text-stone-500 hover:underline cursor-pointer"
-                    >
-                      모두 읽음
-                    </button>
-                  </div>
-                  {/* TODO(확인 필요): 알림(N-01~N-05) API가 생기면 연결. 지금은 가짜 알림을 보여주지 않는다 */}
-                  <div className="space-y-2 pt-2 max-h-60 overflow-y-auto">
-                    <p className="py-6 text-center text-[11px] text-stone-400">새 알림이 없어요.</p>
-                  </div>
-                </div>
-              )}
-            </div>
+            {/* [N-01][N-05] 알림 종: 알림함 드롭다운 + 안 읽은 수 배지 (SSE) */}
+            <NotificationBell
+              signedIn={Boolean(currentUser)}
+              onLogin={() => onOpenAuth('login')}
+              onNavigateTab={(tab) => {
+                const target = NOTIFICATION_TABS.find((t) => t === tab);
+                if (target) handleNavigate(target);
+              }}
+            />
 
             {/* My Ticket Button */}
             <button
@@ -329,6 +305,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <Heart className="w-3.5 h-3.5 text-rose-500" />
                         <span>관심 행사 찜 ({wishlistCount})</span>
                       </button>
+                      {onOpenPreferences && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUserMenuOpen(false);
+                            onOpenPreferences();
+                          }}
+                          className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-stone-100 flex items-center gap-2 font-bold text-stone-700 cursor-pointer"
+                        >
+                          <Settings className="w-3.5 h-3.5 text-stone-500" />
+                          <span>관심사 설정</span>
+                        </button>
+                      )}
                       <button
                         onClick={() => {
                           setUserMenuOpen(false);

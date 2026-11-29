@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.recommend.mapper.TasteTournamentMapper">
+
+    <sql id="tournamentColumns">
+        tournament_id, member_id, round_size, status, winner_event_id
+    </sql>
+
+    <update id="abandonInProgress">
+        UPDATE taste_tournament
+           SET status = 'ABANDONED'
+         WHERE member_id = #{memberId}
+           AND status = 'IN_PROGRESS'
+    </update>
+
+    <insert id="insertTournament" useGeneratedKeys="true" keyProperty="tournamentId">
+        INSERT INTO taste_tournament (member_id, round_size, status)
+        VALUES (#{memberId}, #{roundSize}, 'IN_PROGRESS')
+    </insert>
+
+    <insert id="insertEntries">
+        INSERT INTO taste_tournament_entry (tournament_id, seed_no, event_id)
+        VALUES
+        <foreach collection="eventIds" item="eventId" index="i" separator=",">
+            (#{tournamentId}, #{i} + 1, #{eventId})
+        </foreach>
+    </insert>
+
+    <select id="findInProgress" resultType="com.popcon.recommend.mapper.TasteTournamentMapper$TournamentRow">
+        SELECT <include refid="tournamentColumns"/>
+          FROM taste_tournament
+         WHERE member_id = #{memberId}
+           AND status = 'IN_PROGRESS'
+         ORDER BY tournament_id DESC
+         LIMIT 1
+    </select>
+
+    <select id="lockById" resultType="com.popcon.recommend.mapper.TasteTournamentMapper$TournamentRow">
+        SELECT <include refid="tournamentColumns"/>
+          FROM taste_tournament
+         WHERE tournament_id = #{tournamentId}
+         FOR UPDATE
+    </select>
+
+    <select id="findById" resultType="com.popcon.recommend.mapper.TasteTournamentMapper$TournamentRow">
+        SELECT <include refid="tournamentColumns"/>
+          FROM taste_tournament
+         WHERE tournament_id = #{tournamentId}
+    </select>
+
+    <select id="findEntries" resultType="long">
+        SELECT event_id
+          FROM taste_tournament_entry
+         WHERE tournament_id = #{tournamentId}
+         ORDER BY seed_no
+    </select>
+
+    <select id="findPicks" resultType="com.popcon.recommend.domain.TournamentBracket$Pick">
+        SELECT round_size, match_no, left_event_id, right_event_id, picked_event_id
+          FROM taste_tournament_pick
+         WHERE tournament_id = #{tournamentId}
+         ORDER BY round_size DESC, match_no ASC
+    </select>
+
+    <insert id="insertPick">
+        INSERT INTO taste_tournament_pick
+               (tournament_id, round_size, match_no, left_event_id, right_event_id, picked_event_id)
+        VALUES (#{tournamentId}, #{roundSize}, #{matchNo}, #{leftEventId}, #{rightEventId}, #{pickedEventId})
+    </insert>
+
+    <update id="complete">
+        UPDATE taste_tournament
+           SET status = 'COMPLETED', winner_event_id = #{winnerEventId}, completed_at = #{now}
+         WHERE tournament_id = #{tournamentId}
+           AND status = 'IN_PROGRESS'
+    </update>
+
+    <select id="findPool" resultType="com.popcon.recommend.domain.RecommendCandidate">
+        SELECT <include refid="com.popcon.event.mapper.EventMapper.cardColumns"/>,
+               e.genre_id, v.sido_code, e.approved_at
+        <include refid="com.popcon.event.mapper.EventMapper.cardJoins"/>
+         WHERE <include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/>
+           AND e.end_date &gt;= #{today}
+         ORDER BY (e.poster_url IS NULL OR e.poster_url = '') ASC, e.view_count DESC, e.event_id DESC
+         LIMIT #{limit}
+    </select>
+
+    <select id="findCards" resultType="com.popcon.recommend.domain.RecommendCandidate">
+        SELECT <include refid="com.popcon.event.mapper.EventMapper.cardColumns"/>,
+               e.genre_id, v.sido_code, e.approved_at
+        <include refid="com.popcon.event.mapper.EventMapper.cardJoins"/>
+         WHERE e.event_id IN
+               <foreach collection="eventIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+           AND (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/> OR e.status = 'ENDED')
+    </select>
+
+</mapper>

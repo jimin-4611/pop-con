@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.recommend.mapper.RecommendationMapper">
+
+    <!-- 카드 컬럼 + 점수 계산용 값 (EventMapper의 cardColumns/cardJoins 재사용) -->
+    <sql id="candidateColumns">
+        <include refid="com.popcon.event.mapper.EventMapper.cardColumns"/>,
+        e.genre_id, v.sido_code, e.approved_at
+    </sql>
+
+    <!-- [R-01] 추천 대상 기간 [today, until]과 겹치는 보이는 행사 -->
+    <sql id="inWindow">
+        <include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/>
+        AND e.end_date &gt;= #{today}
+        AND e.start_date &lt;= #{until}
+    </sql>
+
+    <select id="findCandidates" resultType="com.popcon.recommend.domain.RecommendCandidate">
+        SELECT <include refid="candidateColumns"/>
+        <include refid="com.popcon.event.mapper.EventMapper.cardJoins"/>
+         WHERE <include refid="inWindow"/>
+           AND (e.owner_member_id IS NULL OR e.owner_member_id &lt;&gt; #{memberId})
+           AND NOT EXISTS (SELECT 1 FROM wishlist w
+                            WHERE w.member_id = #{memberId} AND w.event_id = e.event_id)
+           AND NOT EXISTS (SELECT 1 FROM reservation r
+                            WHERE r.member_id = #{memberId} AND r.event_id = e.event_id
+                              AND r.status IN ('PENDING', 'CONFIRMED'))
+         ORDER BY e.view_count DESC, e.event_id DESC
+         LIMIT #{limit}
+    </select>
+
+    <select id="findSignals" resultType="com.popcon.recommend.mapper.RecommendationMapper$TasteSignal">
+        SELECT 'WISH' AS source, 'CATEGORY' AS taste_type, e.category AS taste_key, COUNT(*) AS cnt
+          FROM wishlist w JOIN event e ON e.event_id = w.event_id
+         WHERE w.member_id = #{memberId}
+         GROUP BY e.category
+        UNION ALL
+        SELECT 'WISH', 'GENRE', CAST(e.genre_id AS CHAR), COUNT(*)
+          FROM wishlist w JOIN event e ON e.event_id = w.event_id
+         WHERE w.member_id = #{memberId} AND e.genre_id IS NOT NULL
+         GROUP BY e.genre_id
+        UNION ALL
+        SELECT 'BOOK', 'CATEGORY', e.category, COUNT(DISTINCT r.event_id)
+          FROM reservation r JOIN event e ON e.event_id = r.event_id
+         WHERE r.member_id = #{memberId} AND r.status = 'CONFIRMED'
+         GROUP BY e.category
+        UNION ALL
+        SELECT 'BOOK', 'GENRE', CAST(e.genre_id AS CHAR), COUNT(DISTINCT r.event_id)
+          FROM reservation r JOIN event e ON e.event_id = r.event_id
+         WHERE r.member_id = #{memberId} AND r.status = 'CONFIRMED' AND e.genre_id IS NOT NULL
+         GROUP BY e.genre_id
+        UNION ALL
+        SELECT 'VIEW', 'CATEGORY', e.category, COUNT(DISTINCT vr.event_id)
+          FROM viewing_record vr JOIN event e ON e.event_id = vr.event_id
+         WHERE vr.member_id = #{memberId}
+         GROUP BY e.category
+        UNION ALL
+        SELECT 'VIEW', 'GENRE', CAST(e.genre_id AS CHAR), COUNT(DISTINCT vr.event_id)
+          FROM viewing_record vr JOIN event e ON e.event_id = vr.event_id
+         WHERE vr.member_id = #{memberId} AND e.genre_id IS NOT NULL
+         GROUP BY e.genre_id
+    </select>
+
+    <select id="findCourseBase" resultType="com.popcon.recommend.mapper.RecommendationMapper$CourseBase">
+        SELECT e.event_id, e.title, v.name AS venue_name, v.lat, v.lng
+          FROM event e
+          LEFT JOIN venue v ON v.venue_id = e.venue_id
+         WHERE e.event_id = #{eventId}
+           AND (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/> OR e.status = 'ENDED')
+    </select>
+
+    <select id="findNearby" resultType="com.popcon.recommend.domain.RecommendCandidate">
+        SELECT * FROM (
+            SELECT <include refid="candidateColumns"/>,
+                   ST_Distance_Sphere(POINT(v.lng, v.lat), POINT(#{lng}, #{lat})) AS distance_meters
+            <include refid="com.popcon.event.mapper.EventMapper.cardJoins"/>
+             WHERE <include refid="inWindow"/>
+               AND e.event_id &lt;&gt; #{eventId}
+               AND v.lat BETWEEN #{lat} - #{latDelta} AND #{lat} + #{latDelta}
+               AND v.lng BETWEEN #{lng} - #{lngDelta} AND #{lng} + #{lngDelta}
+        ) nearby
+         WHERE nearby.distance_meters &lt;= #{radius}
+         ORDER BY nearby.distance_meters ASC, nearby.event_id DESC
+         LIMIT #{limit}
+    </select>
+
+</mapper>

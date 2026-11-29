@@ -42,7 +42,8 @@ class ReservationOutcomeListenerTest {
         when(provider.orderedStream()).thenAnswer(invocation -> Stream.of(listener));
         ObjectProvider<TicketingSaleHook> noHooks = mock(ObjectProvider.class);
         when(noHooks.orderedStream()).thenAnswer(invocation -> Stream.empty());
-        service = new ReservationStateService(mapper, mock(BookingGuardRepository.class), seatReturn, issuer, provider, noHooks);
+        service = new ReservationStateService(mapper, mock(BookingGuardRepository.class), seatReturn, issuer, provider, noHooks,
+                mock(com.popcon.notification.service.ActivityNotifier.class));
         when(mapper.lockReservation(101L)).thenReturn(PENDING);
         when(mapper.findItemSeatIds(101L, "PENDING")).thenReturn(List.of(20L));
     }

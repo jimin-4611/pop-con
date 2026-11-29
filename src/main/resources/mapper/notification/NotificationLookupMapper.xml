@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.notification.mapper.NotificationLookupMapper">
+
+    <select id="findEventBrief" resultType="com.popcon.notification.mapper.NotificationLookupMapper$EventBrief">
+        SELECT e.event_id, e.title, e.owner_member_id
+          FROM event e
+         WHERE e.event_id = #{eventId}
+    </select>
+
+    <select id="findEventBriefByTicket" resultType="com.popcon.notification.mapper.NotificationLookupMapper$EventBrief">
+        SELECT e.event_id, e.title, e.owner_member_id
+          FROM ticket t
+          JOIN event e ON e.event_id = t.event_id
+         WHERE t.ticket_id = #{ticketId}
+    </select>
+
+</mapper>
