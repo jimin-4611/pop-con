@@ -20,17 +20,20 @@ import {
   Shield,
   ExternalLink,
   Menu,
-  UserCog
+  UserCog,
+  HandCoins
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
 import { NotificationBell } from './NotificationBell';
 
 export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch' | 'admin' | 'partner' | 'my-tickets' | 'checkin'
   // [M-05] 내 정보
-  | 'my';
+  | 'my'
+  // [F] 펀딩 목록·상세, 내 펀딩 후원
+  | 'funding' | 'my-fundings';
 
 // [N-01] 알림 링크(/popspot/?tab=...)로 옮겨 갈 수 있는 탭
-const NOTIFICATION_TABS: readonly MainNavTab[] = ['explore', 'calendar', 'map', 'ticketing', 'gatherings', 'ticketbook', 'taste', 'waitlist', 'wishlist', 'partner', 'my-tickets', 'admin'];
+const NOTIFICATION_TABS: readonly MainNavTab[] = ['explore', 'calendar', 'map', 'ticketing', 'gatherings', 'ticketbook', 'taste', 'waitlist', 'wishlist', 'partner', 'my-tickets', 'admin', 'funding', 'my-fundings'];
 
 interface NavbarProps {
   activeTab: MainNavTab;
@@ -167,6 +170,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }`}
               >
                 <span className="whitespace-nowrap">티켓팅</span>
+              </button>
+
+              {/* [F] 팬 펀딩 */}
+              <button
+                type="button"
+                onClick={() => handleNavigate('funding')}
+                aria-current={activeTab === 'funding' ? 'page' : undefined}
+                className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap flex-shrink-0 ${
+                  activeTab === 'funding' ? 'bg-stone-900 text-white' : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
+                }`}
+              >
+                <span className="whitespace-nowrap">펀딩</span>
               </button>
 
               <button
@@ -318,6 +333,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                           <span>관심사 설정</span>
                         </button>
                       )}
+                      {/* [F] 내 펀딩 후원 */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleNavigate('my-fundings');
+                          setUserMenuOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-stone-100 flex items-center gap-2 font-bold text-stone-700 cursor-pointer"
+                      >
+                        <HandCoins className="w-3.5 h-3.5 text-amber-600" />
+                        <span>내 펀딩 후원</span>
+                      </button>
                       <button
                         onClick={() => {
                           setUserMenuOpen(false);
@@ -569,6 +596,29 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </span>
                     <span className={`text-[11px] ${activeTab === 'taste' ? 'text-stone-300' : 'text-stone-500'}`}>
                       나만의 문화 취향 8강 토너먼트
+                    </span>
+                  </button>
+                </li>
+                {/* [F] 팬 펀딩 */}
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('funding')}
+                    className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
+                      activeTab === 'funding'
+                        ? 'bg-stone-900 text-white font-bold'
+                        : 'hover:bg-stone-100 text-stone-800'
+                    }`}
+                  >
+                    <span className="font-bold flex items-center justify-between">
+                      <span className="flex items-center gap-1.5">
+                        <HandCoins className="w-3.5 h-3.5 text-amber-500" />
+                        팬 펀딩
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                    </span>
+                    <span className={`text-[11px] ${activeTab === 'funding' ? 'text-stone-300' : 'text-stone-500'}`}>
+                      팬 버스 · 응원 광고 · 굿즈 함께 모으기
                     </span>
                   </button>
                 </li>

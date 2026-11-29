@@ -189,4 +189,23 @@ public final class Policy {
      */
     public static final int NOTIFICATION_STREAM_MINUTES = 10;
     public static final int NOTIFICATION_STREAM_MAX_PER_MEMBER = 5;
+
+    // ----- [F] 펀딩 (확장). TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정 -----
+
+    /** [F] 후원 선점(PENDING) 유지 시간 (분). 이 안에 결제하지 않으면 리워드 수량·버스 좌석을 돌려준다 */
+    public static final int FUNDING_PLEDGE_HOLD_MINUTES = 10;
+
+    /** [F] 리워드 1인 최대 수량의 상한 (funding_reward.max_per_member) */
+    public static final int FUNDING_MAX_PER_MEMBER_LIMIT = 10;
+
+    /** [F] 펀딩 하나에 둘 수 있는 리워드 수·버스 수 */
+    public static final int FUNDING_MAX_REWARDS = 10;
+    public static final int FUNDING_MAX_BUSES = 10;
+
+    /** [F] 목표 금액·리워드 가격 상한 (원). funding.goal_amount, funding_pledge.amount가 INT라 넘치지 않게 둔다 */
+    public static final int FUNDING_MAX_GOAL_AMOUNT = 1_000_000_000;
+    public static final int FUNDING_MAX_REWARD_PRICE = 10_000_000;
+
+    /** [F] 모집 기간 최대 일수 */
+    public static final int FUNDING_MAX_PERIOD_DAYS = 90;
 }
