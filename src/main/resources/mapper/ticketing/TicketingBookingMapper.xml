@@ -170,6 +170,8 @@
            AND NOT EXISTS (SELECT 1 FROM payment p
                             WHERE p.order_type = 'RESERVATION' AND p.order_id = r.reservation_id
                               AND p.status IN ('REQUESTED', 'UNKNOWN', 'APPROVED'))
+           -- [T-20] 그룹 예매 좌석은 그룹 단위로 만료된다 (GroupBookingExpiryScheduler)
+           AND NOT EXISTS (SELECT 1 FROM group_booking_member gm WHERE gm.reservation_id = r.reservation_id)
          ORDER BY r.reservation_id
          LIMIT #{limit}
     </select>
@@ -180,6 +182,8 @@
          WHERE r.member_id = #{memberId} AND r.event_id = #{eventId} AND r.status = 'PENDING'
            AND NOT EXISTS (SELECT 1 FROM payment p
                             WHERE p.order_type = 'RESERVATION' AND p.order_id = r.reservation_id)
+           -- [T-20] 그룹 예매로 배정된 좌석은 개인 선점으로 풀지 않는다 (그룹이 끝날 때 함께 정리)
+           AND NOT EXISTS (SELECT 1 FROM group_booking_member gm WHERE gm.reservation_id = r.reservation_id)
          ORDER BY r.reservation_id
     </select>
 

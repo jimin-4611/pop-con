@@ -7,6 +7,7 @@ import com.popcon.ticketing.mapper.TicketingBookingMapper.LockedReservation;
 import com.popcon.ticketing.repository.BookingGuardRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -28,13 +29,17 @@ public class ReservationStateService {
     private final BookingGuardRepository guard;
     private final SeatReturnService seatReturn;
     private final TicketIssuer ticketIssuer;
+    /** [T-20] 확정·반환 뒤 그룹 예매 등이 이어서 상태를 바꾼다 */
+    private final ObjectProvider<ReservationOutcomeListener> outcomeListeners;
 
     public ReservationStateService(TicketingBookingMapper mapper, BookingGuardRepository guard,
-                                   SeatReturnService seatReturn, TicketIssuer ticketIssuer) {
+                                   SeatReturnService seatReturn, TicketIssuer ticketIssuer,
+                                   ObjectProvider<ReservationOutcomeListener> outcomeListeners) {
         this.mapper = mapper;
         this.guard = guard;
         this.seatReturn = seatReturn;
         this.ticketIssuer = ticketIssuer;
+        this.outcomeListeners = outcomeListeners;
     }
 
     /**
@@ -103,6 +108,8 @@ public class ReservationStateService {
                 mapper.updateReservationStatus(reservation.reservationId(), "PENDING", "CONFIRMED");
                 // [T-16] 좌석마다 회전 QR 티켓 발급 (같은 트랜잭션)
                 ticketIssuer.issueForReservation(reservation.reservationId());
+                LocalDateTime now = LocalDateTime.now(Policy.ZONE);
+                outcomeListeners.orderedStream().forEach(listener -> listener.afterConfirmed(reservation, now));
                 log.info("[T-08] 예매 확정 orderId={} seats={}", reservation.reservationId(), seatIds);
             }
             // TODO(확인 필요): 결제는 승인됐는데 예매가 이미 만료·취소된 경우의 자동 환불 정책
@@ -133,6 +140,8 @@ public class ReservationStateService {
         seatReturn.returnHeldSeats(reservation.eventId(), seatIds, reservation.memberId());
         mapper.updateItemStatus(reservation.reservationId(), "PENDING", to);
         mapper.updateReservationStatus(reservation.reservationId(), "PENDING", to);
+        LocalDateTime now = LocalDateTime.now(Policy.ZONE);
+        outcomeListeners.orderedStream().forEach(listener -> listener.afterReleased(reservation, to, now));
         log.info("[T-08] 좌석 반환 orderId={} status={} seats={}", reservation.reservationId(), to, seatIds);
     }
 }
