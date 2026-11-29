@@ -27,6 +27,8 @@ import { CalendarView } from './components/CalendarView';
 import { GatheringsView } from './components/GatheringsView';
 import { WaitlistView } from './components/WaitlistView';
 import { TasteWorldcupModal } from './components/TasteWorldcupModal';
+import { RecommendationRow } from './components/RecommendationRow';
+import { PreferencePicker } from './components/PreferencePicker';
 import { SpecNavDrawer } from './components/SpecNavDrawer';
 import { PopcornConfetti, PopcornConfettiRef } from './components/PopcornConfetti';
 import { VerifyEmailResultDialog, EmailVerifyBanner } from './components/EmailVerification';
@@ -34,6 +36,7 @@ import { fetchAllEvents, toHeroBanner } from './api/events';
 import { fetchMe, fetchSocialPending, logout, SocialPending } from './api/auth';
 import { fetchTicketing, type TicketingEvent } from './api/ticketing';
 import { fetchWishlist, removeWishlistEvent, saveWishlistEvent } from './api/wishlist';
+import { fetchPreferences } from './api/recommend';
 import { CultureEvent, CurrentUser, SpecScreenItem } from './types';
 import { X, ChevronDown, Loader2 } from 'lucide-react';
 
@@ -106,6 +109,9 @@ export default function Home() {
   const [authModalError, setAuthModalError] = useState<string | null>(null);
   const [socialPending, setSocialPending] = useState<SocialPending | null>(null);
   const [tasteWorldcupOpen, setTasteWorldcupOpen] = useState<boolean>(false);
+  // [R-01][R-02] 관심사 창(가입 직후 안내 포함)과 추천 다시 받기
+  const [preferenceOpen, setPreferenceOpen] = useState<'onboarding' | 'settings' | null>(null);
+  const [recommendRefresh, setRecommendRefresh] = useState(0);
   const [specDrawerOpen, setSpecDrawerOpen] = useState<boolean>(false);
 
   // 유저 요청: "티켓팅 예매 여기선 새로고침해도 그페이지에 머물게해줘"
@@ -286,6 +292,36 @@ export default function Home() {
       .catch(() => setCurrentUser(null));
   }, []);
   React.useEffect(() => refreshMe(), [refreshMe]);
+
+  // [R-02] 관심사를 한 번도 고르지 않은 회원에게 한 번 안내한다 ("나중에 할게요"는 이 브라우저에 기억)
+  const onboardingMemberId = currentUser && !currentUser.suspended && !currentUser.profileRequired ? currentUser.memberId : undefined;
+  React.useEffect(() => {
+    if (onboardingMemberId === undefined) return;
+    let dismissed = false;
+    try {
+      dismissed = localStorage.getItem(`popcon_pref_onboarding_${onboardingMemberId}`) === 'done';
+    } catch {
+      dismissed = false;
+    }
+    if (dismissed) return;
+    const controller = new AbortController();
+    fetchPreferences(controller.signal)
+      .then((p) => {
+        if (!p.configured) setPreferenceOpen((open) => open ?? 'onboarding');
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [onboardingMemberId]);
+  const closePreferences = () => {
+    if (preferenceOpen === 'onboarding' && onboardingMemberId !== undefined) {
+      try {
+        localStorage.setItem(`popcon_pref_onboarding_${onboardingMemberId}`, 'done');
+      } catch {
+        // 저장소를 못 쓰면 다음 접속 때 다시 안내한다
+      }
+    }
+    setPreferenceOpen(null);
+  };
 
   // [C-07] 찜은 현재 로그인한 회원의 DB 상태를 읽는다.
   const wishlistMemberId = currentUser?.suspended ? undefined : currentUser?.memberId;
@@ -519,6 +555,7 @@ export default function Home() {
           else { setAuthModalTab('login'); setAuthModalOpen(true); }
         }}
         onOpenSpecDrawer={() => setSpecDrawerOpen(true)}
+        onOpenPreferences={() => setPreferenceOpen('settings')}
         onSelectEventById={(id) => {
           const ev = events.find((e) => e.id === id);
           if (ev) setSelectedEvent(ev);
@@ -584,6 +621,10 @@ export default function Home() {
             }}
             isLiked={wishlist.includes(selectedEvent.id)}
             onToggleLike={() => toggleWishlist(selectedEvent.id)}
+            onOpenEvent={(ev) => {
+              setSelectedEvent(ev);
+              window.scrollTo({ top: 0, behavior: 'instant' });
+            }}
           />
         ) : (
           <>
@@ -637,6 +678,20 @@ export default function Home() {
 
                 {/* [Fold 2] 첫 화면 아래로 스크롤/드래그 시 나타나는 전체 행사 목록 & 필터 피드 */}
                 <section id="explore-feed-section" className="space-y-6 pt-10 border-t-2 border-stone-200 scroll-mt-20">
+                  {/* [R-01] 로그인 회원 맞춤 추천 줄 */}
+                  {currentUser && !currentUser.suspended && (
+                    <RecommendationRow
+                      memberId={currentUser.memberId}
+                      refreshKey={recommendRefresh}
+                      onOpenEvent={(ev) => {
+                        setSelectedEvent(ev);
+                        window.scrollTo({ top: 0, behavior: 'instant' });
+                      }}
+                      onOpenPreferences={() => setPreferenceOpen('settings')}
+                      onOpenTaste={() => setTasteWorldcupOpen(true)}
+                    />
+                  )}
+
                   {/* 2. C-08: Category & Location Filter Bar (회전 카드 아래 배치되어 아래 피드와 연동) */}
                   <CategoryPills
                     selectedCategory={selectedCategory}
@@ -817,9 +872,13 @@ export default function Home() {
           <div className="py-4">
             <TasteWorldcupModal
               isOpen={true}
-              onClose={() => setActiveTab('explore')}
+              onClose={() => {
+                setRecommendRefresh((n) => n + 1);
+                setActiveTab('explore');
+              }}
               events={events}
               onOpenEvent={(ev) => setSelectedEvent(ev)}
+              onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }}
             />
           </div>
         )}
@@ -953,13 +1012,34 @@ export default function Home() {
       {/* 6. Taste Worldcup Modal (R-08) */}
       <TasteWorldcupModal
         isOpen={tasteWorldcupOpen}
-        onClose={() => setTasteWorldcupOpen(false)}
+        onClose={() => {
+          setTasteWorldcupOpen(false);
+          setRecommendRefresh((n) => n + 1);
+        }}
         events={events}
         onOpenEvent={(ev) => {
           setTasteWorldcupOpen(false);
           setSelectedEvent(ev);
         }}
+        onLogin={() => {
+          setTasteWorldcupOpen(false);
+          setAuthModalTab('login');
+          setAuthModalOpen(true);
+        }}
       />
+
+      {/* [R-02] 관심사 고르기 (가입 직후 안내 / 내 메뉴) */}
+      {currentUser && (
+        <PreferencePicker
+          isOpen={preferenceOpen !== null}
+          onboarding={preferenceOpen === 'onboarding'}
+          onClose={closePreferences}
+          onSaved={() => {
+            closePreferences();
+            setRecommendRefresh((n) => n + 1);
+          }}
+        />
+      )}
 
       {/* 7. Specification Screen Navigator Drawer (All 75 screens in v1.6 spec) */}
       <SpecNavDrawer
