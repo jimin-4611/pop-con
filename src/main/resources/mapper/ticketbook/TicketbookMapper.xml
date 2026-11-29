@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [H-01] 티켓북, [H-02] 관람 기록, [H-04] 연말 결산. 레코드 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.ticketbook.mapper.TicketbookMapper">
+
+    <!-- 회원이 지금 가진 티켓만. 취소·양도로 무효(VOID)가 된 티켓은 빠진다 -->
+    <sql id="ownedTickets">
+          FROM ticket t
+          JOIN event e ON e.event_id = t.event_id
+          LEFT JOIN ticketing tg ON tg.event_id = e.event_id
+         WHERE t.member_id = #{memberId}
+           AND t.status IN ('ISSUED', 'TRANSFERRING', 'USED')
+    </sql>
+
+    <sql id="showStartsAt">COALESCE(tg.show_starts_at, TIMESTAMP(e.start_date))</sql>
+    <sql id="showEndsAt">COALESCE(tg.show_ends_at, TIMESTAMP(DATE_ADD(e.end_date, INTERVAL 1 DAY)))</sql>
+
+    <select id="findEntries" resultType="com.popcon.ticketbook.mapper.TicketbookMapper$EntryRow">
+        SELECT e.event_id, e.title, e.category, MAX(g.name) AS genre_name, e.poster_url,
+               MAX(v.name) AS venue_name, MAX(rg.name) AS region_name,
+               MAX(<include refid="showStartsAt"/>) AS show_starts_at,
+               MAX(<include refid="showEndsAt"/>) AS show_ends_at,
+               COUNT(*) AS ticket_count,
+               SUM(CASE WHEN t.status = 'USED' THEN 1 ELSE 0 END) AS used_count,
+               SUM(ri.unit_price) AS total_price,
+               MIN(t.ticket_id) AS first_ticket_id,
+               MIN(t.used_at) AS first_used_at,
+               GROUP_CONCAT(s.name ORDER BY s.seat_id SEPARATOR ', ') AS seat_names
+          FROM ticket t
+          JOIN reservation_item ri ON ri.reservation_item_id = t.reservation_item_id
+          JOIN event e ON e.event_id = t.event_id
+          LEFT JOIN genre g ON g.genre_id = e.genre_id
+          LEFT JOIN ticketing tg ON tg.event_id = e.event_id
+          LEFT JOIN venue v ON v.venue_id = e.venue_id
+          LEFT JOIN region rg ON rg.region_code = v.sido_code
+          LEFT JOIN layout_seat s ON s.seat_id = t.seat_id
+         WHERE t.member_id = #{memberId}
+           AND t.status IN ('ISSUED', 'TRANSFERRING', 'USED')
+           AND <include refid="showStartsAt"/> &gt;= #{from}
+           AND <include refid="showStartsAt"/> &lt; #{to}
+         GROUP BY e.event_id, e.title, e.category, e.poster_url
+         ORDER BY show_starts_at DESC, e.event_id DESC
+    </select>
+
+    <select id="findYears" resultType="int">
+        SELECT DISTINCT YEAR(<include refid="showStartsAt"/>) AS show_year
+        <include refid="ownedTickets"/>
+         ORDER BY show_year DESC
+    </select>
+
+    <select id="findRecords" resultType="com.popcon.ticketbook.mapper.TicketbookMapper$RecordRow">
+        SELECT record_id, event_id, rating, memo, viewed_at
+          FROM viewing_record
+         WHERE member_id = #{memberId}
+           AND source = 'TICKET'
+           AND event_id IN
+               <foreach collection="eventIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY record_id
+    </select>
+
+    <select id="findRecord" resultType="com.popcon.ticketbook.mapper.TicketbookMapper$RecordRow">
+        SELECT record_id, event_id, rating, memo, viewed_at
+          FROM viewing_record
+         WHERE member_id = #{memberId}
+           AND event_id = #{eventId}
+           AND source = 'TICKET'
+         ORDER BY record_id
+         LIMIT 1
+    </select>
+
+    <!-- 티켓이 없으면 집계 결과가 모두 NULL이라 null로 돌아온다 -->
+    <select id="findTicketRef" resultType="com.popcon.ticketbook.mapper.TicketbookMapper$TicketRef">
+        SELECT MIN(t.ticket_id) AS ticket_id, MIN(t.used_at) AS first_used_at,
+               MAX(<include refid="showStartsAt"/>) AS show_starts_at,
+               MAX(<include refid="showEndsAt"/>) AS show_ends_at
+        <include refid="ownedTickets"/>
+           AND t.event_id = #{eventId}
+    </select>
+
+    <insert id="insertRecord">
+        INSERT INTO viewing_record (member_id, event_id, ticket_id, source, viewed_at, rating, memo)
+        VALUES (#{memberId}, #{eventId}, #{ticketId}, 'TICKET', #{viewedAt}, #{rating}, #{memo})
+    </insert>
+
+    <update id="updateRecord">
+        UPDATE viewing_record
+           SET rating = #{rating},
+               memo = #{memo}
+         WHERE record_id = #{recordId}
+           AND member_id = #{memberId}
+    </update>
+
+    <select id="findRecap" resultType="com.popcon.ticketbook.mapper.TicketbookMapper$RecapCacheRow">
+        SELECT recap_id, stats, generated_at
+          FROM yearly_recap
+         WHERE member_id = #{memberId}
+           AND recap_year = #{year}
+    </select>
+
+    <insert id="upsertRecap">
+        INSERT INTO yearly_recap (member_id, recap_year, stats, generated_at)
+        VALUES (#{memberId}, #{year}, #{stats}, #{now})
+        ON DUPLICATE KEY UPDATE stats = #{stats}, generated_at = #{now}
+    </insert>
+
+    <delete id="deleteRecap">
+        DELETE FROM yearly_recap
+         WHERE member_id = #{memberId}
+           AND recap_year = #{year}
+    </delete>
+</mapper>

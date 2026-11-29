@@ -81,4 +81,11 @@ public final class Policy {
 
     /** [T-21] 지정 양도 수락·결제 기한 (시간). 양도 마감과 중 빠른 쪽 */
     public static final int TRANSFER_ACCEPT_HOURS = 24;
+
+    /**
+     * [H-04] 연말 결산 캐시(yearly_recap) 유지 시간 (분). 지나면 티켓으로 다시 집계한다.
+     * 메모·별점을 고치면 그 해 캐시는 바로 지운다.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int RECAP_CACHE_MINUTES = 60;
 }
