@@ -26,13 +26,17 @@ public class SeatHoldWriter {
 
     private final SeatReturnService seatReturn;
 
+    private final HoldingCountService holdingCount;
+
     /** [T-07] 테스트 환경 전용 결제 건너뛰기를 화면에 알릴지 */
     @Value("${popcon.payment.allow-skip:false}")
     private boolean paymentSkipAllowed;
 
-    public SeatHoldWriter(TicketingBookingMapper mapper, SeatReturnService seatReturn) {
+    public SeatHoldWriter(TicketingBookingMapper mapper, SeatReturnService seatReturn,
+                          HoldingCountService holdingCount) {
         this.mapper = mapper;
         this.seatReturn = seatReturn;
+        this.holdingCount = holdingCount;
     }
 
     @Transactional
@@ -41,9 +45,8 @@ public class SeatHoldWriter {
         mapper.lockMember(memberId);
         // 설계서 T-06: 한 회원이 한 회차에 가지는 선점은 한 묶음. 새로 선점하면 결제 전인 이전 선점은 푼다
         releasePreviousHolds(memberId, ticketing.eventId());
-        int owned = mapper.countActiveSeats(memberId, ticketing.eventId())
-                + mapper.countIncomingTransfers(memberId, ticketing.eventId());
-        // TODO(확인 필요): 공통 규칙 4의 보유 매수 중 구매권·그룹 예매는 해당 기능이 생기면 더한다
+        // 공통 규칙 4: 확정 + 선점 + 받는 양도 + 그룹 예매 선택(T-20) + 구매권(HoldingCountContributor 구현 빈)
+        int owned = holdingCount.ownedSeats(memberId, ticketing.eventId());
         if (owned + seatIds.size() > ticketing.maxPerMember()) {
             throw new BookingException(HttpStatus.CONFLICT,
                     "이 행사는 1인 " + ticketing.maxPerMember() + "매까지예요. 이미 " + owned + "매를 가지고 있어요.");

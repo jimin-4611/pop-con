@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [T-20] 그룹 예매. 레코드 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.groupbooking.mapper.GroupBookingMapper">
+
+    <sql id="groupColumns">
+        group_booking_id, event_id, leader_member_id, invite_code, max_members, status, expires_at, created_at, closed_at
+    </sql>
+
+    <select id="findTicketingIdByEvent" resultType="java.lang.Long">
+        SELECT ticketing_id FROM ticketing WHERE event_id = #{eventId}
+    </select>
+
+    <select id="isLotteryEvent" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM lottery WHERE event_id = #{eventId} AND status &lt;&gt; 'CANCELLED')
+    </select>
+
+    <insert id="insertGroup" useGeneratedKeys="true" keyProperty="groupBookingId" keyColumn="group_booking_id">
+        INSERT INTO group_booking (event_id, leader_member_id, invite_code, max_members, status, expires_at)
+        VALUES (#{eventId}, #{leaderMemberId}, #{inviteCode}, #{maxMembers}, 'OPEN', #{expiresAt})
+    </insert>
+
+    <insert id="insertMember">
+        INSERT INTO group_booking_member (group_booking_id, member_id, event_id, role, status)
+        VALUES (#{groupBookingId}, #{memberId}, #{eventId}, #{role}, 'JOINED')
+    </insert>
+
+    <update id="rejoinMember">
+        UPDATE group_booking_member
+           SET status = 'JOINED', seat_id = NULL, reservation_id = NULL, joined_at = #{now}
+         WHERE group_booking_id = #{groupBookingId} AND member_id = #{memberId} AND status = 'LEFT'
+    </update>
+
+    <select id="findGroup" resultType="com.popcon.groupbooking.mapper.GroupBookingMapper$GroupRow">
+        SELECT <include refid="groupColumns"/> FROM group_booking WHERE group_booking_id = #{groupBookingId}
+    </select>
+
+    <select id="findGroupByInviteCode" resultType="com.popcon.groupbooking.mapper.GroupBookingMapper$GroupRow">
+        SELECT <include refid="groupColumns"/> FROM group_booking WHERE invite_code = #{inviteCode}
+    </select>
+
+    <select id="lockGroup" resultType="com.popcon.groupbooking.mapper.GroupBookingMapper$GroupRow">
+        SELECT <include refid="groupColumns"/>
+          FROM group_booking
+         WHERE group_booking_id = #{groupBookingId}
+           FOR UPDATE
+    </select>
+
+    <select id="findHeader" resultType="com.popcon.groupbooking.mapper.GroupBookingMapper$GroupHeader">
+        SELECT g.group_booking_id, t.ticketing_id, e.title AS event_title
+          FROM group_booking g
+          JOIN event e ON e.event_id = g.event_id
+          JOIN ticketing t ON t.event_id = g.event_id
+         WHERE g.group_booking_id = #{groupBookingId}
+    </select>
+
+    <select id="findActiveGroupId" resultType="java.lang.Long">
+        SELECT group_booking_id
+          FROM group_booking_member
+         WHERE member_id = #{memberId} AND active_event_id = #{eventId}
+    </select>
+
+    <select id="findLatestGroupId" resultType="java.lang.Long">
+        SELECT MAX(group_booking_id)
+          FROM group_booking_member
+         WHERE member_id = #{memberId} AND event_id = #{eventId}
+    </select>
+
+    <!-- 참여자와 고른 좌석, 예매·결제 상태를 한 번에 (사람마다 따로 조회하지 않는다) -->
+    <select id="findMembers" resultType="com.popcon.groupbooking.mapper.GroupBookingMapper$MemberRow">
+        SELECT gm.member_id, m.nickname, gm.role, gm.status, gm.seat_id, s.name AS seat_name, s.price AS seat_price,
+               gm.reservation_id, r.status AS reservation_status, p.status AS payment_status, gm.joined_at
+          FROM group_booking_member gm
+          JOIN member m ON m.member_id = gm.member_id
+          LEFT JOIN layout_seat s ON s.seat_id = gm.seat_id
+          LEFT JOIN reservation r ON r.reservation_id = gm.reservation_id
+          LEFT JOIN payment p ON p.order_type = 'RESERVATION' AND p.order_id = gm.reservation_id
+         WHERE gm.group_booking_id = #{groupBookingId}
+         ORDER BY CASE gm.role WHEN 'LEADER' THEN 0 ELSE 1 END, gm.joined_at, gm.member_id
+    </select>
+
+    <select id="findMemberStatus" resultType="string">
+        SELECT status FROM group_booking_member
+         WHERE group_booking_id = #{groupBookingId} AND member_id = #{memberId}
+    </select>
+
+    <select id="countJoined" resultType="int">
+        SELECT COUNT(*) FROM group_booking_member
+         WHERE group_booking_id = #{groupBookingId} AND status IN ('JOINED', 'PAID')
+    </select>
+
+    <update id="leaveMember">
+        UPDATE group_booking_member SET status = 'LEFT'
+         WHERE group_booking_id = #{groupBookingId} AND member_id = #{memberId}
+           AND role = 'MEMBER' AND status = 'JOINED' AND seat_id IS NULL
+    </update>
+
+    <update id="assignSeat">
+        UPDATE group_booking_member SET seat_id = #{seatId}, reservation_id = #{reservationId}
+         WHERE group_booking_id = #{groupBookingId} AND member_id = #{memberId} AND status = 'JOINED'
+           AND seat_id IS NULL
+    </update>
+
+    <update id="updateGroupStatus">
+        UPDATE group_booking SET status = #{to}, closed_at = #{closedAt}
+         WHERE group_booking_id = #{groupBookingId} AND status = #{from}
+    </update>
+
+    <select id="lockGroupSeats" resultType="com.popcon.groupbooking.mapper.GroupBookingMapper$GroupSeat">
+        SELECT seat_id, name, grid_column, grid_row, status, price
+          FROM layout_seat
+         WHERE layout_id = #{layoutId}
+           AND seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY seat_id
+           FOR UPDATE
+    </select>
+
+    <select id="findReservationIds" resultType="long">
+        SELECT reservation_id
+          FROM group_booking_member
+         WHERE group_booking_id = #{groupBookingId} AND status IN ('JOINED', 'PAID') AND reservation_id IS NOT NULL
+         ORDER BY reservation_id
+    </select>
+
+    <update id="failMembers">
+        UPDATE group_booking_member SET status = 'FAILED'
+         WHERE group_booking_id = #{groupBookingId} AND status IN ('JOINED', 'PAID')
+    </update>
+
+    <select id="findGroupIdByReservation" resultType="java.lang.Long">
+        SELECT group_booking_id FROM group_booking_member WHERE reservation_id = #{reservationId}
+    </select>
+
+    <update id="markPaid">
+        UPDATE group_booking_member SET status = 'PAID'
+         WHERE group_booking_id = #{groupBookingId} AND reservation_id = #{reservationId} AND status = 'JOINED'
+    </update>
+
+    <select id="countUnpaid" resultType="int">
+        SELECT COUNT(*) FROM group_booking_member
+         WHERE group_booking_id = #{groupBookingId} AND status = 'JOINED'
+    </select>
+
+    <update id="pullExpiry">
+        UPDATE group_booking SET expires_at = LEAST(expires_at, #{now})
+         WHERE group_booking_id = #{groupBookingId} AND status = 'PAYING'
+    </update>
+
+    <select id="findExpiredGroupIds" resultType="long">
+        SELECT group_booking_id
+          FROM group_booking
+         WHERE status IN ('OPEN', 'PAYING') AND expires_at &lt;= #{now}
+         ORDER BY expires_at, group_booking_id
+         LIMIT #{limit}
+    </select>
+
+    <select id="countHoldingSlots" resultType="int">
+        SELECT COUNT(*)
+          FROM group_booking_member gm
+          JOIN group_booking g ON g.group_booking_id = gm.group_booking_id
+         WHERE gm.member_id = #{memberId} AND gm.event_id = #{eventId}
+           AND gm.status = 'JOINED' AND gm.reservation_id IS NULL
+           AND g.status = 'OPEN'
+    </select>
+</mapper>
