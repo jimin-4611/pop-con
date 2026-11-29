@@ -144,4 +144,85 @@
            AND role = 'ROLE_USER'
     </update>
 
+    <!-- ============ [M-03] 아이디 찾기·비밀번호 재설정, [M-05] 내 정보·탈퇴 ============ -->
+
+    <select id="findActiveByEmail" resultType="com.popcon.member.domain.Member">
+        SELECT <include refid="columns"/>
+          FROM member
+         WHERE email = #{email}
+           AND status != 'WITHDRAWN'
+    </select>
+
+    <update id="updatePassword">
+        UPDATE member
+           SET password = #{password},
+               fail_count = 0,
+               locked_until = NULL
+         WHERE member_id = #{memberId}
+           AND password IS NOT NULL
+           AND status != 'WITHDRAWN'
+    </update>
+
+    <update id="updateProfile">
+        UPDATE member
+           SET nickname = #{nickname},
+               phone = #{phone},
+               marketing_agreed = #{marketingAgreed}
+         WHERE member_id = #{memberId}
+           AND status != 'WITHDRAWN'
+    </update>
+
+    <update id="updateEmail">
+        UPDATE member
+           SET email = #{email},
+               email_verified = 0
+         WHERE member_id = #{memberId}
+           AND status != 'WITHDRAWN'
+    </update>
+
+    <update id="updateWithdrawn">
+        UPDATE member
+           SET status = 'WITHDRAWN',
+               withdrawn_at = #{now},
+               login_id = NULL,
+               password = NULL,
+               name = NULL,
+               nickname = #{nickname},
+               email = NULL,
+               email_verified = 0,
+               phone = NULL,
+               birth_date = NULL,
+               gender = NULL,
+               marketing_agreed = 0,
+               fail_count = 0,
+               locked_until = NULL
+         WHERE member_id = #{memberId}
+           AND status = 'ACTIVE'
+    </update>
+
+    <!-- 공연 종료 시각이 없으면 행사 종료일 다음날 0시까지를 "아직 안 끝남"으로 본다 (03 파일 주석과 같은 규칙) -->
+    <select id="countUpcomingTickets" resultType="int">
+        SELECT COUNT(*)
+          FROM ticket t
+          JOIN event e ON e.event_id = t.event_id
+          LEFT JOIN ticketing tg ON tg.event_id = t.event_id
+         WHERE t.member_id = #{memberId}
+           AND t.status IN ('ISSUED', 'TRANSFERRING')
+           AND COALESCE(tg.show_ends_at, TIMESTAMP(DATE_ADD(e.end_date, INTERVAL 1 DAY))) &gt; #{now}
+    </select>
+
+    <select id="countActiveIncomingTransfers" resultType="int">
+        SELECT COUNT(*)
+          FROM ticket_transfer
+         WHERE recipient_member_id = #{memberId}
+           AND status IN ('PENDING', 'PAYING')
+    </select>
+
+    <select id="findLatestMailCreatedAt" resultType="java.time.LocalDateTime">
+        SELECT MAX(created_at)
+          FROM mail_outbox
+         WHERE member_id = #{memberId}
+           AND mail_type = #{mailType}
+    </select>
+
 </mapper>
