@@ -10,6 +10,7 @@ import {
   fetchSocialProviders, isEmailAvailable, isLoginIdAvailable, login, signup, startSocialLogin, SocialProvider,
 } from '../api/auth';
 import { formatPhone, phoneDigits } from '../utils/phone';
+import { AccountRecoveryDialog, type RecoveryMode } from './AccountRecovery';
 
 /**
  * [M-01] 회원가입, [M-02] 로그인 모달. 서버 /api/auth 를 호출한다.
@@ -137,6 +138,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // [M-03] 아이디 찾기 / 비밀번호 재설정 창
+  const [recovery, setRecovery] = useState<RecoveryMode | null>(null);
 
   // 칸 이름 → 입력 요소. 빠진 칸으로 커서를 보낼 때 쓴다
   const fieldRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -671,17 +674,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {errorText('password')}
             </div>
 
-            {/* 아이디 저장 (로그인 성공 시 이 브라우저에 아이디만 기억) */}
+            {/* 아이디 저장 (로그인 성공 시 이 브라우저에 아이디만 기억) + [M-03] 아이디 찾기 / 비밀번호 재설정 */}
             {tab === 'login' && (
-              <label className="flex items-center gap-2 text-xs font-bold text-stone-700 cursor-pointer select-none w-fit">
-                <input
-                  type="checkbox"
-                  checked={rememberId}
-                  onChange={(e) => setRememberId(e.target.checked)}
-                  className="w-4 h-4 accent-stone-900 cursor-pointer"
-                />
-                아이디 저장
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-xs font-bold text-stone-700 cursor-pointer select-none w-fit">
+                  <input
+                    type="checkbox"
+                    checked={rememberId}
+                    onChange={(e) => setRememberId(e.target.checked)}
+                    className="w-4 h-4 accent-stone-900 cursor-pointer"
+                  />
+                  아이디 저장
+                </label>
+                <span className="flex items-center gap-1.5 text-xs font-bold text-stone-500">
+                  <button type="button" onClick={() => setRecovery('find-id')} className="hover:text-stone-900 hover:underline">
+                    아이디 찾기
+                  </button>
+                  <span aria-hidden="true" className="text-stone-300">/</span>
+                  <button type="button" onClick={() => setRecovery('reset')} className="hover:text-stone-900 hover:underline">
+                    비밀번호 재설정
+                  </button>
+                </span>
+              </div>
             )}
 
             {/* 비밀번호 확인 */}
@@ -916,6 +930,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </form>
         </div>
       </div>
+      {recovery && (
+        <AccountRecoveryDialog
+          initialMode={recovery}
+          onClose={() => setRecovery(null)}
+          onBackToLogin={() => {
+            setRecovery(null);
+            switchTab('login');
+          }}
+        />
+      )}
     </div>
   );
 };

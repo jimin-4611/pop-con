@@ -1,0 +1,130 @@
+package com.popcon.member.controller;
+
+import com.popcon.member.dto.MyInfoDtos.EmailChange;
+import com.popcon.member.dto.MyInfoDtos.MyProfile;
+import com.popcon.member.dto.MyInfoDtos.PasswordChange;
+import com.popcon.member.dto.MyInfoDtos.ProfileUpdate;
+import com.popcon.member.dto.MyInfoDtos.Withdrawal;
+import com.popcon.member.security.LoginMember;
+import com.popcon.member.service.MyAccountException;
+import com.popcon.member.service.MyInfoService;
+import com.popcon.member.service.SocialLoginService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * [M-05] 내 정보 API (/api/my/**, 로그인 필요 - SecurityConfig anyRequest().authenticated()).
+ * 소셜 계정 연결은 화면이 /oauth2/authorization/{provider}?mode=link 로 보내고(M-09 흐름),
+ * 여기서는 목록과 해제만 한다.
+ */
+@RestController
+@RequestMapping("/api/my")
+public class MyInfoApiController {
+
+    private static final Set<String> PROVIDERS = Set.of("KAKAO", "NAVER", "GOOGLE");
+
+    private final MyInfoService myInfoService;
+    private final SocialLoginService socialLoginService;
+
+    public MyInfoApiController(MyInfoService myInfoService, SocialLoginService socialLoginService) {
+        this.myInfoService = myInfoService;
+        this.socialLoginService = socialLoginService;
+    }
+
+    @GetMapping("/profile")
+    public ResponseEntity<MyProfile> profile(@AuthenticationPrincipal LoginMember member) {
+        return noStore(myInfoService.profile(memberId(member)));
+    }
+
+    @PutMapping("/profile")
+    public ResponseEntity<MyProfile> updateProfile(@RequestBody ProfileUpdate request,
+                                                   @AuthenticationPrincipal LoginMember member) {
+        return noStore(myInfoService.updateProfile(memberId(member), request));
+    }
+
+    /** 이메일 변경 → 새 주소로 인증 메일 (M-10 링크) */
+    @PostMapping("/email")
+    public ResponseEntity<MyProfile> changeEmail(@RequestBody EmailChange request,
+                                                 @AuthenticationPrincipal LoginMember member) {
+        return noStore(myInfoService.changeEmail(memberId(member), request));
+    }
+
+    @PostMapping("/password")
+    public ResponseEntity<Map<String, String>> changePassword(@RequestBody PasswordChange request,
+                                                              @AuthenticationPrincipal LoginMember member) {
+        myInfoService.changePassword(memberId(member), request);
+        return noStore(Map.of("message", "비밀번호를 바꿨어요."));
+    }
+
+    /** 탈퇴 후 이 브라우저의 로그인도 끝낸다 */
+    @PostMapping("/withdraw")
+    public ResponseEntity<Map<String, String>> withdraw(@RequestBody Withdrawal request,
+                                                        @AuthenticationPrincipal LoginMember member,
+                                                        HttpServletRequest httpRequest,
+                                                        HttpServletResponse httpResponse) {
+        myInfoService.withdraw(memberId(member), request);
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        new SecurityContextLogoutHandler().logout(httpRequest, httpResponse, authentication);
+        return noStore(Map.of("message", "탈퇴가 끝났어요. 그동안 팝콘을 이용해 주셔서 고마워요."));
+    }
+
+    /** [M-05][M-09] 소셜 계정 연결 해제. provider: kakao / naver / google */
+    @DeleteMapping("/social/{provider}")
+    public ResponseEntity<MyProfile> unlinkSocial(@PathVariable("provider") String provider,
+                                                  @AuthenticationPrincipal LoginMember member) {
+        long memberId = memberId(member);
+        String code = provider == null ? "" : provider.toUpperCase(Locale.ROOT);
+        if (!PROVIDERS.contains(code)) {
+            throw new MyAccountException(HttpStatus.NOT_FOUND, "지원하지 않는 소셜 서비스예요.");
+        }
+        if (member.isSuspended()) {
+            throw new MyAccountException(HttpStatus.FORBIDDEN, "이용이 제한된 계정은 정보를 바꿀 수 없어요.");
+        }
+        try {
+            socialLoginService.unlink(memberId, code);
+        } catch (SocialLoginService.SocialLoginException e) {
+            throw new MyAccountException(HttpStatus.CONFLICT, e.getMessage());
+        }
+        return noStore(myInfoService.profile(memberId));
+    }
+
+    @ExceptionHandler(MyAccountException.class)
+    public ResponseEntity<Map<String, Object>> handle(MyAccountException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("message", e.getMessage());
+        if (e.getField() != null) {
+            body.put("fieldErrors", Map.of(e.getField(), e.getMessage()));
+        }
+        return ResponseEntity.status(e.getStatus()).cacheControl(CacheControl.noStore()).body(body);
+    }
+
+    private static long memberId(LoginMember member) {
+        if (member == null) throw new MyAccountException(HttpStatus.UNAUTHORIZED, "로그인이 필요해요.");
+        return member.getMemberId();
+    }
+
+    private static <T> ResponseEntity<T> noStore(T body) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);
+    }
+}
