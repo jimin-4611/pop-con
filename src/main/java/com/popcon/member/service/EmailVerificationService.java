@@ -106,6 +106,41 @@ public class EmailVerificationService {
     }
 
     /**
+     * [M-05] 이메일을 바꾼 뒤 새 주소로 인증 메일을 보낸다. 링크·인증 처리는 가입 인증과 같다 (purpose SIGNUP,
+     * /verify-email). 이전에 보낸 인증 링크는 무효가 된다. 바꾸는 트랜잭션 안에서 부른다.
+     * TODO(확인 필요): purpose에 이메일 변경용 값(CHANGE 등)을 따로 둘지. DDL 주석은 SIGNUP / RESET만 있다.
+     */
+    @Transactional
+    public void issueEmailChangeVerification(Member member) {
+        if (!enabled) {
+            memberMapper.updateEmailVerified(member.getMemberId());
+            return;
+        }
+        LocalDateTime now = now();
+        verificationMapper.expireUnused(member.getMemberId(), EmailVerification.SIGNUP, now);
+        String token = newToken();
+
+        EmailVerification verification = new EmailVerification();
+        verification.setMemberId(member.getMemberId());
+        verification.setToken(token);
+        verification.setPurpose(EmailVerification.SIGNUP);
+        verification.setExpiresAt(now.plusMinutes(Policy.EMAIL_TOKEN_MINUTES));
+        verificationMapper.insert(verification);
+
+        mailService.enqueue(member.getMemberId(), member.getEmail(), MailType.SIGNUP_VERIFY,
+                "[팝콘] 바꾼 이메일 주소를 인증해 주세요",
+                "mail/email-change-verify",
+                Map.of("nickname", member.getNickname(),
+                       "link", baseUrl + "/verify-email?token=" + token,
+                       "minutes", Policy.EMAIL_TOKEN_MINUTES));
+    }
+
+    /** [M-05] 인증 메일(가입·이메일 변경)을 마지막으로 발급한 뒤 재발송 간격이 아직 안 지났는지 */
+    public boolean isResendTooSoon(Long memberId) {
+        return resendWaitSeconds(memberId) > 0;
+    }
+
+    /**
      * 인증 메일 다시 보내기. 이전에 보낸 링크는 무효가 된다.
      */
     @Transactional

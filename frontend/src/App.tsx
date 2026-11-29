@@ -17,6 +17,8 @@ import { MyTicketsPage } from './components/MyTicketsPage';
 import { TicketCheckinPage } from './components/TicketCheckinPage';
 import { MobileTicketModal } from './components/MobileTicketModal';
 import { CultureRecipe } from './components/CultureRecipe';
+import { MyInfoPage } from './components/MyInfoPage';
+import { PasswordResetDialog } from './components/AccountRecovery';
 import { AuthModal } from './components/AuthModal';
 import { PaymentReturnDialog } from './components/PaymentReturnDialog';
 import { SocialProfileModal } from './components/SocialProfileModal';
@@ -172,7 +174,7 @@ export default function Home() {
         pendingEventRef.current = { id: String(savedEventId), booking: savedBooking };
       } else if (
         tabParam &&
-        ['explore', 'calendar', 'map', 'ticketing', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch', 'admin', 'partner', 'my-tickets', 'checkin'].includes(tabParam)
+        ['explore', 'calendar', 'map', 'ticketing', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch', 'admin', 'partner', 'my-tickets', 'checkin', 'my'].includes(tabParam)
       ) {
         setActiveTab(tabParam);
         if (tabParam === 'ticketing' || tabParam === 'checkin') setTicketingId(params.get('ticketingId'));
@@ -203,7 +205,7 @@ export default function Home() {
       setBookingFlowEvent(null);
       if (!tb) {
         setActiveTab('explore');
-      } else if (['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'my-tickets', 'checkin'].includes(tb)) {
+      } else if (['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'my-tickets', 'checkin', 'my'].includes(tb)) {
         setActiveTab(tb);
       }
     };
@@ -809,8 +811,25 @@ export default function Home() {
 
         {/* ================= VIEW 5: 내 티켓북 & 결산 (TICKETBOOK / RECAP) ================= */}
         {activeTab === 'ticketbook' && (
-          <CultureRecipe />
+          <CultureRecipe
+            signedIn={Boolean(currentUser)}
+            onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }}
+            onOpenMyTickets={() => handleTabChange('my-tickets')}
+          />
         )}
+
+        {/* [M-05] 내 정보 · 비밀번호 변경 · 소셜 연결 · 탈퇴 */}
+        {activeTab === 'my' && !selectedEvent && (currentUser
+          ? <MyInfoPage
+              user={currentUser}
+              onProfileChanged={refreshMe}
+              onWithdrawn={(message) => {
+                setCurrentUser(null);
+                handleTabChange('explore');
+                alert(message);
+              }}
+            />
+          : <p className="rounded-xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-600">로그인하면 내 정보를 볼 수 있어요.</p>)}
 
         {/* ================= VIEW 6: 취향 월드컵 (TASTE WORLDCUP) ================= */}
         {activeTab === 'taste' && (
@@ -970,6 +989,9 @@ export default function Home() {
 
       {/* [T-07][T-21] 토스 결제창에서 돌아왔을 때 승인·결과 표시 */}
       <PaymentReturnDialog />
+
+      {/* [M-03] 비밀번호 재설정 메일 링크(?resetToken=)로 들어온 경우 */}
+      <PasswordResetDialog onOpenLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }} />
 
       {/* 8. Auth Modal (회원가입 & 로그인) */}
       {/* [M-09] 소셜 가입·로그인 구분 확인 */}

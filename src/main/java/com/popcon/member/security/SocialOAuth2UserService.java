@@ -27,6 +27,12 @@ public class SocialOAuth2UserService implements OAuth2UserService<OAuth2UserRequ
     /** 실패 처리기가 "사용자에게 물어보기"로 알아보는 오류 코드 */
     public static final String PENDING_ERROR = "social_login_pending";
     public static final String REJECTED_ERROR = "social_login_rejected";
+    /**
+     * [M-05] 내 정보에서 시작한 소셜 계정 연결의 결과. 연결은 로그인이 아니므로 성공해도 인증 실패 경로로 돌려보내
+     * 지금 로그인 상태(세션)를 바꾸지 않는다. description: 연결 성공이면 provider, 실패면 사용자에게 보여 줄 문구
+     */
+    public static final String LINKED_RESULT = "social_link_done";
+    public static final String LINK_REJECTED = "social_link_rejected";
 
     private final OAuth2UserService<OAuth2UserRequest, OAuth2User> delegate = new DefaultOAuth2UserService();
     private final SocialLoginService socialLoginService;
@@ -44,6 +50,9 @@ public class SocialOAuth2UserService implements OAuth2UserService<OAuth2UserRequ
                 user.getAttributes());
 
         Mode mode = socialSession.takeMode();
+        if (mode == Mode.LINK) {
+            link(profile);
+        }
         if (mode != null) {
             boolean linked = socialLoginService.isLinked(profile);
             if (mode == Mode.SIGNUP && linked) {
@@ -59,6 +68,21 @@ public class SocialOAuth2UserService implements OAuth2UserService<OAuth2UserRequ
         } catch (SocialLoginException e) {
             throw new OAuth2AuthenticationException(new OAuth2Error(REJECTED_ERROR, e.getMessage(), null));
         }
+    }
+
+    /** [M-05] 연결만 하고 로그인 처리는 하지 않는다 (항상 예외로 끝나 실패 처리기가 내 정보 화면으로 돌려보낸다) */
+    private void link(SocialProfile profile) {
+        Long memberId = socialSession.takeLinkMemberId();
+        if (memberId == null) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(LINK_REJECTED,
+                    "연결하는 동안 로그인 상태가 바뀌었어요. 다시 로그인한 뒤 시도해 주세요.", null));
+        }
+        try {
+            socialLoginService.link(memberId, profile);
+        } catch (SocialLoginException e) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(LINK_REJECTED, e.getMessage(), null));
+        }
+        throw new OAuth2AuthenticationException(new OAuth2Error(LINKED_RESULT, profile.provider(), null));
     }
 
     private void askUser(PendingType type, SocialProfile profile) {

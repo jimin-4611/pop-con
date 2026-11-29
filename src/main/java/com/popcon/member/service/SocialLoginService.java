@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -22,6 +23,7 @@ import java.util.Locale;
  *   <li>처음이면 회원(member)과 연결(member_social)을 같은 트랜잭션에서 만든다</li>
  *   <li>같은 이메일의 일반 회원이 있으면 자동으로 합치지 않는다 (남의 계정 가로채기 방지)</li>
  *   <li>가입 직후에는 약관 동의·휴대폰 등이 비어 있다. 화면이 추가 정보를 받아 completeProfile로 채운다</li>
+ *   <li>[M-05] 로그인한 회원은 내 정보에서 소셜 계정을 연결·해제한다 (link, unlink)</li>
  * </ul>
  */
 @Service
@@ -79,9 +81,10 @@ public class SocialLoginService {
             return member;
         }
 
-        // TODO(확인 필요): 같은 이메일의 기존 회원과 연결하는 기능(로그인 후 내 정보에서 연결)은 아직 없다
+        // 같은 이메일의 기존 회원과는 자동으로 합치지 않는다. 본인이 로그인한 뒤 내 정보에서 직접 연결한다 (link)
         if (email != null && memberMapper.existsByEmail(email)) {
-            throw new SocialLoginException("이미 가입된 이메일(" + email + ")입니다. 아이디로 로그인해 주세요.");
+            throw new SocialLoginException("이미 가입된 이메일(" + email + ")입니다. 아이디로 로그인한 뒤 "
+                    + "내 정보에서 소셜 계정을 연결해 주세요.");
         }
 
         Member member = newMember(profile, email, now);
@@ -169,6 +172,96 @@ public class SocialLoginService {
             emailVerificationService.issueSignupVerification(member);
         }
         return memberMapper.findById(memberId);
+    }
+
+    /** [M-05] 소셜 계정 연결 결과 */
+    public enum LinkResult { LINKED, ALREADY_LINKED }
+
+    /**
+     * [M-05][M-09] 로그인한 회원에게 소셜 계정을 연결한다 (내 정보 → 연결하기 → 소셜 동의 화면 → 여기).
+     * 회원 이메일은 바꾸지 않는다. 다른 회원에 연결된 소셜 계정이면 거절한다 (가로채기 방지).
+     *
+     * @throws SocialLoginException 연결할 수 없는 경우 (사용자에게 보여 줄 문구)
+     */
+    @Transactional
+    public LinkResult link(Long memberId, SocialProfile profile) {
+        if (profile.providerUserId() == null) {
+            throw new SocialLoginException("소셜 계정 정보를 받지 못했어요. 다시 시도해 주세요.");
+        }
+        Member member = memberMapper.findById(memberId);
+        if (member == null || "WITHDRAWN".equals(member.getStatus())) {
+            throw new SocialLoginException("탈퇴했거나 사용할 수 없는 계정입니다.");
+        }
+        if ("SUSPENDED".equals(member.getStatus())) {
+            throw new SocialLoginException("이용이 제한된 계정은 소셜 계정을 연결할 수 없어요.");
+        }
+        MemberSocial existing = socialMapper.findByProviderUser(profile.provider(), profile.providerUserId());
+        if (existing != null) {
+            if (existing.getMemberId().equals(memberId)) {
+                return LinkResult.ALREADY_LINKED;
+            }
+            throw new SocialLoginException("이미 다른 팝콘 계정에 연결된 " + providerName(profile.provider())
+                    + " 계정이에요. 그 계정에서 연결을 끊은 뒤 다시 시도해 주세요.");
+        }
+        boolean sameProvider = socialMapper.findByMemberId(memberId).stream()
+                .anyMatch(s -> s.getProvider().equals(profile.provider()));
+        if (sameProvider) {
+            throw new SocialLoginException("이미 다른 " + providerName(profile.provider())
+                    + " 계정이 연결돼 있어요. 연결을 끊은 뒤 다시 시도해 주세요.");
+        }
+        MemberSocial social = new MemberSocial();
+        social.setMemberId(memberId);
+        social.setProvider(profile.provider());
+        social.setProviderUserId(profile.providerUserId());
+        social.setProviderEmail(profile.email() == null ? null : profile.email().toLowerCase(Locale.ROOT));
+        social.setLastLoginAt(null);
+        try {
+            socialMapper.insert(social);
+        } catch (DuplicateKeyException e) {
+            // 같은 계정으로 동시에 연결한 경우. UNIQUE 키 두 개가 최종 판정한다
+            throw new SocialLoginException("이미 연결된 " + providerName(profile.provider()) + " 계정이에요.");
+        }
+        return LinkResult.LINKED;
+    }
+
+    /**
+     * [M-05] 소셜 계정 연결 해제. 로그인할 방법이 하나도 남지 않으면 막는다
+     * (비밀번호가 없고 다른 소셜 연결도 없는 경우).
+     *
+     * @throws SocialLoginException 해제할 수 없는 경우
+     */
+    @Transactional
+    public void unlink(Long memberId, String provider) {
+        Member member = memberMapper.findById(memberId);
+        if (member == null || "WITHDRAWN".equals(member.getStatus())) {
+            throw new SocialLoginException("탈퇴했거나 사용할 수 없는 계정입니다.");
+        }
+        List<MemberSocial> links = socialMapper.findByMemberId(memberId);
+        boolean linked = links.stream().anyMatch(s -> s.getProvider().equals(provider));
+        if (!linked) {
+            throw new SocialLoginException("연결된 " + providerName(provider) + " 계정이 없어요.");
+        }
+        if (member.getPassword() == null && links.size() <= 1) {
+            throw new SocialLoginException("로그인할 방법이 없어져서 연결을 끊을 수 없어요. "
+                    + "다른 소셜 계정을 먼저 연결해 주세요.");
+        }
+        // TODO(확인 필요): 소셜 서비스 쪽 연결 끊기(카카오 unlink API 등)는 호출하지 않는다. 우리 DB 연결만 지운다
+        socialMapper.deleteByMemberAndProvider(memberId, provider);
+    }
+
+    /** [M-05] 이 회원에게 연결된 소셜 계정 */
+    public List<MemberSocial> linkedAccounts(Long memberId) {
+        return socialMapper.findByMemberId(memberId);
+    }
+
+    static String providerName(String provider) {
+        if (provider == null) return "소셜";
+        return switch (provider) {
+            case "KAKAO" -> "카카오";
+            case "NAVER" -> "네이버";
+            case "GOOGLE" -> "구글";
+            default -> provider;
+        };
     }
 
     /** 아이디는 비워 두면 양도(받는 분 아이디 입력)를 쓸 수 없어서 자동으로 만든다 */
