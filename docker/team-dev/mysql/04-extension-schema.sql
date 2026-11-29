@@ -946,3 +946,23 @@ INSERT IGNORE INTO funding_type (type_code, name, description, sort_order) VALUE
   ('AD', '응원 광고', '생일·데뷔 기념 지하철·옥외 광고', 2),
   ('GOODS', '굿즈 제작', '팬이 함께 만드는 비공식 굿즈', 3),
   ('ETC', '기타', '그 밖의 팬 프로젝트', 9);
+
+-- =====================================================================
+-- [N·R] notify-recommend 영역 추가분 (알림·추천·취향 월드컵)
+-- TODO(확인 필요): 기준 스키마에 없는 테이블. 스키마 담당자 검토 후 기준 스키마와 맞출 것.
+-- =====================================================================
+
+-- [R-08] 취향 월드컵 대진표. taste_tournament_pick에는 경기 결과만 있어 첫 강의 후보 순서를 따로 둔다.
+-- 다음 강 대진은 앞 강의 승자를 경기 번호 순서대로 두 개씩 묶어 만든다 (서버 계산).
+CREATE TABLE IF NOT EXISTS taste_tournament_entry (
+  tournament_id BIGINT NOT NULL COMMENT '취향 월드컵 ID',
+  seed_no TINYINT NOT NULL COMMENT '첫 강 대진 순서. 1부터 (1·2가 1경기, 3·4가 2경기 ...)',
+  event_id BIGINT NOT NULL COMMENT '후보 행사 ID',
+  PRIMARY KEY (tournament_id, seed_no),
+  UNIQUE KEY uk_taste_entry_event (tournament_id, event_id),
+  KEY idx_taste_entry_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='취향 월드컵 후보 행사 (첫 강 대진 순서)';
+
+ALTER TABLE taste_tournament_entry
+  ADD CONSTRAINT fk_taste_entry_tournament FOREIGN KEY (tournament_id) REFERENCES taste_tournament (tournament_id) ON DELETE CASCADE,
+  ADD CONSTRAINT fk_taste_entry_event FOREIGN KEY (event_id) REFERENCES event (event_id) ON DELETE CASCADE;

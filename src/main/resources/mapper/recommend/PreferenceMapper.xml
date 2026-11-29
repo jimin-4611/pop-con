@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.recommend.mapper.PreferenceMapper">
+
+    <select id="findByMember" resultType="com.popcon.recommend.mapper.PreferenceMapper$PreferenceRow">
+        SELECT pref_type, pref_value
+          FROM member_preference
+         WHERE member_id = #{memberId}
+         ORDER BY pref_type, created_at, pref_value
+    </select>
+
+    <delete id="deleteByMember">
+        DELETE FROM member_preference
+         WHERE member_id = #{memberId}
+           AND pref_type = #{prefType}
+    </delete>
+
+    <insert id="insertValues">
+        INSERT INTO member_preference (member_id, pref_type, pref_value)
+        VALUES
+        <foreach collection="values" item="value" separator=",">
+            (#{memberId}, #{prefType}, #{value})
+        </foreach>
+    </insert>
+
+    <select id="findSidoOptions" resultType="com.popcon.recommend.mapper.PreferenceMapper$RegionOption">
+        SELECT region_code, name
+          FROM region
+         WHERE level = 1
+         ORDER BY region_code
+    </select>
+
+    <select id="countSido" resultType="int">
+        SELECT COUNT(*)
+          FROM region
+         WHERE level = 1
+           AND region_code IN
+           <foreach collection="codes" item="code" open="(" separator="," close=")">#{code}</foreach>
+    </select>
+
+</mapper>
