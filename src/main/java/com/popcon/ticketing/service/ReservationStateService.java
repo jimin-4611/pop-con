@@ -1,6 +1,7 @@
 package com.popcon.ticketing.service;
 
 import com.popcon.common.constant.Policy;
+import com.popcon.notification.service.ActivityNotifier;
 import com.popcon.ticketing.dto.BookingDtos.PaymentResultMessage;
 import com.popcon.ticketing.mapper.TicketingBookingMapper;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.LockedReservation;
@@ -28,13 +29,16 @@ public class ReservationStateService {
     private final BookingGuardRepository guard;
     private final SeatReturnService seatReturn;
     private final TicketIssuer ticketIssuer;
+    private final ActivityNotifier notifier;
 
     public ReservationStateService(TicketingBookingMapper mapper, BookingGuardRepository guard,
-                                   SeatReturnService seatReturn, TicketIssuer ticketIssuer) {
+                                   SeatReturnService seatReturn, TicketIssuer ticketIssuer,
+                                   ActivityNotifier notifier) {
         this.mapper = mapper;
         this.guard = guard;
         this.seatReturn = seatReturn;
         this.ticketIssuer = ticketIssuer;
+        this.notifier = notifier;
     }
 
     /**
@@ -103,6 +107,8 @@ public class ReservationStateService {
                 mapper.updateReservationStatus(reservation.reservationId(), "PENDING", "CONFIRMED");
                 // [T-16] 좌석마다 회전 QR 티켓 발급 (같은 트랜잭션)
                 ticketIssuer.issueForReservation(reservation.reservationId());
+                // [N-03] 예매 확정 알림 (커밋 후)
+                notifier.bookingConfirmed(reservation.memberId(), reservation.eventId(), seatIds.size());
                 log.info("[T-08] 예매 확정 orderId={} seats={}", reservation.reservationId(), seatIds);
             }
             // TODO(확인 필요): 결제는 승인됐는데 예매가 이미 만료·취소된 경우의 자동 환불 정책

@@ -8,6 +8,7 @@ import com.popcon.member.dto.PartnerRequestRow;
 import com.popcon.member.dto.SignupForm.OrganizerApplication;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.mapper.PartnerRequestMapper;
+import com.popcon.notification.service.ActivityNotifier;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -26,7 +27,7 @@ import java.util.Set;
  * </ul>
  * TODO(확인 필요): 기능설계서 A-03으로 확인할 것.
  *  - 신청한 유형을 전부 승인한다 (일부 유형만 승인하는 기능 없음).
- *  - 승인·반려 알림(PARTNER_APPROVED / PARTNER_REJECTED 메일)은 보내지 않는다.
+ *  - 승인·반려 메일(PARTNER_APPROVED / PARTNER_REJECTED)은 보내지 않는다. [N-03] 알림함 알림만 커밋 후 남긴다.
  *  - 승인된 회원은 다시 로그인해야 세션 권한이 ROLE_PARTNER로 바뀐다.
  */
 @Service
@@ -37,12 +38,14 @@ public class PartnerRequestService {
     private final PartnerRequestMapper requestMapper;
     private final MemberMapper memberMapper;
     private final AdminGuard adminGuard;
+    private final ActivityNotifier notifier;
 
     public PartnerRequestService(PartnerRequestMapper requestMapper, MemberMapper memberMapper,
-                                 AdminGuard adminGuard) {
+                                 AdminGuard adminGuard, ActivityNotifier notifier) {
         this.requestMapper = requestMapper;
         this.memberMapper = memberMapper;
         this.adminGuard = adminGuard;
+        this.notifier = notifier;
     }
 
     // ===== [M-08] 신청 =====
@@ -99,16 +102,18 @@ public class PartnerRequestService {
         }
         requestMapper.insertApprovedTypes(requestId, now);
         memberMapper.updateRoleToPartner(request.getMemberId());
+        notifier.partnerApproved(request.getMemberId()); // [N-03] 커밋 후 알림
     }
 
     @Transactional
     public void reject(Long requestId, String reason, Long adminId) {
         adminGuard.requireActiveAdmin(adminId);
         String trimmed = AdminGuard.requireReason(reason);
-        requirePending(requestId);
+        PartnerRequestRow request = requirePending(requestId);
         if (requestMapper.updateRejected(requestId, adminId, trimmed, LocalDateTime.now(Policy.ZONE)) == 0) {
             throw alreadyReviewed();
         }
+        notifier.partnerRejected(request.getMemberId(), trimmed); // [N-03] 커밋 후 알림
     }
 
     private PartnerRequestRow requirePending(Long requestId) {
