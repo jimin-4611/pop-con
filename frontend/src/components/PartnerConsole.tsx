@@ -1,19 +1,21 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { BadgeCheck, Building2, CalendarPlus, Clock, IdCard, Plus, RefreshCw, Store, XCircle } from 'lucide-react';
+import { BadgeCheck, Building2, CalendarPlus, Clock, HandCoins, IdCard, Plus, RefreshCw, Store, XCircle } from 'lucide-react';
 import { ApiError } from '../api/http';
 import { PartnerProfile, PartnerType, fetchPartnerProfile } from '../api/partner';
 import { CurrentUser } from '../types';
 import { formatPhone } from '../utils/phone';
+import { PartnerFundingPanel } from './PartnerFundingPanel';
 
 /**
  * 관계자 센터 ([M-08] 파트 1). 승인받은 관계자 유형과 소속 정보는 /api/partner/me 에서 온다.
  * 행사 등록은 '행사등록' 화면(EventRegistrationPage, /api/partner/ticketing)으로 보낸다.
  */
 
-type SectionId = 'profile' | 'events';
+type SectionId = 'profile' | 'events' | 'fundings';
 
 const SECTIONS: { id: SectionId; label: string; icon: typeof Store }[] = [
   { id: 'events', label: '행사 등록', icon: CalendarPlus },
+  { id: 'fundings', label: '펀딩 관리', icon: HandCoins }, // [F]
   { id: 'profile', label: '내 관계자 정보', icon: IdCard },
 ];
 
@@ -166,6 +168,9 @@ export function PartnerConsole({ user, onOpenRegistration }: { user: CurrentUser
               )}
             </div>
           )}
+
+          {/* [F] 펀딩 관리 */}
+          {section === 'fundings' && <PartnerFundingPanel canManage={canRegister} />}
 
           {section === 'profile' && (
             <div className="space-y-4">
