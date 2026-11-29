@@ -1,5 +1,6 @@
 package com.popcon.event.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import com.popcon.common.constant.Policy;
 import com.popcon.event.dto.BookableTicketingRow;
 import com.popcon.event.dto.EventScheduleRow;
@@ -38,6 +39,7 @@ public class EventScheduleService {
     private final EventScheduleMapper scheduleMapper;
     private final Clock clock;
 
+    @Autowired
     public EventScheduleService(EventMapper eventMapper, EventScheduleMapper scheduleMapper) {
         this(eventMapper, scheduleMapper, Clock.system(Policy.ZONE));
     }

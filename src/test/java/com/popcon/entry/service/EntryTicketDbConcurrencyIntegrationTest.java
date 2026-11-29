@@ -1,9 +1,9 @@
 package com.popcon.entry.service;
 
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,55 +21,65 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * [P] 동시성 테스트 (AGENTS.md 4장): 재고 30장 입장권에 회원 100명이 동시에 1장씩 선점 → 정확히 30건만 성공,
- * entry_ticket_type.held_qty = 30.
- * 실제 MySQL의 조건부 UPDATE 행 잠금을 확인해야 해서 DB가 필요하다. 이 작업 환경에는 쓸 수 있는 DB가 없어 꺼 두었다.
- * TODO(확인 필요): 로컬 DB(compose.local-db.yaml 또는 loadtest)에서 @Disabled를 지우고
- *   POPCON_DB_INTEGRATION=true MYSQL_HOST=... ./gradlew test --tests '*EntryTicketDbConcurrency*' 로 돌린다.
- *   공유 팀 DB에서는 돌리지 않는다 (테스트 행사·권종을 만들고 지운다).
- * 준비: 승인된 ENTRY 행사 1건과 이메일 인증된 테스트 회원 100명(login_id 'lt%')이 있어야 한다.
+ * entry_ticket_type.held_qty = 30. 실제 MySQL의 조건부 UPDATE 행 잠금을 확인한다.
+ * 실제 DB가 있어야 해서 기본으로는 건너뛴다 (SeatHoldConcurrencyIntegrationTest와 같은 방식).
+ * 테스트 행사·권종·회원 100명을 만들고 끝나면 지운다. 공유 팀 DB에서는 돌리지 않는다 (빈 로컬 DB에서만).
+ * 실행: POPCON_DB_INTEGRATION=true MYSQL_HOST=... MYSQL_PORT=... MYSQL_DATABASE=... MYSQL_USER=... MYSQL_PASSWORD=...
+ *       ./gradlew test --tests '*EntryTicketDbConcurrency*'
  */
-@Disabled("실제 MySQL이 필요하다. 로컬 테스트 DB에서만 켠다 (클래스 주석 참고)")
 @SpringBootTest(properties = {
         "spring.rabbitmq.listener.simple.auto-startup=false",
         "spring.rabbitmq.listener.direct.auto-startup=false",
         "popcon.search.engine-enabled=false",
 })
 @ActiveProfiles("local")
+@EnabledIfEnvironmentVariable(named = "POPCON_DB_INTEGRATION", matches = "true")
 @Timeout(120)
 class EntryTicketDbConcurrencyIntegrationTest {
 
     private static final int REQUESTS = 100;
     private static final int STOCK = 30;
+    private static final String LOGIN_PREFIX = "entrylt";
 
     @Autowired EntryTicketService service;
     @Autowired JdbcTemplate jdbc;
 
+    private Long eventId;
     private Long ticketTypeId;
-    private final List<Long> memberIds = new ArrayList<>();
 
     @AfterEach
     void cleanUp() {
-        if (ticketTypeId == null) return;
-        jdbc.update("DELETE FROM entry_hold WHERE ticket_type_id = ?", ticketTypeId);
-        jdbc.update("DELETE FROM entry_ticket_type WHERE ticket_type_id = ?", ticketTypeId);
+        if (ticketTypeId != null) {
+            jdbc.update("DELETE FROM entry_hold WHERE ticket_type_id = ?", ticketTypeId);
+            jdbc.update("DELETE FROM entry_ticket_type WHERE ticket_type_id = ?", ticketTypeId);
+        }
+        if (eventId != null) {
+            jdbc.update("DELETE FROM event WHERE event_id = ?", eventId);
+        }
+        jdbc.update("DELETE FROM member WHERE login_id LIKE '" + LOGIN_PREFIX + "%'");
     }
 
     @Test
     void 재고_30장에_동시_선점_100건_중_30건만_성공한다() throws Exception {
-        Long eventId = jdbc.query("SELECT event_id FROM event WHERE sale_type = 'ENTRY' AND status = 'APPROVED'"
-                + " ORDER BY event_id DESC LIMIT 1", rs -> rs.next() ? rs.getLong(1) : null);
-        assertThat(eventId).as("승인된 입장권 행사가 있어야 한다").isNotNull();
-        jdbc.update("INSERT INTO entry_ticket_type (event_id, name, price, total_qty, max_per_member,"
-                + " sale_starts_at, sale_ends_at) VALUES (?, '동시성 테스트', 0, ?, 4,"
-                + " NOW() - INTERVAL 1 DAY, NOW() + INTERVAL 1 DAY)", eventId, STOCK);
+        jdbc.update("INSERT INTO event (title, normalized_title, category, sale_type, source, status, start_date,"
+                + " end_date, booking_opens_at, booking_closes_at) VALUES ('동시성 테스트', '동시성테스트', 'POPUP',"
+                + " 'ENTRY', 'INTERNAL', 'APPROVED', CURRENT_DATE, CURRENT_DATE + INTERVAL 7 DAY,"
+                + " NOW() - INTERVAL 1 DAY, NOW() + INTERVAL 1 DAY)");
+        eventId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        jdbc.update("INSERT INTO entry_ticket_type (event_id, name, price, total_qty, max_per_member)"
+                + " VALUES (?, '동시성 테스트', 0, ?, 4)", eventId, STOCK);
         ticketTypeId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-        memberIds.addAll(jdbc.queryForList("SELECT member_id FROM member WHERE login_id LIKE 'lt%'"
-                + " AND email_verified = 1 ORDER BY member_id LIMIT " + REQUESTS, Long.class));
-        assertThat(memberIds).hasSize(REQUESTS);
+        List<Long> memberIds = new ArrayList<>();
+        for (int i = 0; i < REQUESTS; i++) {
+            jdbc.update("INSERT INTO member (login_id, nickname, email_verified) VALUES (?, ?, 1)",
+                    LOGIN_PREFIX + i, "동시성" + i);
+            memberIds.add(jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class));
+        }
 
         ExecutorService pool = Executors.newFixedThreadPool(32);
         CountDownLatch start = new CountDownLatch(1);
         AtomicInteger success = new AtomicInteger();
+        AtomicInteger soldOut = new AtomicInteger();
         List<Future<?>> futures = new ArrayList<>();
         for (Long memberId : memberIds) {
             futures.add(pool.submit(() -> {
@@ -77,8 +87,8 @@ class EntryTicketDbConcurrencyIntegrationTest {
                 try {
                     service.hold(memberId, ticketTypeId, 1);
                     success.incrementAndGet();
-                } catch (EntryException ignored) {
-                    // 재고 부족
+                } catch (EntryException e) {
+                    soldOut.incrementAndGet();
                 }
                 return null;
             }));
@@ -88,6 +98,7 @@ class EntryTicketDbConcurrencyIntegrationTest {
         pool.shutdown();
 
         assertThat(success.get()).isEqualTo(STOCK);
+        assertThat(soldOut.get()).isEqualTo(REQUESTS - STOCK);
         assertThat(jdbc.queryForObject("SELECT held_qty FROM entry_ticket_type WHERE ticket_type_id = ?",
                 Integer.class, ticketTypeId)).isEqualTo(STOCK);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM entry_hold WHERE ticket_type_id = ? AND status = 'HOLD'",

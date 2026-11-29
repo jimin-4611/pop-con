@@ -1,5 +1,6 @@
 package com.popcon.search.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import com.popcon.common.constant.Policy;
 import com.popcon.event.domain.Category;
 import com.popcon.search.domain.EventSearchDocument;
@@ -57,6 +58,7 @@ public class EventIndexService {
     /** 다음 변경분 색인의 시작점 (event.updated_at 기준). 전체 색인 전에는 null */
     private volatile LocalDateTime watermark;
 
+    @Autowired
     public EventIndexService(SearchEventMapper eventMapper, SearchIndexRetryMapper retryMapper,
                              EventSearchEngine engine,
                              @Value("${popcon.search.engine-enabled:true}") boolean enabled) {

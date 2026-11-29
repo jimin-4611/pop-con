@@ -1,5 +1,6 @@
 package com.popcon.search.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import com.popcon.common.constant.Policy;
 import com.popcon.search.dto.SearchHistoryRow;
 import com.popcon.search.mapper.SearchHistoryMapper;
@@ -17,6 +18,7 @@ public class SearchHistoryService {
     private final SearchHistoryMapper mapper;
     private final Clock clock;
 
+    @Autowired
     public SearchHistoryService(SearchHistoryMapper mapper) {
         this(mapper, Clock.system(Policy.ZONE));
     }
