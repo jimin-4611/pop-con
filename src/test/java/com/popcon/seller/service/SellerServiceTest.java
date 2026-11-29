@@ -1,0 +1,144 @@
+package com.popcon.seller.service;
+
+import com.popcon.seller.domain.ProductLink;
+import com.popcon.seller.domain.Seller;
+import com.popcon.seller.dto.SellerDtos.ProductRequest;
+import com.popcon.seller.dto.SellerDtos.SellerRequest;
+import com.popcon.seller.mapper.SellerMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+
+import java.util.Arrays;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** [E-01][E-02] 판매처·상품 링크 등록 규칙 */
+class SellerServiceTest {
+
+    private static final long MEMBER = 5L;
+    private static final long SELLER = 9L;
+
+    private SellerMapper mapper;
+    private SellerService service;
+
+    @BeforeEach
+    void setUp() {
+        mapper = mock(SellerMapper.class);
+        service = new SellerService(mapper);
+    }
+
+    private void sellerPartner() {
+        when(mapper.countActivePartner(MEMBER, "SELLER")).thenReturn(1);
+    }
+
+    private Seller seller() {
+        Seller seller = new Seller();
+        seller.setSellerId(SELLER);
+        seller.setMemberId(MEMBER);
+        seller.setName("팝콘 굿즈샵");
+        seller.setStatus("ACTIVE");
+        return seller;
+    }
+
+    @Test
+    void SELLER_유형이_없으면_판매처를_만들_수_없다() {
+        when(mapper.countActivePartner(MEMBER, "SELLER")).thenReturn(0);
+
+        assertThatThrownBy(() -> service.saveSeller(MEMBER, new SellerRequest("가게", null, null, null)))
+                .isInstanceOfSatisfying(SellerException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(mapper, never()).insert(any());
+    }
+
+    @Test
+    void 판매처가_없으면_새로_만들고_있으면_고친다() {
+        sellerPartner();
+        when(mapper.findByMemberId(MEMBER)).thenReturn(null, seller());
+
+        service.saveSeller(MEMBER, new SellerRequest("  팝콘 굿즈샵 ", "", null, "https://shop.example.com"));
+
+        verify(mapper).insert(any(Seller.class));
+        verify(mapper, never()).update(any());
+    }
+
+    @Test
+    void 외부_주소는_http_https만_받는다() {
+        sellerPartner();
+        when(mapper.findByMemberId(MEMBER)).thenReturn(seller());
+
+        for (String url : List.of("javascript:alert(1)", "ftp://example.com/a", "//example.com", "https://")) {
+            assertThatThrownBy(() -> service.createProduct(MEMBER, product(url, List.of())))
+                    .as(url)
+                    .isInstanceOfSatisfying(SellerException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        }
+        verify(mapper, never()).insertProduct(any());
+    }
+
+    @Test
+    void 판매처_정보를_먼저_등록해야_상품을_올릴_수_있다() {
+        sellerPartner();
+        when(mapper.findByMemberId(MEMBER)).thenReturn(null);
+
+        assertThatThrownBy(() -> service.createProduct(MEMBER, product("https://shop.example.com/1", List.of())))
+                .isInstanceOfSatisfying(SellerException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    @Test
+    void 상품을_만들면_행사_연결을_중복없이_정렬해_넣는다() {
+        sellerPartner();
+        when(mapper.findByMemberId(MEMBER)).thenReturn(seller());
+        when(mapper.countLinkableEvents(List.of(3L, 7L))).thenReturn(2);
+        doAnswer(invocation -> {
+            invocation.<ProductLink>getArgument(0).setLinkId(40L);
+            return 1;
+        }).when(mapper).insertProduct(any());
+        ProductLink saved = new ProductLink();
+        saved.setLinkId(40L);
+        saved.setTitle("응원봉");
+        saved.setStatus(ProductLink.VISIBLE);
+        when(mapper.findProducts(eq(SELLER), any())).thenReturn(List.of(saved));
+
+        var response = service.createProduct(MEMBER, product("https://shop.example.com/1", Arrays.asList(7L, 3L, 7L)));
+
+        assertThat(response.linkId()).isEqualTo(40L);
+        verify(mapper).insertProductEvents(40L, List.of(3L, 7L));
+    }
+
+    @Test
+    void 공개되지_않은_행사에는_연결할_수_없다() {
+        sellerPartner();
+        when(mapper.findByMemberId(MEMBER)).thenReturn(seller());
+        when(mapper.countLinkableEvents(anyList())).thenReturn(0);
+
+        assertThatThrownBy(() -> service.createProduct(MEMBER, product("https://shop.example.com/1", List.of(99L))))
+                .isInstanceOfSatisfying(SellerException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        verify(mapper, never()).insertProduct(any());
+    }
+
+    @Test
+    void 남의_상품은_고칠_수_없다() {
+        sellerPartner();
+        when(mapper.findByMemberId(MEMBER)).thenReturn(seller());
+        when(mapper.findProduct(SELLER, 77L)).thenReturn(null);
+
+        assertThatThrownBy(() -> service.updateProduct(MEMBER, 77L, product("https://shop.example.com/1", List.of())))
+                .isInstanceOfSatisfying(SellerException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+        verify(mapper, never()).updateProduct(any());
+        verify(mapper, never()).deleteProductEvents(anyLong());
+    }
+
+    private static ProductRequest product(String url, List<Long> eventIds) {
+        return new ProductRequest("응원봉", null, 35000, url, true, eventIds);
+    }
+}

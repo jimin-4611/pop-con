@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [B-04][B-05][B-06] 숙소 예약·취소·만료·리뷰. 레코드 결과는 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.stay.mapper.StayReservationMapper">
+
+    <select id="findBookingMember" resultType="com.popcon.stay.dto.StayDtos$BookingMember">
+        SELECT member_id, status, email_verified FROM member WHERE member_id = #{memberId}
+    </select>
+
+    <select id="countVisibleEvent" resultType="int">
+        SELECT COUNT(*)
+          FROM event e
+         WHERE e.event_id = #{eventId}
+           AND (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/> OR e.status = 'ENDED')
+    </select>
+
+    <!-- ② 조건부 UPDATE 한 번 (AGENTS.md 4장). 날짜 하나씩, 날짜 오름차순으로 부른다 -->
+    <update id="decreaseInventory">
+        UPDATE room_inventory
+           SET sold_qty = sold_qty + #{qty}
+         WHERE room_type_id = #{roomTypeId}
+           AND stay_date = #{stayDate}
+           AND sold_qty + #{qty} &lt;= total_qty
+    </update>
+
+    <update id="returnInventory">
+        UPDATE room_inventory
+           SET sold_qty = sold_qty - #{qty}
+         WHERE room_type_id = #{roomTypeId}
+           AND stay_date = #{stayDate}
+           AND sold_qty &gt;= #{qty}
+    </update>
+
+    <select id="findNightPrices" resultType="com.popcon.stay.dto.StayDtos$NightPrice">
+        SELECT stay_date, price
+          FROM room_inventory
+         WHERE room_type_id = #{roomTypeId}
+           AND stay_date &gt;= #{checkIn}
+           AND stay_date &lt; #{checkOut}
+         ORDER BY stay_date
+    </select>
+
+    <insert id="insertReservation" useGeneratedKeys="true" keyProperty="stayReservationId" keyColumn="stay_reservation_id">
+        INSERT INTO stay_reservation (stay_id, member_id, event_id, check_in_date, check_out_date, guest_count,
+                                      guest_name, guest_phone, total_amount, status, expires_at)
+        VALUES (#{stayId}, #{memberId}, #{eventId}, #{checkInDate}, #{checkOutDate}, #{guestCount},
+                #{guestName}, #{guestPhone}, #{totalAmount}, 'PENDING', #{expiresAt})
+    </insert>
+
+    <insert id="insertItems">
+        INSERT INTO stay_reservation_item (stay_reservation_id, room_type_id, stay_date, qty, unit_price)
+        VALUES
+        <foreach collection="nights" item="night" separator=",">
+            (#{stayReservationId}, #{roomTypeId}, #{night.stayDate}, #{qty}, #{night.price})
+        </foreach>
+    </insert>
+
+    <select id="lockReservation" resultType="com.popcon.stay.domain.StayReservation">
+        SELECT stay_reservation_id, stay_id, member_id, event_id, check_in_date, check_out_date, guest_count,
+               guest_name, guest_phone, total_amount, status, expires_at, created_at, cancelled_at
+          FROM stay_reservation
+         WHERE stay_reservation_id = #{stayReservationId}
+           <if test="memberId != null">AND member_id = #{memberId}</if>
+           FOR UPDATE
+    </select>
+
+    <select id="findNights" resultType="com.popcon.stay.dto.StayDtos$ReservationNight">
+        SELECT room_type_id, stay_date, qty
+          FROM stay_reservation_item
+         WHERE stay_reservation_id = #{stayReservationId}
+         ORDER BY stay_date, room_type_id
+    </select>
+
+    <update id="confirm">
+        UPDATE stay_reservation
+           SET status = 'CONFIRMED', expires_at = NULL
+         WHERE stay_reservation_id = #{stayReservationId}
+           AND status = 'PENDING'
+    </update>
+
+    <update id="close">
+        UPDATE stay_reservation
+           SET status = #{status}, expires_at = NULL, cancelled_at = #{now}
+         WHERE stay_reservation_id = #{stayReservationId}
+           AND status IN ('PENDING', 'CONFIRMED')
+    </update>
+
+    <select id="findExpiredIds" resultType="long">
+        SELECT stay_reservation_id
+          FROM stay_reservation
+         WHERE status = 'PENDING'
+           AND expires_at &lt;= #{now}
+         ORDER BY expires_at, stay_reservation_id
+         LIMIT #{limit}
+    </select>
+
+    <select id="findStayName" resultType="string">
+        SELECT name FROM stay WHERE stay_id = #{stayId}
+    </select>
+
+    <select id="findStayOwner" resultType="long">
+        SELECT owner_member_id FROM stay WHERE stay_id = #{stayId}
+    </select>
+
+    <select id="findMyReservations" resultType="com.popcon.stay.dto.StayDtos$MyReservationRow">
+        SELECT r.stay_reservation_id, r.stay_id, s.name AS stay_name,
+               (SELECT i.image_url FROM stay_image i WHERE i.stay_id = s.stay_id ORDER BY i.sort_order, i.image_id LIMIT 1) AS image_url,
+               <include refid="com.popcon.stay.mapper.StayMapper.reservationRoom"/>,
+               r.check_in_date, r.check_out_date, r.guest_count, r.guest_name, r.total_amount, r.status,
+               r.expires_at, r.created_at,
+               EXISTS (SELECT 1 FROM stay_review v WHERE v.stay_reservation_id = r.stay_reservation_id
+                          AND v.status &lt;&gt; 'DELETED') AS reviewed,
+               r.event_id
+          FROM stay_reservation r
+          JOIN stay s ON s.stay_id = r.stay_id
+         WHERE r.member_id = #{memberId}
+         ORDER BY r.created_at DESC, r.stay_reservation_id DESC
+         LIMIT #{page.offset}, #{page.size}
+    </select>
+
+    <select id="countMyReservations" resultType="long">
+        SELECT COUNT(*) FROM stay_reservation WHERE member_id = #{memberId}
+    </select>
+
+    <insert id="insertReview">
+        INSERT INTO stay_review (stay_id, stay_reservation_id, member_id, rating, content)
+        VALUES (#{stayId}, #{stayReservationId}, #{memberId}, #{rating}, #{content})
+    </insert>
+
+    <update id="refreshRating">
+        UPDATE stay s
+           SET s.rating_avg = (SELECT ROUND(AVG(v.rating), 2) FROM stay_review v
+                                WHERE v.stay_id = #{stayId} AND v.status = 'VISIBLE'),
+               s.review_count = (SELECT COUNT(*) FROM stay_review v
+                                  WHERE v.stay_id = #{stayId} AND v.status = 'VISIBLE')
+         WHERE s.stay_id = #{stayId}
+    </update>
+
+</mapper>

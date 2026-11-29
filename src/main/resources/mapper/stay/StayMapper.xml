@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [B-01][B-02][B-03] 숙소 등록·심사·재고·공개 조회. 레코드 결과는 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.stay.mapper.StayMapper">
+
+    <select id="countActivePartner" resultType="int">
+        SELECT COUNT(*)
+          FROM member m
+          JOIN member_partner_type p ON p.member_id = m.member_id
+         WHERE m.member_id = #{memberId}
+           AND m.role = 'ROLE_PARTNER'
+           AND m.status = 'ACTIVE'
+           AND p.partner_type = #{partnerType}
+    </select>
+
+    <select id="findById" resultType="com.popcon.stay.domain.Stay">
+        SELECT stay_id, owner_member_id, name, stay_type, description, address, sido_code, sigungu_code,
+               lat, lng, phone, check_in_time, check_out_time, status, reject_reason, rating_avg, review_count,
+               version, created_at, updated_at
+          FROM stay
+         WHERE stay_id = #{stayId}
+    </select>
+
+    <select id="findRegions" resultType="com.popcon.stay.dto.StayDtos$RegionOption">
+        SELECT region_code, name
+          FROM region
+         WHERE <choose>
+                   <when test="parentCode != null">parent_code = #{parentCode} AND level = 2</when>
+                   <otherwise>level = 1</otherwise>
+               </choose>
+         ORDER BY region_code
+    </select>
+
+    <select id="countRegion" resultType="int">
+        SELECT COUNT(*) FROM region WHERE region_code = #{regionCode} AND level = #{level}
+    </select>
+
+    <sql id="mainImage">
+        (SELECT i.image_url FROM stay_image i WHERE i.stay_id = s.stay_id ORDER BY i.sort_order, i.image_id LIMIT 1)
+    </sql>
+
+    <select id="findOwnerStays" resultType="com.popcon.stay.dto.StayDtos$PartnerStayRow">
+        SELECT s.stay_id, s.name, s.stay_type, s.address, s.status, s.reject_reason,
+               <include refid="mainImage"/> AS image_url,
+               (SELECT COUNT(*) FROM room_type rt WHERE rt.stay_id = s.stay_id) AS room_type_count,
+               s.review_count, s.rating_avg, s.updated_at
+          FROM stay s
+         WHERE s.owner_member_id = #{ownerMemberId}
+         ORDER BY s.stay_id DESC
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="stayId" keyColumn="stay_id">
+        INSERT INTO stay (owner_member_id, name, stay_type, description, address, sido_code, sigungu_code,
+                          lat, lng, phone, check_in_time, check_out_time, status)
+        VALUES (#{ownerMemberId}, #{name}, #{stayType}, #{description}, #{address}, #{sidoCode}, #{sigunguCode},
+                #{lat}, #{lng}, #{phone}, #{checkInTime}, #{checkOutTime}, 'DRAFT')
+    </insert>
+
+    <!-- ③ 낙관적 락 (AGENTS.md 4장) -->
+    <update id="update">
+        UPDATE stay
+           SET name = #{name}, stay_type = #{stayType}, description = #{description}, address = #{address},
+               sido_code = #{sidoCode}, sigungu_code = #{sigunguCode}, lat = #{lat}, lng = #{lng}, phone = #{phone},
+               check_in_time = #{checkInTime}, check_out_time = #{checkOutTime}, version = version + 1
+         WHERE stay_id = #{stayId}
+           AND owner_member_id = #{ownerMemberId}
+           AND version = #{version}
+    </update>
+
+    <update id="submit">
+        UPDATE stay
+           SET status = 'PENDING', reject_reason = NULL
+         WHERE stay_id = #{stayId}
+           AND owner_member_id = #{ownerMemberId}
+           AND status IN ('DRAFT', 'REJECTED')
+    </update>
+
+    <select id="findImages" resultType="string">
+        SELECT image_url FROM stay_image WHERE stay_id = #{stayId} ORDER BY sort_order, image_id
+    </select>
+
+    <delete id="deleteImages">
+        DELETE FROM stay_image WHERE stay_id = #{stayId}
+    </delete>
+
+    <insert id="insertImages">
+        INSERT INTO stay_image (stay_id, image_url, sort_order)
+        VALUES
+        <foreach collection="imageUrls" item="url" index="index" separator=",">(#{stayId}, #{url}, #{index})</foreach>
+    </insert>
+
+    <sql id="roomColumns">
+        room_type_id, stay_id, name, description, capacity, base_price, room_count, status, sort_order
+    </sql>
+
+    <select id="findRoomTypes" resultType="com.popcon.stay.domain.RoomType">
+        SELECT <include refid="roomColumns"/>
+          FROM room_type
+         WHERE stay_id = #{stayId}
+           <if test="activeOnly">AND status = 'ACTIVE'</if>
+         ORDER BY sort_order, room_type_id
+    </select>
+
+    <select id="findRoomType" resultType="com.popcon.stay.domain.RoomType">
+        SELECT <include refid="roomColumns"/>
+          FROM room_type
+         WHERE stay_id = #{stayId}
+           AND room_type_id = #{roomTypeId}
+    </select>
+
+    <select id="countActiveRoomTypes" resultType="int">
+        SELECT COUNT(*) FROM room_type WHERE stay_id = #{stayId} AND status = 'ACTIVE'
+    </select>
+
+    <insert id="insertRoomType" useGeneratedKeys="true" keyProperty="roomTypeId" keyColumn="room_type_id">
+        INSERT INTO room_type (stay_id, name, description, capacity, base_price, room_count, status, sort_order)
+        VALUES (#{stayId}, #{name}, #{description}, #{capacity}, #{basePrice}, #{roomCount}, #{status}, #{sortOrder})
+    </insert>
+
+    <update id="updateRoomType">
+        UPDATE room_type
+           SET name = #{name}, description = #{description}, capacity = #{capacity}, base_price = #{basePrice},
+               room_count = #{roomCount}, status = #{status}, sort_order = #{sortOrder}
+         WHERE room_type_id = #{roomTypeId}
+           AND stay_id = #{stayId}
+    </update>
+
+    <!-- [B-02] 없는 날짜만 만든다. 있는 날짜는 아래 조건부 UPDATE로만 바꾼다 (INSERT IGNORE는 다른 오류까지 숨겨서 쓰지 않음) -->
+    <insert id="insertMissingInventory">
+        INSERT INTO room_inventory (room_type_id, stay_date, total_qty, sold_qty, price)
+        VALUES
+        <foreach collection="dates" item="day" separator=",">(#{roomTypeId}, #{day}, #{totalQty}, 0, #{price})</foreach>
+        ON DUPLICATE KEY UPDATE room_type_id = room_inventory.room_type_id
+    </insert>
+
+    <!-- [B-02] 판매 수량 조정. 이미 예약된 객실보다 적게 줄이지 않는다. 범위 UPDATE는 기본 키(날짜) 오름차순으로 잠근다 -->
+    <update id="updateInventory">
+        UPDATE room_inventory
+           SET total_qty = #{totalQty}, price = #{price}
+         WHERE room_type_id = #{roomTypeId}
+           AND stay_date BETWEEN #{from} AND #{to}
+           AND sold_qty &lt;= #{totalQty}
+    </update>
+
+    <select id="findInventory" resultType="com.popcon.stay.dto.StayDtos$InventoryRow">
+        SELECT stay_date, total_qty, sold_qty, price
+          FROM room_inventory
+         WHERE room_type_id = #{roomTypeId}
+           AND stay_date BETWEEN #{from} AND #{to}
+         ORDER BY stay_date
+    </select>
+
+    <sql id="reservationRoom">
+        (SELECT rt.name FROM stay_reservation_item i JOIN room_type rt ON rt.room_type_id = i.room_type_id
+          WHERE i.stay_reservation_id = r.stay_reservation_id ORDER BY i.stay_date LIMIT 1) AS room_type_name,
+        (SELECT MAX(i.qty) FROM stay_reservation_item i WHERE i.stay_reservation_id = r.stay_reservation_id) AS qty
+    </sql>
+
+    <select id="findStayReservations" resultType="com.popcon.stay.dto.StayDtos$PartnerReservationRow">
+        SELECT r.stay_reservation_id, <include refid="reservationRoom"/>,
+               r.check_in_date, r.check_out_date, r.guest_count, r.guest_name, r.guest_phone,
+               r.total_amount, r.status, r.created_at
+          FROM stay_reservation r
+         WHERE r.stay_id = #{stayId}
+         ORDER BY r.check_in_date DESC, r.stay_reservation_id DESC
+         LIMIT #{page.offset}, #{page.size}
+    </select>
+
+    <select id="countStayReservations" resultType="long">
+        SELECT COUNT(*) FROM stay_reservation WHERE stay_id = #{stayId}
+    </select>
+
+    <!-- ===== [B-01] 관리자 심사 ===== -->
+
+    <select id="findAdminPage" resultType="com.popcon.stay.dto.StayDtos$AdminStayRow">
+        SELECT s.stay_id, s.name, s.stay_type, s.address, m.nickname AS owner_nickname, s.status, s.reject_reason,
+               (SELECT COUNT(*) FROM room_type rt WHERE rt.stay_id = s.stay_id) AS room_type_count,
+               s.created_at, s.updated_at
+          FROM stay s
+          JOIN member m ON m.member_id = s.owner_member_id
+         WHERE s.status = #{status}
+         ORDER BY s.updated_at, s.stay_id
+         LIMIT #{page.offset}, #{page.size}
+    </select>
+
+    <select id="countAdmin" resultType="long">
+        SELECT COUNT(*) FROM stay WHERE status = #{status}
+    </select>
+
+    <update id="changeStatus">
+        UPDATE stay
+           SET status = #{toStatus}, reject_reason = #{reason}
+         WHERE stay_id = #{stayId}
+           AND status = #{fromStatus}
+    </update>
+
+    <!-- ===== [B-03] 공개 조회 ===== -->
+
+    <select id="findEventPlace" resultType="com.popcon.stay.dto.StayDtos$EventPlace">
+        SELECT e.event_id, v.lat, v.lng, v.sido_code, v.sigungu_code
+          FROM event e
+          LEFT JOIN venue v ON v.venue_id = e.venue_id
+         WHERE e.event_id = #{eventId}
+           AND (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/> OR e.status = 'ENDED')
+    </select>
+
+    <sql id="nearbyColumns">
+        s.stay_id, s.name, s.stay_type, s.address, <include refid="mainImage"/> AS image_url,
+        s.rating_avg, s.review_count,
+        (SELECT MIN(rt.base_price) FROM room_type rt WHERE rt.stay_id = s.stay_id AND rt.status = 'ACTIVE') AS min_price
+    </sql>
+
+    <!-- 위도·경도 사각형(인덱스)으로 먼저 줄이고 실제 거리로 자른다. POINT(경도, 위도) 순서 -->
+    <select id="findNearbyByDistance" resultType="com.popcon.stay.dto.StayDtos$NearbyStay">
+        SELECT t.stay_id, t.name, t.stay_type, t.address, t.image_url, t.rating_avg, t.review_count, t.min_price,
+               ROUND(t.distance_m / 1000, 2) AS distance_km
+          FROM (SELECT <include refid="nearbyColumns"/>,
+                       ST_Distance_Sphere(POINT(s.lng, s.lat), POINT(#{lng}, #{lat})) AS distance_m
+                  FROM stay s
+                 WHERE s.status = 'APPROVED'
+                   AND s.lat BETWEEN #{minLat} AND #{maxLat}
+                   AND s.lng BETWEEN #{minLng} AND #{maxLng}) t
+         WHERE t.distance_m &lt;= #{radiusKm} * 1000
+         ORDER BY t.distance_m, t.stay_id
+         LIMIT #{limit}
+    </select>
+
+    <select id="findNearbyByRegion" resultType="com.popcon.stay.dto.StayDtos$NearbyStay">
+        SELECT <include refid="nearbyColumns"/>, NULL AS distance_km
+          FROM stay s
+         WHERE s.status = 'APPROVED'
+           <choose>
+               <when test="sigunguCode != null">AND s.sigungu_code = #{sigunguCode}</when>
+               <otherwise>AND s.sido_code = #{sidoCode}</otherwise>
+           </choose>
+         ORDER BY s.review_count DESC, s.stay_id DESC
+         LIMIT #{limit}
+    </select>
+
+    <select id="findAvailability" resultType="com.popcon.stay.dto.StayDtos$RoomAvailabilityRow">
+        SELECT rt.room_type_id,
+               COUNT(ri.stay_date) AS open_nights,
+               MIN(ri.total_qty - ri.sold_qty) AS available,
+               SUM(ri.price) AS total_price
+          FROM room_type rt
+          LEFT JOIN room_inventory ri
+                 ON ri.room_type_id = rt.room_type_id
+                AND ri.stay_date &gt;= #{checkIn}
+                AND ri.stay_date &lt; #{checkOut}
+         WHERE rt.stay_id = #{stayId}
+           AND rt.status = 'ACTIVE'
+         GROUP BY rt.room_type_id
+    </select>
+
+    <select id="findReviews" resultType="com.popcon.stay.dto.StayDtos$ReviewView">
+        SELECT r.stay_review_id, m.nickname, r.rating, r.content, r.created_at
+          FROM stay_review r
+          JOIN member m ON m.member_id = r.member_id
+         WHERE r.stay_id = #{stayId}
+           AND r.status = 'VISIBLE'
+         ORDER BY r.created_at DESC, r.stay_review_id DESC
+         LIMIT #{page.offset}, #{page.size}
+    </select>
+
+    <select id="countReviews" resultType="long">
+        SELECT COUNT(*) FROM stay_review WHERE stay_id = #{stayId} AND status = 'VISIBLE'
+    </select>
+
+</mapper>
