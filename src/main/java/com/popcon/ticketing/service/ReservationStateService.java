@@ -1,6 +1,7 @@
 package com.popcon.ticketing.service;
 
 import com.popcon.common.constant.Policy;
+import com.popcon.notification.service.ActivityNotifier;
 import com.popcon.ticketing.dto.BookingDtos.PaymentResultMessage;
 import com.popcon.ticketing.mapper.TicketingBookingMapper;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.LockedReservation;
@@ -33,17 +34,21 @@ public class ReservationStateService {
     private final ObjectProvider<ReservationOutcomeListener> outcomeListeners;
     /** [W][L] 확정 후처리 (구매권·당첨 좌석 결제 완료, 직접 예매 시 대기 자동 취소) */
     private final ObjectProvider<TicketingSaleHook> saleHooks;
+    /** [N-03] 예매 확정 알림 */
+    private final ActivityNotifier notifier;
 
     public ReservationStateService(TicketingBookingMapper mapper, BookingGuardRepository guard,
                                    SeatReturnService seatReturn, TicketIssuer ticketIssuer,
                                    ObjectProvider<ReservationOutcomeListener> outcomeListeners,
-                                   ObjectProvider<TicketingSaleHook> saleHooks) {
+                                   ObjectProvider<TicketingSaleHook> saleHooks,
+                                   ActivityNotifier notifier) {
         this.mapper = mapper;
         this.guard = guard;
         this.seatReturn = seatReturn;
         this.ticketIssuer = ticketIssuer;
         this.outcomeListeners = outcomeListeners;
         this.saleHooks = saleHooks;
+        this.notifier = notifier;
     }
 
     /**
@@ -116,6 +121,8 @@ public class ReservationStateService {
                 outcomeListeners.orderedStream().forEach(listener -> listener.afterConfirmed(reservation, now));
                 saleHooks.orderedStream().forEach(hook -> hook.afterReservationConfirmed(
                         reservation.reservationId(), reservation.eventId(), reservation.memberId()));
+                // [N-03] 예매 확정 알림 (커밋 후)
+                notifier.bookingConfirmed(reservation.memberId(), reservation.eventId(), seatIds.size());
                 log.info("[T-08] 예매 확정 orderId={} seats={}", reservation.reservationId(), seatIds);
             }
             // TODO(확인 필요): 결제는 승인됐는데 예매가 이미 만료·취소된 경우의 자동 환불 정책

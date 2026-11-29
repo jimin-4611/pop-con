@@ -23,6 +23,10 @@ public final class NotificationType {
     public static final String FUNDING = "FUNDING";
     /** [B] 숙소 예약 */
     public static final String STAY = "STAY";
+    /** [N-03] 관계자 전환 신청 승인·반려 (A-03) */
+    public static final String PARTNER_REQUEST = "PARTNER_REQUEST";
+    /** [N-03] 관계자가 올린 행사·티켓팅 심사 승인·반려 */
+    public static final String EVENT_REVIEW = "EVENT_REVIEW";
     /** 운영 공지 등 그 밖의 알림 */
     public static final String SYSTEM = "SYSTEM";
 }

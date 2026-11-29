@@ -1,6 +1,7 @@
 package com.popcon.ticketing.service;
 
 import com.popcon.common.constant.Policy;
+import com.popcon.notification.service.ActivityNotifier;
 import com.popcon.ticketing.dto.BookingDtos.PaymentResultMessage;
 import com.popcon.ticketing.mapper.MyReservationMapper;
 import com.popcon.ticketing.mapper.TicketMapper;
@@ -46,16 +47,20 @@ public class TicketTransferService {
     private final TicketIssuer ticketIssuer;
     /** [W][L] 대기자 있는 회차의 지정 양도 금지, 구매권·당첨 좌석 보유 매수 */
     private final ObjectProvider<TicketingSaleHook> saleHooks;
+    /** [N-03] 양도 알림 */
+    private final ActivityNotifier notifier;
 
     public TicketTransferService(TicketTransferMapper mapper, TicketMapper ticketMapper,
                                  TicketingBookingMapper bookingMapper, MyReservationMapper reservationMapper,
-                                 TicketIssuer ticketIssuer, ObjectProvider<TicketingSaleHook> saleHooks) {
+                                 TicketIssuer ticketIssuer, ObjectProvider<TicketingSaleHook> saleHooks,
+                                 ActivityNotifier notifier) {
         this.mapper = mapper;
         this.ticketMapper = ticketMapper;
         this.bookingMapper = bookingMapper;
         this.reservationMapper = reservationMapper;
         this.ticketIssuer = ticketIssuer;
         this.saleHooks = saleHooks;
+        this.notifier = notifier;
     }
 
     @Transactional
@@ -100,6 +105,7 @@ public class TicketTransferService {
                 acceptBy.isBefore(deadline) ? acceptBy : deadline);
         ticketMapper.updateStatus(ticketId, "ISSUED", "TRANSFERRING");
         mapper.insertTransfer(transfer);
+        notifier.transferRequested(recipient.memberId(), ticketId); // [N-03] 받는 사람에게 커밋 후 알림
         log.info("[T-21] 양도 등록 transferId={} ticketId={} {} → {}", transfer.transferId, ticketId, senderId,
                 recipient.memberId());
         return mapper.findView(transfer.transferId);
@@ -125,6 +131,7 @@ public class TicketTransferService {
             throw new BookingException(HttpStatus.CONFLICT, "결제를 시작한 양도는 거절할 수 없어요.");
         }
         close(transfer, "DECLINED");
+        notifier.transferDeclined(transfer.senderMemberId(), transfer.ticketId()); // [N-03]
         return mapper.findView(transferId);
     }
 
@@ -236,6 +243,8 @@ public class TicketTransferService {
         long newTicketId = ticketIssuer.issueTransferred(newItem.id, transfer.recipientMemberId(),
                 senderReservation.eventId(), item.seatId());
         mapper.complete(transfer.transferId(), reservation.id, newTicketId, now);
+        // [N-03] 양도 성사 알림 (보낸 사람·받는 사람, 커밋 후)
+        notifier.transferCompleted(transfer.senderMemberId(), transfer.recipientMemberId(), senderReservation.eventId());
 
         // 양도인 전액 환불 (수수료 없음). PG 처리는 결제 서버가 한다
         Long senderPayment = reservationMapper.findPaymentIdForReservation(senderReservation.reservationId());

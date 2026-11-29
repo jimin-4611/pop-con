@@ -70,6 +70,7 @@ AGENTS.md 0장 5번(스키마는 담당자 한 명이 바꾼다)에 따라 검�
 | `member_taste` | 행동(찜·예매·관람·월드컵) 기반 취향 점수 |
 | `taste_tournament` | 취향 월드컵 한 판 (8강·16강, 우승 행사) |
 | `taste_tournament_pick` | 경기별 선택 기록 |
+| `taste_tournament_entry` | [R-08] 첫 강 후보 행사와 대진 순서 (notify-recommend 영역 추가분, 04 파일 맨 끝) |
 
 ## 6. 확장: 펀딩 (파트 1, F)
 
