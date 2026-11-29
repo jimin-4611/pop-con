@@ -1,0 +1,85 @@
+package com.popcon.event.service;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import com.popcon.common.constant.Policy;
+import com.popcon.event.dto.BookableTicketingRow;
+import com.popcon.event.dto.EventScheduleRow;
+import com.popcon.event.mapper.EventMapper;
+import com.popcon.event.mapper.EventScheduleMapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * [P][C-05] 행사 상세의 "관람 일자 / 회차" 칸과 [C-04] 캘린더 "날짜별 바로 예매".
+ * 회차는 event_schedule, 남은 수량은 그 회차 입장권(entry_ticket_type) 합계, 지정석은 연결된 티켓팅으로 보낸다.
+ */
+@Service
+public class EventScheduleService {
+
+    /**
+     * @param bookable 지금 예매할 수 있는 회차: 예정(SCHEDULED)이고 아직 시작 전이며, 티켓팅이 있거나 입장권이 남아 있다
+     */
+    public record Schedule(long scheduleId, int roundNo, LocalDate date, LocalDateTime startsAt, LocalDateTime endsAt,
+                           String status, Long ticketingId, Integer capacity, Integer remaining, boolean bookable) {
+    }
+
+    /** ticketingId: 행사에 연결된 판매 중·오픈 예정 지정석 티켓팅 (없으면 null) */
+    public record Schedules(Long ticketingId, List<Schedule> schedules) {
+    }
+
+    public record Bookable(long eventId, String title, long ticketingId, Long scheduleId, LocalDateTime startsAt) {
+    }
+
+    private final EventMapper eventMapper;
+    private final EventScheduleMapper scheduleMapper;
+    private final Clock clock;
+
+    @Autowired
+    public EventScheduleService(EventMapper eventMapper, EventScheduleMapper scheduleMapper) {
+        this(eventMapper, scheduleMapper, Clock.system(Policy.ZONE));
+    }
+
+    EventScheduleService(EventMapper eventMapper, EventScheduleMapper scheduleMapper, Clock clock) {
+        this.eventMapper = eventMapper;
+        this.scheduleMapper = scheduleMapper;
+        this.clock = clock;
+    }
+
+    /** 공개 행사가 아니면 null */
+    @Transactional(readOnly = true)
+    public Schedules findSchedules(long eventId) {
+        if (eventMapper.findById(eventId) == null) {
+            return null;
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        Long ticketingId = scheduleMapper.findOpenTicketingId(eventId, now);
+        List<Schedule> schedules = scheduleMapper.findByEventId(eventId).stream()
+                .map(row -> toSchedule(row, ticketingId, now))
+                .toList();
+        return new Schedules(ticketingId, schedules);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Bookable> findBookableOn(LocalDate date) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        List<BookableTicketingRow> rows =
+                scheduleMapper.findBookableOn(date, date.atStartOfDay(), date.plusDays(1).atStartOfDay(), now);
+        return rows.stream()
+                .map(r -> new Bookable(r.eventId(), r.title(), r.ticketingId(), r.scheduleId(), r.startsAt()))
+                .toList();
+    }
+
+    static Schedule toSchedule(EventScheduleRow row, Long eventTicketingId, LocalDateTime now) {
+        Long ticketingId = row.ticketingId() != null ? row.ticketingId() : eventTicketingId;
+        boolean open = "SCHEDULED".equals(row.status()) && row.startsAt() != null && row.startsAt().isAfter(now);
+        boolean available = row.remaining() != null ? row.remaining() > 0 : ticketingId != null;
+        return new Schedule(row.scheduleId(), row.roundNo() == null ? 0 : row.roundNo(),
+                row.startsAt() == null ? null : row.startsAt().toLocalDate(), row.startsAt(), row.endsAt(),
+                row.status(), ticketingId, row.capacity(), row.remaining(), open && available);
+    }
+}

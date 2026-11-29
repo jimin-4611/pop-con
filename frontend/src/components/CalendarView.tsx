@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CultureEvent, EventCategory } from '../types';
 import { fetchCalendarEvents } from '../api/events';
+import { BookableOnDate, fetchBookableOn } from '../api/entryTickets';
 import { ChevronLeft, ChevronRight, Calendar as CalIcon, Ticket, MapPin, Loader2 } from 'lucide-react';
 
 /**
@@ -11,6 +12,8 @@ import { ChevronLeft, ChevronRight, Calendar as CalIcon, Ticket, MapPin, Loader2
 
 interface CalendarViewProps {
   onOpenEvent: (event: CultureEvent) => void;
+  /** [C-04] 날짜별 바로 예매: 그날 예매할 수 있는 지정석 티켓팅 페이지 열기 */
+  onOpenTicketing?: (ticketingId: number) => void;
 }
 
 // 캘린더는 카테고리별로만 본다 ('전체' 없음, 기본값 공연)
@@ -71,7 +74,7 @@ function defaultSelected(month: string, today: string): string {
   return today.startsWith(month) ? today : `${month}-01`;
 }
 
-export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent }) => {
+export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent, onOpenTicketing }) => {
   const today = useMemo(seoulToday, []);
   const [month, setMonth] = useState<string>(() => today.slice(0, 7));
   const [selectedDate, setSelectedDate] = useState<string>(today);
@@ -125,6 +128,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent }) => {
   );
 
   const [, selMonth, selDay] = selectedDate.split('-').map(Number);
+
+  // [C-04] 고른 날짜에 예매할 수 있는 티켓팅 (지금 목록에 보이는 행사만)
+  const [bookable, setBookable] = useState<BookableOnDate[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    setBookable([]);
+    setPickerOpen(false);
+    fetchBookableOn(selectedDate, controller.signal)
+      .then(setBookable)
+      .catch(() => {
+        if (!controller.signal.aborted) setBookable([]);
+      });
+    return () => controller.abort();
+  }, [selectedDate]);
+  const dayBookable = useMemo(() => {
+    const ids = new Set(dayEvents.map((ev) => ev.id));
+    const seen = new Set<number>();
+    return bookable.filter((b) => ids.has(b.eventId) && !seen.has(b.ticketingId) && seen.add(b.ticketingId));
+  }, [bookable, dayEvents]);
+  const canBook = Boolean(onOpenTicketing) && dayBookable.length > 0;
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto py-2">
@@ -319,16 +343,41 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent }) => {
           )}
           </div>
 
-          {/* TODO(확인 필요): 날짜 기준 예매(T 파트 회차 선택)가 생기면 연결. 지금은 비활성 */}
-          <button
-            type="button"
-            disabled
-            title="날짜별 바로 예매는 준비 중이에요"
-            className="w-full flex-shrink-0 py-2.5 rounded-xl bg-stone-900 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-all disabled:bg-stone-300 disabled:text-stone-500 disabled:cursor-not-allowed"
-          >
-            <Ticket className="w-3.5 h-3.5" />
-            <span>이 날짜 일정 바로 예매</span>
-          </button>
+          {/* [C-04] 그날 예매할 수 있는 티켓팅이 있을 때만. 여러 개면 고르게 한다.
+              TODO(확인 필요): 티켓팅 페이지가 날짜·회차를 받게 되면 선택한 날짜를 함께 넘긴다 */}
+          <div className="flex-shrink-0 space-y-1.5">
+            {pickerOpen && dayBookable.length > 1 && (
+              <ul className="rounded-xl border border-stone-200 divide-y divide-stone-100 max-h-40 overflow-y-auto">
+                {dayBookable.map((b) => (
+                  <li key={b.ticketingId}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenTicketing?.(b.ticketingId)}
+                      className="w-full text-left px-3 py-2 text-xs font-bold text-stone-800 hover:bg-stone-50 flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="truncate">{b.title}</span>
+                      {b.startsAt && <span className="font-mono text-stone-500 flex-shrink-0">{b.startsAt.slice(11, 16)}</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button
+              type="button"
+              disabled={!canBook}
+              onClick={() => {
+                if (dayBookable.length === 1) onOpenTicketing?.(dayBookable[0].ticketingId);
+                else setPickerOpen((open) => !open);
+              }}
+              title={canBook ? '이 날짜에 예매할 수 있는 티켓팅으로 이동해요' : '이 날짜에 예매할 수 있는 티켓팅이 없어요'}
+              className="w-full py-2.5 rounded-xl bg-stone-900 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-all disabled:bg-stone-300 disabled:text-stone-500 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Ticket className="w-3.5 h-3.5" />
+              <span>
+                이 날짜 일정 바로 예매{dayBookable.length > 1 ? ` (${dayBookable.length})` : ''}
+              </span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Ban, CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, History, LayoutDashboard,
+  Ban, CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, Flag, History, LayoutDashboard,
   RefreshCw, Shield, Store, UserCheck, UserPlus, Users, X,
 } from 'lucide-react';
 import { ApiError } from '../api/http';
@@ -9,13 +9,15 @@ import {
 } from '../api/admin';
 import { AdminMemberPanel } from './AdminMemberPanel';
 import { TicketingReviewPanel } from './TicketingReviewPanel';
+import { EntryReviewPanel } from './EntryReviewPanel';
+import { AdminReportPanel } from './AdminReportPanel';
 
 /**
  * 관리자 콘솔 ([A] 파트 1). 모든 숫자와 목록은 /api/admin/** 에서 온다.
  * 대시보드(지금 상태) · 회원 관리(A-02) · 관계자 신청(A-03) · 처리 이력.
  */
 
-type SectionId = 'dashboard' | 'events' | 'members' | 'requests' | 'activity';
+type SectionId = 'dashboard' | 'events' | 'members' | 'requests' | 'activity' | 'reports';
 
 const SECTIONS: { id: SectionId; label: string; icon: typeof Users }[] = [
   { id: 'dashboard', label: '대시보드', icon: LayoutDashboard },
@@ -23,6 +25,7 @@ const SECTIONS: { id: SectionId; label: string; icon: typeof Users }[] = [
   { id: 'members', label: '회원 관리', icon: Users },
   { id: 'requests', label: '관계자 신청', icon: ClipboardCheck },
   { id: 'activity', label: '처리 이력', icon: History },
+  { id: 'reports', label: '신고 관리', icon: Flag }, // [C] 행사·리뷰 신고
 ];
 
 const ACTIVITY_PAGE_SIZE = 20;
@@ -283,6 +286,14 @@ export function AdminConsole({ isAdmin }: { isAdmin: boolean }) {
       {section === 'events' && (
         <div className="bg-white border-2 border-stone-900 rounded-2xl p-3 sm:p-4">
           <TicketingReviewPanel onMessage={setMessage} />
+          {/* [P] 일반예매(입장권) 행사 심사 */}
+          <EntryReviewPanel onMessage={setMessage} />
+        </div>
+      )}
+
+      {section === 'reports' && (
+        <div className="bg-white border-2 border-stone-900 rounded-2xl p-3 sm:p-4">
+          <AdminReportPanel onMessage={setMessage} />
         </div>
       )}
 

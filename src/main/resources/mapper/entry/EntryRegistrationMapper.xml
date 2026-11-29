@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.entry.mapper.EntryRegistrationMapper">
+
+    <select id="isActiveOrganizer" resultType="boolean">
+        SELECT COUNT(*) &gt; 0
+          FROM member m
+          JOIN member_partner_type p ON p.member_id = m.member_id
+         WHERE m.member_id = #{memberId}
+           AND m.role = 'ROLE_PARTNER'
+           AND m.status = 'ACTIVE'
+           AND p.partner_type = 'ORGANIZER'
+    </select>
+
+    <select id="isActivePartner" resultType="boolean">
+        SELECT COUNT(*) &gt; 0
+          FROM member
+         WHERE member_id = #{memberId}
+           AND role = 'ROLE_PARTNER'
+           AND status = 'ACTIVE'
+    </select>
+
+    <insert id="insertVenue" useGeneratedKeys="true" keyProperty="venueId" keyColumn="venue_id">
+        INSERT INTO venue (name, address, created_by)
+        VALUES (#{name}, #{address}, #{createdBy})
+    </insert>
+
+    <insert id="insertEvent" useGeneratedKeys="true" keyProperty="eventId" keyColumn="event_id">
+        INSERT INTO event (title, normalized_title, category, sale_type, source, status, description,
+                           poster_url, poster_source, start_date, end_date, min_price, max_price,
+                           venue_id, owner_member_id, max_per_member, booking_opens_at, booking_closes_at)
+        VALUES (#{title}, #{normalizedTitle}, #{category}, 'ENTRY', 'INTERNAL', 'PENDING', #{description},
+                #{posterUrl}, #{posterSource}, #{startDate}, #{endDate}, #{price}, #{price},
+                #{venueId}, #{ownerMemberId}, #{maxPerMember}, #{bookingOpensAt}, #{bookingClosesAt})
+    </insert>
+
+    <insert id="insertSchedule" useGeneratedKeys="true" keyProperty="scheduleId" keyColumn="schedule_id">
+        INSERT INTO event_schedule (event_id, round_no, starts_at, ends_at)
+        VALUES (#{eventId}, #{roundNo}, #{startsAt}, #{endsAt})
+    </insert>
+
+    <insert id="insertTicketType">
+        INSERT INTO entry_ticket_type (event_id, schedule_id, name, price, total_qty, max_per_member, sort_order)
+        VALUES (#{eventId}, #{scheduleId}, #{name}, #{price}, #{totalQty}, #{maxPerMember}, #{sortOrder})
+    </insert>
+
+    <!-- 컬럼 순서 = PartnerEventRow 생성자 순서 -->
+    <select id="findPartnerEvents" resultType="com.popcon.entry.dto.EntryRows$PartnerEventRow">
+        SELECT e.event_id, e.title, e.category, e.sale_type, e.status, e.start_date, e.end_date,
+               e.poster_url, e.reject_reason, e.created_at, e.approved_at,
+               (SELECT t.ticketing_id FROM ticketing t WHERE t.event_id = e.event_id LIMIT 1) AS ticketing_id,
+               (SELECT COUNT(*) FROM event_schedule s WHERE s.event_id = e.event_id) AS schedule_count,
+               (SELECT CAST(SUM(tt.total_qty) AS SIGNED) FROM entry_ticket_type tt WHERE tt.event_id = e.event_id) AS total_qty,
+               (SELECT CAST(SUM(tt.sold_qty) AS SIGNED) FROM entry_ticket_type tt WHERE tt.event_id = e.event_id) AS sold_qty
+          FROM event e
+         WHERE e.owner_member_id = #{ownerId}
+         ORDER BY e.created_at DESC, e.event_id DESC
+         LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countPartnerEvents" resultType="long">
+        SELECT COUNT(*) FROM event WHERE owner_member_id = #{ownerId}
+    </select>
+
+    <sql id="entryReviewScope">
+        e.source = 'INTERNAL' AND e.sale_type = 'ENTRY' AND e.status = #{status}
+    </sql>
+
+    <!-- 컬럼 순서 = EntryReviewRow 생성자 순서 -->
+    <select id="findEntryReviewPage" resultType="com.popcon.entry.dto.EntryRows$EntryReviewRow">
+        SELECT e.event_id, e.title, e.category, e.status, m.nickname AS organizer,
+               v.name AS venue, v.address, e.description, e.poster_url,
+               e.start_date, e.end_date, e.booking_opens_at, e.booking_closes_at, e.min_price, e.max_per_member,
+               (SELECT COUNT(*) FROM event_schedule s WHERE s.event_id = e.event_id) AS schedule_count,
+               (SELECT CAST(SUM(tt.total_qty) AS SIGNED) FROM entry_ticket_type tt WHERE tt.event_id = e.event_id) AS total_qty,
+               e.created_at, e.approved_at, e.reject_reason
+          FROM event e
+          LEFT JOIN member m ON m.member_id = e.owner_member_id
+          LEFT JOIN venue v ON v.venue_id = e.venue_id
+         WHERE <include refid="entryReviewScope"/>
+         ORDER BY e.event_id DESC
+         LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countEntryReview" resultType="long">
+        SELECT COUNT(*) FROM event e WHERE <include refid="entryReviewScope"/>
+    </select>
+
+    <sql id="pendingEntry">
+        e.event_id = #{eventId} AND e.source = 'INTERNAL' AND e.sale_type = 'ENTRY' AND e.status = 'PENDING'
+    </sql>
+
+    <update id="approveEntry">
+        UPDATE event e
+           SET e.status = 'APPROVED', e.approved_at = #{approvedAt}, e.reject_reason = NULL
+         WHERE <include refid="pendingEntry"/>
+    </update>
+
+    <update id="rejectEntry">
+        UPDATE event e
+           SET e.status = 'REJECTED', e.reject_reason = #{reason}, e.approved_at = NULL
+         WHERE <include refid="pendingEntry"/>
+    </update>
+
+    <select id="findOwner" resultType="long">
+        SELECT owner_member_id FROM event WHERE event_id = #{eventId}
+    </select>
+</mapper>

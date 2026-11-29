@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.review.mapper.ReviewMapper">
+
+    <sql id="reviewColumns">
+        review_id, event_id, member_id, ticket_id, rating, content, status
+    </sql>
+
+    <select id="findVisiblePage" resultType="com.popcon.review.dto.ReviewRow">
+        SELECT r.review_id, r.member_id, m.nickname, r.rating, r.content,
+               (r.ticket_id IS NOT NULL) AS verified, r.created_at, r.updated_at
+          FROM review r
+          JOIN member m ON m.member_id = r.member_id
+         WHERE r.event_id = #{eventId}
+           AND r.status = 'VISIBLE'
+         ORDER BY r.created_at DESC, r.review_id DESC
+         LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="summarize" resultType="com.popcon.review.dto.ReviewSummary">
+        SELECT COUNT(*) AS review_count, AVG(rating) AS average_rating
+          FROM review
+         WHERE event_id = #{eventId}
+           AND status = 'VISIBLE'
+    </select>
+
+    <select id="findById" resultType="com.popcon.review.domain.Review">
+        SELECT <include refid="reviewColumns"/>
+          FROM review
+         WHERE review_id = #{reviewId}
+    </select>
+
+    <select id="findByMemberAndEvent" resultType="com.popcon.review.domain.Review">
+        SELECT <include refid="reviewColumns"/>
+          FROM review
+         WHERE member_id = #{memberId}
+           AND event_id = #{eventId}
+    </select>
+
+    <select id="findUsedTicketId" resultType="long">
+        SELECT ticket_id
+          FROM ticket
+         WHERE member_id = #{memberId}
+           AND event_id = #{eventId}
+           AND status = 'USED'
+         ORDER BY ticket_id
+         LIMIT 1
+    </select>
+
+    <select id="countConfirmedBookings" resultType="long">
+        SELECT (SELECT COUNT(*)
+                  FROM ticket
+                 WHERE member_id = #{memberId}
+                   AND event_id = #{eventId}
+                   AND status IN ('ISSUED', 'TRANSFERRING', 'USED'))
+             + (SELECT COUNT(*)
+                  FROM entry_hold h
+                  JOIN entry_ticket_type t ON t.ticket_type_id = h.ticket_type_id
+                 WHERE h.member_id = #{memberId}
+                   AND t.event_id = #{eventId}
+                   AND h.status = 'CONFIRMED')
+    </select>
+
+    <insert id="insert">
+        INSERT INTO review (event_id, member_id, ticket_id, rating, content)
+        VALUES (#{eventId}, #{memberId}, #{ticketId}, #{rating}, #{content})
+    </insert>
+
+    <update id="revive">
+        UPDATE review
+           SET status = 'VISIBLE', ticket_id = #{ticketId}, rating = #{rating}, content = #{content},
+               report_count = 0, created_at = CURRENT_TIMESTAMP
+         WHERE review_id = #{reviewId}
+           AND member_id = #{memberId}
+           AND status = 'DELETED'
+    </update>
+
+    <update id="update">
+        UPDATE review
+           SET rating = #{rating}, content = #{content}
+         WHERE review_id = #{reviewId}
+           AND member_id = #{memberId}
+           AND status = 'VISIBLE'
+    </update>
+
+    <update id="softDelete">
+        UPDATE review
+           SET status = 'DELETED'
+         WHERE review_id = #{reviewId}
+           AND member_id = #{memberId}
+           AND status = 'VISIBLE'
+    </update>
+
+    <update id="increaseReportCount">
+        UPDATE review
+           SET report_count = report_count + 1
+         WHERE review_id = #{reviewId}
+    </update>
+
+    <update id="hide">
+        UPDATE review
+           SET status = 'HIDDEN'
+         WHERE review_id = #{reviewId}
+           AND status = 'VISIBLE'
+    </update>
+</mapper>

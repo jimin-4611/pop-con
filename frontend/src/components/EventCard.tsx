@@ -9,6 +9,8 @@ interface EventCardProps {
   onToggleLike?: (e: React.MouseEvent) => void;
   onBookGroup?: (e: React.MouseEvent) => void;
   walkingDistance?: string;
+  /** [S] 통합 검색: 검색어 부분을 강조한 제목. 없으면 event.title */
+  titleNode?: React.ReactNode;
 }
 
 export const EventCard: React.FC<EventCardProps> = ({
@@ -18,6 +20,7 @@ export const EventCard: React.FC<EventCardProps> = ({
   onToggleLike,
   onBookGroup,
   walkingDistance,
+  titleNode,
 }) => {
   return (
     <div
@@ -105,7 +108,7 @@ export const EventCard: React.FC<EventCardProps> = ({
           </div>
 
           <h3 className="font-black text-sm sm:text-base text-stone-900 leading-snug group-hover:text-stone-700 transition-colors line-clamp-1">
-            {event.title}
+            {titleNode ?? event.title}
           </h3>
 
           {event.date && (
