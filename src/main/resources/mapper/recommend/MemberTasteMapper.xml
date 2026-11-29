@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.recommend.mapper.MemberTasteMapper">
+
+    <select id="findByMember" resultType="com.popcon.recommend.mapper.MemberTasteMapper$TasteRow">
+        SELECT taste_type, taste_key, score
+          FROM member_taste
+         WHERE member_id = #{memberId}
+         ORDER BY taste_type, score DESC, taste_key
+    </select>
+
+    <insert id="addScore">
+        INSERT INTO member_taste (member_id, taste_type, taste_key, score)
+        VALUES (#{memberId}, #{tasteType}, #{tasteKey}, #{delta})
+        ON DUPLICATE KEY UPDATE score = score + #{delta}
+    </insert>
+
+</mapper>
