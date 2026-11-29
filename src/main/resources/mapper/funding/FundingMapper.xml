@@ -1,0 +1,366 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [F] 펀딩. 레코드 생성자 순서대로 컬럼을 고른다. 값은 모두 #{} 바인딩, 정렬은 <choose> 허용 목록으로만 -->
+<mapper namespace="com.popcon.funding.mapper.FundingMapper">
+
+    <!-- 화면 표시 단계: OPEN을 시각으로 나눈다 (FundingCodes.PHASE_*) -->
+    <sql id="phase">
+        CASE WHEN f.status = 'OPEN' AND f.starts_at &gt; #{now} THEN 'UPCOMING'
+             WHEN f.status = 'OPEN' AND f.ends_at &lt;= #{now} THEN 'CLOSING'
+             WHEN f.status = 'OPEN' THEN 'ONGOING'
+             ELSE f.status END
+    </sql>
+
+    <sql id="cardColumns">
+        f.funding_id, f.type_code, t.name AS type_name, f.title, f.summary, f.image_url, f.goal_amount,
+        f.pledged_amount, f.backer_count, f.wish_count, f.starts_at, f.ends_at, f.status,
+        <include refid="phase"/> AS phase,
+        f.event_id, e.title AS event_title, m.nickname AS creator_nickname
+    </sql>
+
+    <sql id="cardFrom">
+          FROM funding f
+          JOIN funding_type t ON t.type_code = f.type_code
+          JOIN member m ON m.member_id = f.creator_member_id
+          LEFT JOIN event e ON e.event_id = f.event_id
+    </sql>
+
+    <sql id="publicWhere">
+         WHERE f.status IN ('OPEN', 'SUCCEEDED', 'FAILED')
+        <if test="typeCode != null">
+           AND f.type_code = #{typeCode}
+        </if>
+        <if test="eventId != null">
+           AND f.event_id = #{eventId}
+        </if>
+        <choose>
+            <when test="state == 'ONGOING'">
+               AND f.status = 'OPEN' AND f.starts_at &lt;= #{now} AND f.ends_at &gt; #{now}
+            </when>
+            <when test="state == 'UPCOMING'">
+               AND f.status = 'OPEN' AND f.starts_at &gt; #{now}
+            </when>
+            <when test="state == 'CLOSED'">
+               AND (f.status IN ('SUCCEEDED', 'FAILED') OR f.ends_at &lt;= #{now})
+            </when>
+        </choose>
+    </sql>
+
+    <select id="findMemberState" resultType="com.popcon.funding.mapper.FundingMapper$MemberState">
+        SELECT m.role, m.status, m.email_verified,
+               EXISTS (SELECT 1 FROM member_partner_type p
+                        WHERE p.member_id = m.member_id AND p.partner_type = 'ORGANIZER') AS organizer
+          FROM member m
+         WHERE m.member_id = #{memberId}
+    </select>
+
+    <select id="findActiveTypes" resultType="com.popcon.funding.dto.FundingDtos$FundingTypeView">
+        SELECT type_code, name, description FROM funding_type WHERE active = 1 ORDER BY sort_order, type_code
+    </select>
+
+    <select id="countActiveType" resultType="int">
+        SELECT COUNT(*) FROM funding_type WHERE type_code = #{typeCode} AND active = 1
+    </select>
+
+    <!-- EventMapper의 공개 조건과 같다 (승인·종료 행사, 수집 행사는 PENDING도 공개) -->
+    <select id="findVisibleEventTitle" resultType="string">
+        SELECT title
+          FROM event
+         WHERE event_id = #{eventId}
+           AND (status IN ('APPROVED', 'ENDED') OR (source IN ('API', 'CRAWL') AND status = 'PENDING'))
+    </select>
+
+    <select id="findPublicPage" resultType="com.popcon.funding.dto.FundingDtos$FundingCard">
+        SELECT <include refid="cardColumns"/>
+        <include refid="cardFrom"/>
+        <include refid="publicWhere"/>
+        <choose>
+            <when test="sort == 'LATEST'">
+         ORDER BY f.funding_id DESC
+            </when>
+            <when test="sort == 'POPULAR'">
+         ORDER BY f.backer_count DESC, f.funding_id DESC
+            </when>
+            <otherwise>
+         ORDER BY (f.status = 'OPEN' AND f.ends_at &gt; #{now}) DESC, f.ends_at ASC, f.funding_id DESC
+            </otherwise>
+        </choose>
+         LIMIT #{page.size} OFFSET #{page.offset}
+    </select>
+
+    <select id="countPublic" resultType="long">
+        SELECT COUNT(*) FROM funding f
+        <include refid="publicWhere"/>
+    </select>
+
+    <select id="findCard" resultType="com.popcon.funding.dto.FundingDtos$FundingCard">
+        SELECT <include refid="cardColumns"/>
+        <include refid="cardFrom"/>
+         WHERE f.funding_id = #{fundingId}
+    </select>
+
+    <select id="findDescription" resultType="string">
+        SELECT description FROM funding WHERE funding_id = #{fundingId}
+    </select>
+
+    <sql id="rowColumns">
+        funding_id, type_code, creator_member_id, event_id, title, goal_amount, pledged_amount, backer_count,
+        starts_at, ends_at, status, version
+    </sql>
+
+    <select id="findById" resultType="com.popcon.funding.mapper.FundingMapper$FundingRow">
+        SELECT <include refid="rowColumns"/> FROM funding WHERE funding_id = #{fundingId}
+    </select>
+
+    <select id="lockById" resultType="com.popcon.funding.mapper.FundingMapper$FundingRow">
+        SELECT <include refid="rowColumns"/> FROM funding WHERE funding_id = #{fundingId} FOR UPDATE
+    </select>
+
+    <select id="findEditRow" resultType="com.popcon.funding.mapper.FundingMapper$EditRow">
+        SELECT f.funding_id, f.type_code, f.event_id, e.title AS event_title, f.title, f.summary, f.description,
+               f.image_url, f.goal_amount, f.pledged_amount, f.backer_count, f.starts_at, f.ends_at, f.status,
+               <include refid="phase"/> AS phase,
+               f.reject_reason, f.version, m.nickname AS creator_nickname, f.creator_member_id
+          FROM funding f
+          JOIN member m ON m.member_id = f.creator_member_id
+          LEFT JOIN event e ON e.event_id = f.event_id
+         WHERE f.funding_id = #{fundingId}
+    </select>
+
+    <select id="findRewards" resultType="com.popcon.funding.dto.FundingDtos$RewardView">
+        SELECT reward_id, name, description, price, total_qty, sold_qty, max_per_member
+          FROM funding_reward
+         WHERE funding_id = #{fundingId}
+         ORDER BY sort_order, reward_id
+    </select>
+
+    <select id="findBuses" resultType="com.popcon.funding.dto.FundingDtos$BusView">
+        SELECT bus_id, route_name, departure_place, departure_at, return_at, total_seats, sold_seats,
+               min_passengers, status
+          FROM funding_bus
+         WHERE funding_id = #{fundingId}
+         ORDER BY departure_at, bus_id
+    </select>
+
+    <select id="findAd" resultType="com.popcon.funding.dto.FundingDtos$AdView">
+        SELECT ad_place, ad_starts_on, ad_ends_on, design_url, status FROM funding_ad WHERE funding_id = #{fundingId}
+    </select>
+
+    <select id="countRewards" resultType="int">
+        SELECT COUNT(*) FROM funding_reward WHERE funding_id = #{fundingId}
+    </select>
+
+    <select id="countBuses" resultType="int">
+        SELECT COUNT(*) FROM funding_bus WHERE funding_id = #{fundingId}
+    </select>
+
+    <!-- ===== 관계자 등록·수정 ===== -->
+
+    <insert id="insertFunding" useGeneratedKeys="true" keyProperty="fundingId" keyColumn="funding_id">
+        INSERT INTO funding (type_code, creator_member_id, event_id, title, summary, description, image_url,
+                             goal_amount, starts_at, ends_at, status)
+        VALUES (#{typeCode}, #{creatorMemberId}, #{eventId}, #{title}, #{summary}, #{description}, #{imageUrl},
+                #{goalAmount}, #{startsAt}, #{endsAt}, 'DRAFT')
+    </insert>
+
+    <!-- ③ 낙관적 락 -->
+    <update id="updateFunding">
+        UPDATE funding
+           SET type_code = #{typeCode}, event_id = #{eventId}, title = #{title}, summary = #{summary},
+               description = #{description}, image_url = #{imageUrl}, goal_amount = #{goalAmount},
+               starts_at = #{startsAt}, ends_at = #{endsAt}, version = version + 1
+         WHERE funding_id = #{fundingId}
+           AND creator_member_id = #{memberId}
+           AND version = #{version}
+           AND status IN ('DRAFT', 'REJECTED')
+    </update>
+
+    <insert id="insertRewards">
+        INSERT INTO funding_reward (funding_id, name, description, price, total_qty, max_per_member, sort_order)
+        VALUES
+        <foreach collection="rewards" item="r" index="i" separator=",">
+            (#{fundingId}, #{r.name}, #{r.description}, #{r.price}, #{r.totalQty}, #{r.maxPerMember}, #{i})
+        </foreach>
+    </insert>
+
+    <insert id="insertBuses">
+        INSERT INTO funding_bus (funding_id, route_name, departure_place, departure_at, return_at, total_seats,
+                                 min_passengers)
+        VALUES
+        <foreach collection="buses" item="b" separator=",">
+            (#{fundingId}, #{b.routeName}, #{b.departurePlace}, #{b.departureAt}, #{b.returnAt}, #{b.totalSeats},
+             #{b.minPassengers})
+        </foreach>
+    </insert>
+
+    <insert id="insertAd">
+        INSERT INTO funding_ad (funding_id, ad_place, ad_starts_on, ad_ends_on, design_url)
+        VALUES (#{fundingId}, #{ad.adPlace}, #{ad.adStartsOn}, #{ad.adEndsOn}, #{ad.designUrl})
+    </insert>
+
+    <!-- 모집 전(DRAFT/REJECTED)에만 부른다. 후원이 있으면 FK(RESTRICT)가 막는다 -->
+    <delete id="deleteRewards">
+        DELETE FROM funding_reward WHERE funding_id = #{fundingId}
+    </delete>
+
+    <delete id="deleteBuses">
+        DELETE FROM funding_bus WHERE funding_id = #{fundingId}
+    </delete>
+
+    <delete id="deleteAd">
+        DELETE FROM funding_ad WHERE funding_id = #{fundingId}
+    </delete>
+
+    <update id="submit">
+        UPDATE funding
+           SET status = 'PENDING', reject_reason = NULL, version = version + 1
+         WHERE funding_id = #{fundingId}
+           AND creator_member_id = #{memberId}
+           AND version = #{version}
+           AND status IN ('DRAFT', 'REJECTED')
+           AND ends_at &gt; #{now}
+    </update>
+
+    <update id="markCancelled">
+        UPDATE funding
+           SET status = 'CANCELLED', version = version + 1
+         WHERE funding_id = #{fundingId} AND status IN ('DRAFT', 'PENDING', 'REJECTED', 'OPEN')
+    </update>
+
+    <select id="findByCreator" resultType="com.popcon.funding.dto.FundingDtos$PartnerFundingRow">
+        SELECT f.funding_id, f.type_code, t.name AS type_name, f.title, f.status,
+               <include refid="phase"/> AS phase,
+               f.goal_amount, f.pledged_amount, f.backer_count, f.starts_at, f.ends_at, f.reject_reason,
+               f.created_at
+          FROM funding f
+          JOIN funding_type t ON t.type_code = f.type_code
+         WHERE f.creator_member_id = #{memberId}
+         ORDER BY f.funding_id DESC
+         LIMIT #{page.size} OFFSET #{page.offset}
+    </select>
+
+    <select id="countByCreator" resultType="long">
+        SELECT COUNT(*) FROM funding WHERE creator_member_id = #{memberId}
+    </select>
+
+    <!-- ===== 관리자 심사 ===== -->
+
+    <select id="findForReview" resultType="com.popcon.funding.dto.FundingDtos$AdminFundingRow">
+        SELECT f.funding_id, t.name AS type_name, f.title, f.summary, m.nickname AS creator_nickname,
+               e.title AS event_title, f.goal_amount, f.starts_at, f.ends_at, f.status, f.reject_reason,
+               f.created_at,
+               (SELECT COUNT(*) FROM funding_reward r WHERE r.funding_id = f.funding_id) AS reward_count,
+               (SELECT COUNT(*) FROM funding_bus b WHERE b.funding_id = f.funding_id) AS bus_count
+          FROM funding f
+          JOIN funding_type t ON t.type_code = f.type_code
+          JOIN member m ON m.member_id = f.creator_member_id
+          LEFT JOIN event e ON e.event_id = f.event_id
+         WHERE f.status = #{status}
+         ORDER BY f.updated_at ASC, f.funding_id ASC
+         LIMIT #{page.size} OFFSET #{page.offset}
+    </select>
+
+    <select id="countForReview" resultType="long">
+        SELECT COUNT(*) FROM funding WHERE status = #{status}
+    </select>
+
+    <update id="approve">
+        UPDATE funding
+           SET status = 'OPEN', reject_reason = NULL, version = version + 1
+         WHERE funding_id = #{fundingId} AND status = 'PENDING' AND ends_at &gt; #{now}
+    </update>
+
+    <update id="reject">
+        UPDATE funding
+           SET status = 'REJECTED', reject_reason = #{reason}, version = version + 1
+         WHERE funding_id = #{fundingId} AND status = 'PENDING'
+    </update>
+
+    <!-- ===== 후원 금액: 조건부 UPDATE 한 번 (AGENTS.md 4장 ②) ===== -->
+
+    <update id="addPledged">
+        UPDATE funding
+           SET pledged_amount = pledged_amount + #{amount}, backer_count = backer_count + 1
+         WHERE funding_id = #{fundingId}
+           AND status = 'OPEN' AND starts_at &lt;= #{now} AND ends_at &gt; #{now}
+    </update>
+
+    <update id="subtractPledged">
+        UPDATE funding
+           SET pledged_amount = pledged_amount - #{amount}, backer_count = backer_count - 1
+         WHERE funding_id = #{fundingId}
+           AND status = 'OPEN' AND ends_at &gt; #{now}
+           AND pledged_amount &gt;= #{amount} AND backer_count &gt;= 1
+    </update>
+
+    <!-- ===== 정산 ===== -->
+
+    <select id="findDueFundingIds" resultType="long">
+        SELECT funding_id FROM funding
+         WHERE status = 'OPEN' AND ends_at &lt;= #{now}
+         ORDER BY ends_at, funding_id
+         LIMIT #{limit}
+    </select>
+
+    <update id="closeFunding">
+        UPDATE funding
+           SET status = CASE WHEN pledged_amount &gt;= goal_amount THEN 'SUCCEEDED' ELSE 'FAILED' END
+         WHERE funding_id = #{fundingId} AND status = 'OPEN' AND ends_at &lt;= #{now}
+    </update>
+
+    <!-- sold_seats에는 결제 대기(PENDING) 좌석도 들어 있어서 결제 확정 좌석만 센다 -->
+    <update id="settleBuses">
+        UPDATE funding_bus b
+           SET b.status = CASE
+                   WHEN (SELECT COALESCE(SUM(p.qty), 0) FROM funding_pledge p
+                          WHERE p.bus_id = b.bus_id AND p.status = 'PLEDGED') &gt;= b.min_passengers
+                   THEN 'CONFIRMED' ELSE 'CANCELLED' END
+         WHERE b.funding_id = #{fundingId} AND b.status = 'OPEN'
+    </update>
+
+    <update id="cancelOpenBuses">
+        UPDATE funding_bus SET status = 'CANCELLED' WHERE funding_id = #{fundingId} AND status = 'OPEN'
+    </update>
+
+    <select id="findCancelledBusIds" resultType="long">
+        SELECT bus_id FROM funding_bus WHERE funding_id = #{fundingId} AND status = 'CANCELLED' ORDER BY bus_id
+    </select>
+
+    <!-- ===== 찜 ===== -->
+
+    <insert id="insertWish">
+        INSERT IGNORE INTO funding_wish (member_id, funding_id) VALUES (#{memberId}, #{fundingId})
+    </insert>
+
+    <delete id="deleteWish">
+        DELETE FROM funding_wish WHERE member_id = #{memberId} AND funding_id = #{fundingId}
+    </delete>
+
+    <update id="incrementWish">
+        UPDATE funding SET wish_count = wish_count + 1 WHERE funding_id = #{fundingId}
+    </update>
+
+    <update id="decrementWish">
+        UPDATE funding SET wish_count = wish_count - 1 WHERE funding_id = #{fundingId} AND wish_count &gt; 0
+    </update>
+
+    <select id="countWish" resultType="int">
+        SELECT COUNT(*) FROM funding_wish WHERE member_id = #{memberId} AND funding_id = #{fundingId}
+    </select>
+
+    <select id="findWishedPage" resultType="com.popcon.funding.dto.FundingDtos$FundingCard">
+        SELECT <include refid="cardColumns"/>
+        <include refid="cardFrom"/>
+          JOIN funding_wish w ON w.funding_id = f.funding_id AND w.member_id = #{memberId}
+         WHERE f.status IN ('OPEN', 'SUCCEEDED', 'FAILED', 'CANCELLED')
+         ORDER BY w.created_at DESC, f.funding_id DESC
+         LIMIT #{page.size} OFFSET #{page.offset}
+    </select>
+
+    <select id="countWished" resultType="long">
+        SELECT COUNT(*)
+          FROM funding_wish w
+          JOIN funding f ON f.funding_id = w.funding_id
+         WHERE w.member_id = #{memberId} AND f.status IN ('OPEN', 'SUCCEEDED', 'FAILED', 'CANCELLED')
+    </select>
+</mapper>

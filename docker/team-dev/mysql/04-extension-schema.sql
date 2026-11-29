@@ -946,3 +946,22 @@ INSERT IGNORE INTO funding_type (type_code, name, description, sort_order) VALUE
   ('AD', '응원 광고', '생일·데뷔 기념 지하철·옥외 광고', 2),
   ('GOODS', '굿즈 제작', '팬이 함께 만드는 비공식 굿즈', 3),
   ('ETC', '기타', '그 밖의 팬 프로젝트', 9);
+
+-- =====================================================================
+-- [F] 펀딩 추가 (feature/F-funding). 위 6장 펀딩 테이블을 고친다. 이 구역은 펀딩 담당만 고친다.
+-- 후원은 "선점(PENDING) → 결제 확정(PLEDGED)" 두 단계다. 선점할 때 리워드 수량·버스 좌석을 조건부 UPDATE로 잡고,
+-- 시간 안에 결제하지 않으면 EXPIRED로 바꾸며 수량을 돌려준다 (AGENTS.md 4장 ②).
+-- TODO(확인 필요): 결제 서버(payment.order_type)에 FUNDING이 없어 지금은 테스트 확정 API로 PLEDGED를 만든다.
+--                  결제 서버에 FUNDING 주문 유형이 생기면 확정은 결제 결과 메시지로 옮긴다.
+-- =====================================================================
+
+ALTER TABLE funding_pledge DROP CHECK chk_funding_pledge_status;
+
+ALTER TABLE funding_pledge
+  MODIFY status VARCHAR(10) NOT NULL DEFAULT 'PENDING'
+      COMMENT 'PENDING(선점, 결제 대기) / PLEDGED(후원, 결제 완료) / EXPIRED(결제 시간 초과로 수량 반환) / CANCELLED(마감 전 취소, 환불) / REFUNDED(펀딩 실패·취소로 환불)',
+  ADD COLUMN hold_expires_at DATETIME NULL COMMENT '선점(PENDING) 만료 시각. 지나면 EXPIRED로 바꾸고 수량을 돌려준다' AFTER status,
+  ADD COLUMN pledged_at DATETIME NULL COMMENT '결제 확정(PLEDGED) 시각' AFTER hold_expires_at,
+  ADD KEY idx_funding_pledge_hold (status, hold_expires_at),
+  ADD CONSTRAINT chk_funding_pledge_status CHECK (status IN ('PENDING', 'PLEDGED', 'EXPIRED', 'CANCELLED', 'REFUNDED')),
+  ADD CONSTRAINT chk_funding_pledge_hold CHECK (status <> 'PENDING' OR hold_expires_at IS NOT NULL);
