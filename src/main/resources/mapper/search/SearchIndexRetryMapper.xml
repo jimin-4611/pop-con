@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.search.mapper.SearchIndexRetryMapper">
+
+    <insert id="insert">
+        INSERT INTO search_index_retry (event_id, action, status, attempt_count, last_error, next_retry_at)
+        VALUES (#{eventId}, #{action}, 'PENDING', 1, #{lastError}, #{nextRetryAt})
+    </insert>
+
+    <update id="updatePending">
+        UPDATE search_index_retry
+           SET action = #{action}, last_error = #{lastError}
+         WHERE event_id = #{eventId}
+           AND status = 'PENDING'
+    </update>
+
+    <select id="findDue" resultType="com.popcon.search.dto.SearchIndexRetry">
+        SELECT retry_id, event_id, action, attempt_count
+          FROM search_index_retry
+         WHERE status = 'PENDING'
+           AND next_retry_at &lt;= #{now}
+         ORDER BY next_retry_at ASC, retry_id ASC
+         LIMIT #{limit}
+    </select>
+
+    <update id="markDone">
+        UPDATE search_index_retry
+           SET status = 'DONE'
+         WHERE retry_id = #{retryId}
+           AND status = 'PENDING'
+    </update>
+
+    <update id="markFailed">
+        UPDATE search_index_retry
+           SET status = #{status},
+               attempt_count = attempt_count + 1,
+               last_error = #{lastError},
+               next_retry_at = #{nextRetryAt}
+         WHERE retry_id = #{retryId}
+           AND status = 'PENDING'
+    </update>
+</mapper>

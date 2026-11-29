@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.search.mapper.SearchEventMapper">
+
+    <!-- [S] 색인 한 줄. 컬럼 순서 = EventIndexRow 생성자 순서 -->
+    <sql id="indexColumns">
+        e.event_id, e.title, e.category, g.name AS genre_name, e.sale_type,
+        e.start_date, e.end_date, v.name AS venue_name, v.address AS venue_address,
+        e.organizer_name,
+        (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/>) AS visible,
+        e.updated_at
+    </sql>
+
+    <sql id="indexJoins">
+          FROM event e
+          LEFT JOIN venue v ON v.venue_id = e.venue_id
+          LEFT JOIN genre g ON g.genre_id = e.genre_id
+    </sql>
+
+    <select id="findVisibleIndexRows" resultType="com.popcon.search.dto.EventIndexRow">
+        SELECT <include refid="indexColumns"/>
+        <include refid="indexJoins"/>
+         WHERE <include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/>
+           AND e.event_id &gt; #{afterId}
+         ORDER BY e.event_id ASC
+         LIMIT #{limit}
+    </select>
+
+    <select id="findChangedIndexRows" resultType="com.popcon.search.dto.EventIndexRow">
+        SELECT <include refid="indexColumns"/>
+        <include refid="indexJoins"/>
+         WHERE (e.updated_at &gt; #{since}
+                OR (e.updated_at = #{since} AND e.event_id &gt; #{afterId}))
+         ORDER BY e.updated_at ASC, e.event_id ASC
+         LIMIT #{limit}
+    </select>
+
+    <select id="findIndexRow" resultType="com.popcon.search.dto.EventIndexRow">
+        SELECT <include refid="indexColumns"/>
+        <include refid="indexJoins"/>
+         WHERE e.event_id = #{eventId}
+    </select>
+
+    <select id="findTags" resultType="com.popcon.search.dto.EventTagRow">
+        SELECT event_id, tag
+          FROM event_tag
+         WHERE event_id IN
+        <foreach collection="eventIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY event_id, tag
+    </select>
+
+    <select id="findCardsByIds" resultType="com.popcon.event.dto.EventCard">
+        SELECT <include refid="com.popcon.event.mapper.EventMapper.cardColumns"/>
+        <include refid="com.popcon.event.mapper.EventMapper.cardJoins"/>
+         WHERE <include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/>
+           AND e.end_date &gt;= #{today}
+           AND e.event_id IN
+        <foreach collection="eventIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+</mapper>
