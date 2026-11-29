@@ -5,6 +5,7 @@ import {
   Info, AlertCircle, ChevronRight, ChevronDown, ChevronUp, Bell, Copy, ExternalLink,
 } from 'lucide-react';
 import { EventDetailDto, badgeColors, fetchEventDetail } from '../api/events';
+import { EventExtrasSection } from './EventExtrasSection';
 
 /**
  * [C-05] 행사 상세 페이지.
@@ -583,6 +584,9 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
           </div>
         </div>
       </div>
+
+      {/* [E-03] 관련 상품 · [B-03] 근처 숙소 (데이터가 없으면 숨김) */}
+      <EventExtrasSection eventId={event.id} />
     </div>
   );
 };

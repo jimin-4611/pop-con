@@ -19,11 +19,12 @@ import {
   Sparkles,
   Shield,
   ExternalLink,
-  Menu
+  Menu,
+  BedDouble
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
 
-export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch' | 'admin' | 'partner' | 'my-tickets' | 'checkin';
+export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch' | 'admin' | 'partner' | 'my-tickets' | 'checkin' | 'my-stays';
 
 interface NavbarProps {
   activeTab: MainNavTab;
@@ -314,6 +315,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                       >
                         <Heart className="w-3.5 h-3.5 text-rose-500" />
                         <span>관심 행사 찜 ({wishlistCount})</span>
+                      </button>
+                      {/* [B-04][E-04] 내 숙소 예약 · 찜한 상품 */}
+                      <button
+                        onClick={() => {
+                          handleNavigate('my-stays');
+                          setUserMenuOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-stone-100 flex items-center gap-2 font-bold text-stone-700 cursor-pointer"
+                      >
+                        <BedDouble className="w-3.5 h-3.5 text-sky-600" />
+                        <span>숙소 예약 · 찜한 상품</span>
                       </button>
                       <button
                         onClick={() => {

@@ -14,6 +14,7 @@ import { GroupBookingRoom } from './components/GroupBookingRoom';
 import { BookingSuccessModal } from './components/BookingSuccessModal';
 import { BookingFlowModal } from './components/BookingFlowModal';
 import { MyTicketsPage } from './components/MyTicketsPage';
+import { MyStaysPage } from './components/MyStaysPage';
 import { TicketCheckinPage } from './components/TicketCheckinPage';
 import { MobileTicketModal } from './components/MobileTicketModal';
 import { CultureRecipe } from './components/CultureRecipe';
@@ -172,7 +173,7 @@ export default function Home() {
         pendingEventRef.current = { id: String(savedEventId), booking: savedBooking };
       } else if (
         tabParam &&
-        ['explore', 'calendar', 'map', 'ticketing', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch', 'admin', 'partner', 'my-tickets', 'checkin'].includes(tabParam)
+        ['explore', 'calendar', 'map', 'ticketing', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch', 'admin', 'partner', 'my-tickets', 'checkin', 'my-stays'].includes(tabParam)
       ) {
         setActiveTab(tabParam);
         if (tabParam === 'ticketing' || tabParam === 'checkin') setTicketingId(params.get('ticketingId'));
@@ -203,7 +204,7 @@ export default function Home() {
       setBookingFlowEvent(null);
       if (!tb) {
         setActiveTab('explore');
-      } else if (['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'my-tickets', 'checkin'].includes(tb)) {
+      } else if (['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'my-tickets', 'checkin', 'my-stays'].includes(tb)) {
         setActiveTab(tb);
       }
     };
@@ -793,6 +794,11 @@ export default function Home() {
         {activeTab === 'my-tickets' && !selectedEvent && (currentUser
           ? <MyTicketsPage />
           : <p className="rounded-xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-600">로그인하면 예매한 티켓을 볼 수 있어요.</p>)}
+
+        {/* [B-04][E-04] 내 숙소 예약 · 찜한 상품 */}
+        {activeTab === 'my-stays' && !selectedEvent && (currentUser
+          ? <MyStaysPage />
+          : <p className="rounded-xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-600">로그인하면 숙소 예약과 찜한 상품을 볼 수 있어요.</p>)}
 
         {/* [T-16] 관계자 검표 */}
         {activeTab === 'checkin' && !selectedEvent && ticketingId && (

@@ -1,26 +1,31 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { BadgeCheck, Building2, CalendarPlus, Clock, IdCard, Plus, RefreshCw, Store, XCircle } from 'lucide-react';
+import { BadgeCheck, BedDouble, Building2, CalendarPlus, Clock, IdCard, Plus, RefreshCw, ShoppingBag, Store, XCircle } from 'lucide-react';
 import { ApiError } from '../api/http';
 import { PartnerProfile, PartnerType, fetchPartnerProfile } from '../api/partner';
 import { CurrentUser } from '../types';
 import { formatPhone } from '../utils/phone';
+import { SellerPartnerPanel } from './SellerPartnerPanel';
+import { StayPartnerPanel } from './StayPartnerPanel';
 
 /**
  * 관계자 센터 ([M-08] 파트 1). 승인받은 관계자 유형과 소속 정보는 /api/partner/me 에서 온다.
  * 행사 등록은 '행사등록' 화면(EventRegistrationPage, /api/partner/ticketing)으로 보낸다.
  */
 
-type SectionId = 'profile' | 'events';
+type SectionId = 'profile' | 'events' | 'seller' | 'stay';
 
-const SECTIONS: { id: SectionId; label: string; icon: typeof Store }[] = [
+// [E-01][B-01] 판매 링크·숙소 메뉴는 그 유형을 승인받은 관계자에게만 보인다 (partnerType)
+const SECTIONS: { id: SectionId; label: string; icon: typeof Store; partnerType?: PartnerType }[] = [
   { id: 'events', label: '행사 등록', icon: CalendarPlus },
+  { id: 'seller', label: '판매 링크', icon: ShoppingBag, partnerType: 'SELLER' },
+  { id: 'stay', label: '숙소', icon: BedDouble, partnerType: 'STAY' },
   { id: 'profile', label: '내 관계자 정보', icon: IdCard },
 ];
 
-const TYPE_INFO: Record<PartnerType, { label: string; opens: string; ready: boolean }> = {
-  ORGANIZER: { label: '행사 주최', opens: '행사 등록', ready: true },
-  STAY: { label: '숙소', opens: '숙소 등록 (준비 중)', ready: false },
-  SELLER: { label: '판매처', opens: '판매 링크 등록 (준비 중)', ready: false },
+const TYPE_INFO: Record<PartnerType, { label: string; opens: string; ready: boolean; section: SectionId }> = {
+  ORGANIZER: { label: '행사 주최', opens: '행사 등록', ready: true, section: 'events' },
+  STAY: { label: '숙소', opens: '숙소 등록', ready: true, section: 'stay' },
+  SELLER: { label: '판매처', opens: '판매 링크 등록', ready: true, section: 'seller' },
 };
 
 function formatDate(value: string | null): string {
@@ -42,6 +47,7 @@ export function PartnerConsole({ user, onOpenRegistration }: { user: CurrentUser
   const [section, setSection] = useState<SectionId>('events');
   const [profile, setProfile] = useState<PartnerProfile | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
 
   const load = async () => {
     try {
@@ -96,6 +102,7 @@ export function PartnerConsole({ user, onOpenRegistration }: { user: CurrentUser
   }
 
   const canRegister = profile?.types.some((t) => t.partnerType === 'ORGANIZER') ?? false;
+  const hasType = (type: PartnerType) => profile?.types.some((t) => t.partnerType === type) ?? false;
 
   return (
     <section className="w-full space-y-4">
@@ -120,7 +127,7 @@ export function PartnerConsole({ user, onOpenRegistration }: { user: CurrentUser
       </div>
 
           <nav aria-label="관계자 메뉴" className="flex gap-1.5 overflow-x-auto bg-white border-2 border-stone-900 rounded-2xl p-1.5">
-            {SECTIONS.map(({ id, label, icon: Icon }) => (
+            {SECTIONS.filter((s) => !s.partnerType || hasType(s.partnerType)).map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
@@ -141,6 +148,17 @@ export function PartnerConsole({ user, onOpenRegistration }: { user: CurrentUser
               {loadError}
             </div>
           )}
+
+          {notice && (
+            <div role="status" className="flex items-start justify-between gap-2 px-4 py-3 rounded-2xl bg-emerald-50 border-2 border-emerald-300 text-sm font-bold text-emerald-900">
+              <span>{notice}</span>
+              <button type="button" onClick={() => setNotice('')} aria-label="알림 닫기" className="cursor-pointer"><XCircle className="w-4 h-4" /></button>
+            </div>
+          )}
+
+          {/* [E-01][E-02] 판매 링크, [B-01][B-02] 숙소 */}
+          {section === 'seller' && hasType('SELLER') && <SellerPartnerPanel onMessage={setNotice} />}
+          {section === 'stay' && hasType('STAY') && <StayPartnerPanel onMessage={setNotice} />}
 
           {section === 'events' && (
             <div className="space-y-3">
@@ -178,13 +196,13 @@ export function PartnerConsole({ user, onOpenRegistration }: { user: CurrentUser
                 {profile && profile.types.length === 0 && <p className="text-sm text-stone-500 py-3">승인받은 유형이 없습니다.</p>}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {profile?.types.map((type) => {
-                    const info = TYPE_INFO[type.partnerType] ?? { label: type.partnerType, opens: '-', ready: false };
+                    const info = TYPE_INFO[type.partnerType] ?? { label: type.partnerType, opens: '-', ready: false, section: 'profile' as SectionId };
                     return (
                       <div key={type.partnerType} className="p-3.5 rounded-2xl border-2 border-purple-800 bg-purple-50 text-purple-950">
                         <div className="text-base font-black">{info.label}</div>
                         <div className="text-[11px] font-mono mt-0.5">승인 {formatDate(type.approvedAt)}</div>
                         {info.ready ? (
-                          <button type="button" onClick={() => setSection('events')} className="mt-2 text-xs font-black underline cursor-pointer">
+                          <button type="button" onClick={() => setSection(info.section)} className="mt-2 text-xs font-black underline cursor-pointer">
                             {info.opens} 하러 가기
                           </button>
                         ) : (
