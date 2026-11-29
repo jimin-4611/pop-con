@@ -81,6 +81,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/events/ai-search").authenticated()
                 // 행사 조회 (C, D 파트) - 비회원 공개
                 .requestMatchers(HttpMethod.GET, "/api/events/**", "/api/regions/**", "/api/ticketing").permitAll()
+                // [E-03] 상품 클릭 집계 후 외부 이동, [B-03] 숙소 상세·빈방·리뷰 조회 - 비회원 공개
+                .requestMatchers(HttpMethod.GET, "/api/products/*/go", "/api/stays/**").permitAll()
                 // 로그인·가입·이메일 인증 (M-01, M-02, M-10)
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/login", "/verify-email", "/error", "/favicon.ico").permitAll()

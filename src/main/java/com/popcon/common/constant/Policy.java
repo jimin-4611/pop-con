@@ -81,4 +81,40 @@ public final class Policy {
 
     /** [T-21] 지정 양도 수락·결제 기한 (시간). 양도 마감과 중 빠른 쪽 */
     public static final int TRANSFER_ACCEPT_HOURS = 24;
+
+    /*
+     * [E-01~E-04] 판매처 상품 링크.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    /** 상품 링크 1개에 연결할 수 있는 행사 수 */
+    public static final int SELLER_PRODUCT_MAX_EVENTS = 10;
+    /** 판매처 1곳이 등록할 수 있는 상품 링크 수 */
+    public static final int SELLER_PRODUCT_MAX = 100;
+    /** 행사 상세 "관련 상품"에 보여 줄 최대 개수 */
+    public static final int EVENT_PRODUCT_LIST_LIMIT = 12;
+    /** 판매처 화면의 일별 클릭 통계 기간 (일) */
+    public static final int SELLER_CLICK_STAT_DAYS = 30;
+
+    /*
+     * [B-01~B-06] 숙소.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    /** 숙소 예약 결제 제한 시간 (분). 지나면 예약이 만료되고 재고가 돌아간다 */
+    public static final int STAY_PAYMENT_MINUTES = 10;
+    /** 한 번에 예약할 수 있는 최대 박 수 */
+    public static final int STAY_MAX_NIGHTS = 7;
+    /** 한 번에 예약할 수 있는 최대 객실 수 */
+    public static final int STAY_MAX_ROOMS = 4;
+    /** 확정 예약 취소 기한: 체크인 이 일수 전 날까지 (1이면 전날까지 취소 가능, 체크인 당일은 불가). 결제 대기 예약은 언제든 취소 */
+    public static final int STAY_CANCEL_DEADLINE_DAYS = 1;
+    /** 예약 가능한 가장 먼 체크인 날짜 (오늘부터 일수). 관계자가 재고를 열 수 있는 범위와 같다 */
+    public static final int STAY_BOOKABLE_DAYS = 180;
+    /** 관계자가 한 번에 재고를 열 수 있는 날짜 수 */
+    public static final int STAY_INVENTORY_MAX_DAYS = 92;
+    /** 행사장 근처 숙소 반경 (km). 장소 좌표가 없으면 같은 시·군·구로 찾는다 */
+    public static final double STAY_NEARBY_RADIUS_KM = 5.0;
+    /** 행사 상세 "근처 숙소"에 보여 줄 최대 개수 */
+    public static final int STAY_NEARBY_LIMIT = 10;
+    /** 숙소 1곳의 사진 수 */
+    public static final int STAY_IMAGE_MAX = 10;
 }
