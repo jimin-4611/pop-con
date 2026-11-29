@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.notification.mapper.NotificationMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="notificationId">
+        INSERT INTO notification (member_id, type, title, body, link_url)
+        VALUES (#{memberId}, #{type}, #{title}, #{body}, #{linkUrl})
+    </insert>
+
+    <select id="findByMember" resultType="com.popcon.notification.domain.Notification">
+        SELECT notification_id, member_id, type, title, body, link_url, read_at, created_at
+          FROM notification
+         WHERE member_id = #{memberId}
+         ORDER BY notification_id DESC
+         LIMIT #{page.size} OFFSET #{page.offset}
+    </select>
+
+    <select id="countByMember" resultType="long">
+        SELECT COUNT(*) FROM notification WHERE member_id = #{memberId}
+    </select>
+
+    <select id="countUnread" resultType="long">
+        SELECT COUNT(*) FROM notification WHERE member_id = #{memberId} AND read_at IS NULL
+    </select>
+
+    <update id="markRead">
+        UPDATE notification
+           SET read_at = #{now}
+         WHERE notification_id = #{notificationId}
+           AND member_id = #{memberId}
+           AND read_at IS NULL
+    </update>
+
+    <update id="markAllRead">
+        UPDATE notification
+           SET read_at = #{now}
+         WHERE member_id = #{memberId}
+           AND read_at IS NULL
+    </update>
+
+</mapper>

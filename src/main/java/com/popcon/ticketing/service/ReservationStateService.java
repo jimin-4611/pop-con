@@ -130,7 +130,7 @@ public class ReservationStateService {
         if (!"PENDING".equals(reservation.status())) return;
         List<Long> seatIds = mapper.findItemSeatIds(reservation.reservationId(), "PENDING");
         mapper.lockSeatsByIds(seatIds);
-        seatReturn.returnHeldSeats(seatIds, reservation.memberId());
+        seatReturn.returnHeldSeats(reservation.eventId(), seatIds, reservation.memberId());
         mapper.updateItemStatus(reservation.reservationId(), "PENDING", to);
         mapper.updateReservationStatus(reservation.reservationId(), "PENDING", to);
         log.info("[T-08] 좌석 반환 orderId={} status={} seats={}", reservation.reservationId(), to, seatIds);

@@ -133,10 +133,12 @@ services:
       - "127.0.0.1:${POPCON_LT_MYSQL_PORT:-3309}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
-      # 스키마는 team-dev와 같은 파일(01~03)을 쓰고, 부하 테스트·체험 데이터(04, 06)만 더한다
+      # 스키마는 team-dev와 같은 파일(01~04)을 쓰고, 부하 테스트·체험 데이터(04-loadtest, 06)만 더한다
+      # 파일 이름순 실행: 04-extension-schema가 04-loadtest-seed보다 먼저 돈다
       - ./docker/team-dev/mysql/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./docker/team-dev/mysql/02-demo.sql:/docker-entrypoint-initdb.d/02-demo.sql:ro
       - ./docker/team-dev/mysql/03-ticketing-after-sale.sql:/docker-entrypoint-initdb.d/03-ticketing-after-sale.sql:ro
+      - ./docker/team-dev/mysql/04-extension-schema.sql:/docker-entrypoint-initdb.d/04-extension-schema.sql:ro
       - ./docker/loadtest/mysql/04-loadtest-seed.sql:/docker-entrypoint-initdb.d/04-loadtest-seed.sql:ro
       - ./docker/loadtest/mysql/06-trial-seed.sql:/docker-entrypoint-initdb.d/06-trial-seed.sql:ro
     healthcheck:
