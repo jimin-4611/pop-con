@@ -24,6 +24,15 @@ services:
       # [S] 자연어 검색 (값은 각자 .env에만. 비우면 일반 키워드 검색)
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
+      # [M-09] 소셜 로그인 (값은 각자 .env에만. 비우면 그 버튼은 꺼진다)
+      KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+      KAKAO_SCOPE: ${KAKAO_SCOPE:-profile_nickname,account_email}
+      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}
+      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SOCIAL_FORCE_LOGIN: ${SOCIAL_FORCE_LOGIN:-true}
     ports:
       - "127.0.0.1:${POPCON_DEV_PORT:-8080}:8080"
     depends_on:

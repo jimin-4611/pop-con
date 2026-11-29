@@ -1,7 +1,5 @@
 -- [T-07][T-08][T-09][T-10][T-16][T-21] 팀 개발 DB용: 결제·티켓·환불·양도 테이블과 공연 시각 컬럼.
--- docker/loadtest/mysql/03-payment.sql + 05-ticketing-after-sale.sql 을 적용한 뒤의 최종 모양과 같다.
--- 두 파일은 compose.loadtest.yaml 이 01-schema.sql 뒤에 따로 실행하므로, 충돌하지 않게 01-schema.sql 대신 이 파일에 둔다.
--- 부하 테스트 쪽 DDL을 바꾸면 이 파일도 같이 맞춘다.
+-- team-dev(compose.team-dev.yaml)와 loadtest(compose.loadtest.yaml)가 이 파일을 같이 쓴다. 스키마는 01~03 한 벌뿐이다.
 -- TODO(확인 필요): 스키마 담당자 검토 후 기준 스키마(payment / payment_reconcile 등)와 맞출 것. docs/ticketing-schema-proposal.md 참고.
 SET NAMES utf8mb4;
 SET time_zone = '+09:00';

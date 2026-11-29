@@ -1,7 +1,11 @@
 package com.popcon.common.config;
 
+import com.popcon.member.config.SocialLoginRegistrations;
 import com.popcon.member.security.LoginFailureHandler;
 import com.popcon.member.security.LoginSuccessHandler;
+import com.popcon.member.security.SocialLoginHandlers;
+import com.popcon.member.security.SocialLoginSession;
+import com.popcon.member.security.SocialOAuth2UserService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -10,6 +14,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizedClientRepository;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
@@ -42,7 +54,11 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    LoginSuccessHandler successHandler,
-                                                   LoginFailureHandler failureHandler) throws Exception {
+                                                   LoginFailureHandler failureHandler,
+                                                   SocialLoginRegistrations socialRegistrations,
+                                                   SocialOAuth2UserService socialUserService,
+                                                   SocialLoginHandlers socialHandlers,
+                                                   SocialLoginSession socialSession) throws Exception {
         var paths = PathPatternRequestMatcher.withDefaults();
         RequestMatcher api = paths.matcher("/api/**");
         RequestMatcher apiLogout = paths.matcher(HttpMethod.POST, "/api/auth/logout");
@@ -68,6 +84,8 @@ public class SecurityConfig {
                 // 로그인·가입·이메일 인증 (M-01, M-02, M-10)
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/login", "/verify-email", "/error", "/favicon.ico").permitAll()
+                // [M-09] 소셜 로그인 시작·콜백
+                .requestMatchers("/oauth2/authorization/**", "/login/oauth2/code/**").permitAll()
                 .requestMatchers("/admin/**", "/api/admin/**").hasRole("ADMIN")
                 .requestMatchers("/partner/**", "/api/partner/**").hasRole("PARTNER")
                 .anyRequest().authenticated())
@@ -96,6 +114,60 @@ public class SecurityConfig {
                 // 지도 페이지는 React 화면 안 iframe으로 열리므로 같은 출처만 허용, 나머지는 DENY
                 .addHeaderWriter((request, response) ->
                     (maps.matches(request) ? sameOrigin : deny).writeHeaders(request, response)));
+
+        // [M-09] 소셜 로그인: 키가 있는 서비스가 하나라도 있을 때만 켠다.
+        // loginPage를 /login으로 두어 로그인 안 된 화면 요청이 소셜 서비스로 바로 넘어가지 않게 한다.
+        if (!socialRegistrations.isEmpty()) {
+            var socialRepository = new InMemoryClientRegistrationRepository(socialRegistrations.list());
+            var socialResolver = new DefaultOAuth2AuthorizationRequestResolver(
+                    socialRepository, OAuth2AuthorizationRequestRedirectFilter.DEFAULT_AUTHORIZATION_REQUEST_BASE_URI);
+            // 매번 로그인 화면 띄우기 (popcon.social.force-login)
+            socialResolver.setAuthorizationRequestCustomizer(builder -> builder.attributes(attrs ->
+                    builder.additionalParameters(params -> params.putAll(socialRegistrations.extraAuthorizationParameters(
+                            (String) attrs.get(OAuth2ParameterNames.REGISTRATION_ID))))));
+            http.oauth2Login(oauth -> oauth
+                .loginPage("/login")
+                .clientRegistrationRepository(socialRepository)
+                // 키가 없는 서비스 주소(/oauth2/authorization/naver 등)로 직접 오면 500 대신 404
+                .authorizationEndpoint(endpoint -> endpoint.authorizationRequestResolver(
+                        ignoreUnknownProvider(socialResolver, socialSession)))
+                .authorizedClientRepository(new HttpSessionOAuth2AuthorizedClientRepository())
+                .userInfoEndpoint(userInfo -> userInfo.userService(socialUserService))
+                .successHandler(socialHandlers.success())
+                .failureHandler(socialHandlers.failure()));
+        }
         return http.build();
+    }
+
+    /** [M-09] 등록되지 않은 서비스면 인증 요청을 만들지 않는다 (요청은 그대로 흘러가 404) */
+    /** 소셜 로그인을 시작할 때 화면이 보낸 ?mode=signup|login 을 세션에 기억한다 (가입·로그인 구분) */
+    private static OAuth2AuthorizationRequestResolver ignoreUnknownProvider(OAuth2AuthorizationRequestResolver delegate,
+                                                                           SocialLoginSession socialSession) {
+        return new OAuth2AuthorizationRequestResolver() {
+            @Override
+            public OAuth2AuthorizationRequest resolve(HttpServletRequest request) {
+                try {
+                    return remember(request, delegate.resolve(request));
+                } catch (IllegalArgumentException e) {
+                    return null;
+                }
+            }
+
+            @Override
+            public OAuth2AuthorizationRequest resolve(HttpServletRequest request, String clientRegistrationId) {
+                try {
+                    return remember(request, delegate.resolve(request, clientRegistrationId));
+                } catch (IllegalArgumentException e) {
+                    return null;
+                }
+            }
+
+            private OAuth2AuthorizationRequest remember(HttpServletRequest request, OAuth2AuthorizationRequest resolved) {
+                if (resolved != null) {
+                    socialSession.saveMode(request);
+                }
+                return resolved;
+            }
+        };
     }
 }

@@ -35,6 +35,29 @@
                 #{phone}, #{birthDate}, #{gender}, #{termsAgreedAt}, #{marketingAgreed})
     </insert>
 
+    <insert id="insertSocial" useGeneratedKeys="true" keyProperty="memberId">
+        INSERT INTO member (login_id, password, name, nickname, email, email_verified, role, status,
+                            terms_agreed_at, marketing_agreed)
+        VALUES (#{loginId}, NULL, #{name}, #{nickname}, #{email}, #{emailVerified}, 'ROLE_USER', 'ACTIVE',
+                #{termsAgreedAt}, 0)
+    </insert>
+
+    <update id="updateSocialProfile">
+        UPDATE member
+           SET name = #{name},
+               nickname = #{nickname},
+               email = #{email},
+               email_verified = #{emailVerified},
+               phone = #{phone},
+               birth_date = #{birthDate},
+               gender = #{gender},
+               terms_agreed_at = #{termsAgreedAt},
+               marketing_agreed = #{marketingAgreed}
+         WHERE member_id = #{memberId}
+           AND password IS NULL
+           AND status != 'WITHDRAWN'
+    </update>
+
     <update id="updateEmailVerified">
         UPDATE member
            SET email_verified = 1

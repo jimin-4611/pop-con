@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.member.mapper.MemberSocialMapper">
+
+    <select id="findByProviderUser" resultType="com.popcon.member.domain.MemberSocial">
+        SELECT social_id, member_id, provider, provider_user_id, provider_email, connected_at, last_login_at
+          FROM member_social
+         WHERE provider = #{provider}
+           AND provider_user_id = #{providerUserId}
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="socialId">
+        INSERT INTO member_social (member_id, provider, provider_user_id, provider_email, last_login_at)
+        VALUES (#{memberId}, #{provider}, #{providerUserId}, #{providerEmail}, #{lastLoginAt})
+    </insert>
+
+    <update id="updateLastLogin">
+        UPDATE member_social
+           SET last_login_at = #{now},
+               provider_email = #{providerEmail}
+         WHERE social_id = #{socialId}
+    </update>
+
+</mapper>
