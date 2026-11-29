@@ -5,6 +5,7 @@ import {
   Info, AlertCircle, ChevronRight, ChevronDown, ChevronUp, Bell, Copy, ExternalLink,
 } from 'lucide-react';
 import { EventDetailDto, badgeColors, fetchEventDetail } from '../api/events';
+import { EventFundingStrip } from './EventFundingStrip';
 
 /**
  * [C-05] 행사 상세 페이지.
@@ -24,6 +25,8 @@ interface EventDetailPageProps {
   onWaitlistApply: (event: CultureEvent) => void;
   isLiked?: boolean;
   onToggleLike?: () => void;
+  /** [F] 연결된 펀딩 상세 열기 */
+  onOpenFunding?: (fundingId: number) => void;
 }
 
 /** 값이 없는 칸에 들어가는 표시 */
@@ -41,6 +44,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
   onWaitlistApply,
   isLiked = false,
   onToggleLike,
+  onOpenFunding,
 }) => {
   const [detail, setDetail] = useState<EventDetailDto | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -490,6 +494,9 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
           )}
         </div>
       </div>
+
+      {/* [F] 이 행사에 연결된 팬 펀딩 (없으면 안 보인다) */}
+      {onOpenFunding && <EventFundingStrip eventId={event.id} onOpen={onOpenFunding} />}
 
       {/* ================= 5단계: 예매 영역 ================= */}
       <div className="space-y-2.5 pt-0.5">
