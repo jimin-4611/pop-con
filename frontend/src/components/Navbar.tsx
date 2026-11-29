@@ -19,11 +19,14 @@ import {
   Sparkles,
   Shield,
   ExternalLink,
-  Menu
+  Menu,
+  UserCog
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
 
-export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch' | 'admin' | 'partner' | 'my-tickets' | 'checkin';
+export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch' | 'admin' | 'partner' | 'my-tickets' | 'checkin'
+  // [M-05] 내 정보
+  | 'my';
 
 interface NavbarProps {
   activeTab: MainNavTab;
@@ -295,6 +298,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <p className="text-[11px] text-stone-500 truncate">{currentUser.email}</p>
                     </div>
                     <div className="py-1 space-y-0.5">
+                      {/* [M-05] 내 정보 */}
+                      <button
+                        onClick={() => {
+                          handleNavigate('my');
+                          setUserMenuOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-stone-100 flex items-center gap-2 font-bold text-stone-700 cursor-pointer"
+                      >
+                        <UserCog className="w-3.5 h-3.5 text-stone-500" />
+                        <span>내 정보 · 계정 관리</span>
+                      </button>
                       <button
                         onClick={() => {
                           handleNavigate('ticketbook');
@@ -632,6 +646,27 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </span>
                   </button>
                 </li>
+                {/* [M-05] 내 정보 */}
+                {currentUser && (
+                <li>
+                  <button
+                    onClick={() => handleNavigate('my')}
+                    className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
+                      activeTab === 'my'
+                        ? 'bg-stone-900 text-white font-bold'
+                        : 'hover:bg-stone-100 text-stone-800'
+                    }`}
+                  >
+                    <span className="font-bold flex items-center justify-between">
+                      내 정보 · 계정 관리
+                      <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                    </span>
+                    <span className={`text-[11px] ${activeTab === 'my' ? 'text-stone-300' : 'text-stone-500'}`}>
+                      정보 수정 · 비밀번호 · 소셜 연결 · 탈퇴
+                    </span>
+                  </button>
+                </li>
+                )}
                 {currentUser?.role === 'organizer' && (
                 <li className="pt-2 border-t border-stone-200">
                   <button
