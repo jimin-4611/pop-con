@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [E-01][E-02] 판매처 관계자 화면. 레코드 결과는 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.seller.mapper.SellerMapper">
+
+    <select id="countActivePartner" resultType="int">
+        SELECT COUNT(*)
+          FROM member m
+          JOIN member_partner_type p ON p.member_id = m.member_id
+         WHERE m.member_id = #{memberId}
+           AND m.role = 'ROLE_PARTNER'
+           AND m.status = 'ACTIVE'
+           AND p.partner_type = #{partnerType}
+    </select>
+
+    <select id="findByMemberId" resultType="com.popcon.seller.domain.Seller">
+        SELECT seller_id, member_id, name, description, logo_url, homepage_url, status, created_at, updated_at
+          FROM seller
+         WHERE member_id = #{memberId}
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="sellerId" keyColumn="seller_id">
+        INSERT INTO seller (member_id, name, description, logo_url, homepage_url)
+        VALUES (#{memberId}, #{name}, #{description}, #{logoUrl}, #{homepageUrl})
+    </insert>
+
+    <update id="update">
+        UPDATE seller
+           SET name = #{name}, description = #{description}, logo_url = #{logoUrl}, homepage_url = #{homepageUrl}
+         WHERE seller_id = #{sellerId}
+           AND member_id = #{memberId}
+    </update>
+
+    <sql id="productColumns">
+        p.link_id, p.seller_id, p.title, p.image_url, p.price, p.external_url, p.status,
+        p.click_count, p.wish_count, p.created_at, p.updated_at
+    </sql>
+
+    <select id="findProducts" resultType="com.popcon.seller.domain.ProductLink">
+        SELECT <include refid="productColumns"/>,
+               COALESCE((SELECT SUM(d.click_count) FROM product_click_daily d
+                          WHERE d.link_id = p.link_id AND d.stat_date &gt;= #{statFrom}), 0) AS recent_click_count
+          FROM product_link p
+         WHERE p.seller_id = #{sellerId}
+         ORDER BY p.link_id DESC
+    </select>
+
+    <select id="countProducts" resultType="int">
+        SELECT COUNT(*) FROM product_link WHERE seller_id = #{sellerId}
+    </select>
+
+    <select id="findProduct" resultType="com.popcon.seller.domain.ProductLink">
+        SELECT <include refid="productColumns"/>
+          FROM product_link p
+         WHERE p.seller_id = #{sellerId}
+           AND p.link_id = #{linkId}
+    </select>
+
+    <insert id="insertProduct" useGeneratedKeys="true" keyProperty="linkId" keyColumn="link_id">
+        INSERT INTO product_link (seller_id, title, image_url, price, external_url, status)
+        VALUES (#{sellerId}, #{title}, #{imageUrl}, #{price}, #{externalUrl}, #{status})
+    </insert>
+
+    <update id="updateProduct">
+        UPDATE product_link
+           SET title = #{title}, image_url = #{imageUrl}, price = #{price},
+               external_url = #{externalUrl}, status = #{status}
+         WHERE link_id = #{linkId}
+           AND seller_id = #{sellerId}
+    </update>
+
+    <select id="findProductEvents" resultType="com.popcon.seller.dto.SellerDtos$ProductEventRow">
+        SELECT pe.link_id, e.event_id, e.title, e.start_date, e.end_date
+          FROM product_link_event pe
+          JOIN event e ON e.event_id = pe.event_id
+         WHERE pe.link_id IN
+               <foreach collection="linkIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY pe.link_id, e.start_date, e.event_id
+    </select>
+
+    <delete id="deleteProductEvents">
+        DELETE FROM product_link_event WHERE link_id = #{linkId}
+    </delete>
+
+    <insert id="insertProductEvents">
+        INSERT INTO product_link_event (link_id, event_id)
+        VALUES
+        <foreach collection="eventIds" item="eventId" separator=",">(#{linkId}, #{eventId})</foreach>
+    </insert>
+
+    <select id="countLinkableEvents" resultType="int">
+        SELECT COUNT(*)
+          FROM event e
+         WHERE e.event_id IN
+               <foreach collection="eventIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+           AND (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/> OR e.status = 'ENDED')
+    </select>
+
+    <!-- 끝나지 않은 공개 행사 중 제목에 검색어가 들어간 것 -->
+    <select id="searchEvents" resultType="com.popcon.seller.dto.SellerDtos$EventOption">
+        SELECT e.event_id, e.title, e.start_date, e.end_date
+          FROM event e
+         WHERE <include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/>
+           AND e.end_date &gt;= #{today}
+           AND e.title LIKE CONCAT('%', #{keyword}, '%')
+         ORDER BY e.start_date, e.event_id
+         LIMIT #{limit}
+    </select>
+
+    <select id="findDailyClicks" resultType="com.popcon.seller.dto.SellerDtos$DailyClick">
+        SELECT stat_date, click_count
+          FROM product_click_daily
+         WHERE link_id = #{linkId}
+           AND stat_date &gt;= #{from}
+         ORDER BY stat_date
+    </select>
+
+</mapper>
