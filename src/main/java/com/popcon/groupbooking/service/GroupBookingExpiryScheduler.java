@@ -1,0 +1,41 @@
+package com.popcon.groupbooking.service;
+
+import com.popcon.common.constant.Policy;
+import com.popcon.groupbooking.mapper.GroupBookingMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Profile;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+import java.time.LocalDateTime;
+
+/** [T-20] 제한 시각이 지난 그룹 예매 정리. Spring 여러 대가 돌려도 예매 행 SKIP LOCKED와 그룹 행 재확인으로 한 번만 처리한다 */
+@Component
+@Profile("cluster")
+public class GroupBookingExpiryScheduler {
+    private static final Logger log = LoggerFactory.getLogger(GroupBookingExpiryScheduler.class);
+    private static final int BATCH_SIZE = 100;
+
+    private final GroupBookingMapper groups;
+    private final GroupBookingWriter writer;
+
+    public GroupBookingExpiryScheduler(GroupBookingMapper groups, GroupBookingWriter writer) {
+        this.groups = groups;
+        this.writer = writer;
+    }
+
+    @Scheduled(fixedDelay = 5_000, initialDelay = 10_000)
+    public void closeExpiredGroups() {
+        LocalDateTime now = LocalDateTime.now(Policy.ZONE);
+        int closed = 0;
+        for (long groupId : groups.findExpiredGroupIds(now, BATCH_SIZE)) {
+            try {
+                if (writer.expire(groupId, now)) closed++;
+            } catch (RuntimeException e) {
+                log.warn("[T-20] 그룹 예매 만료 처리 실패 groupId={}", groupId, e);
+            }
+        }
+        if (closed > 0) log.info("[T-20] 만료 그룹 예매 정리 {}건", closed);
+    }
+}
