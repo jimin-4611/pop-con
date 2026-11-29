@@ -113,17 +113,6 @@ export interface PopCourse {
   }[];
 }
 
-export interface WrappedRecipe {
-  userName: string;
-  title: string;
-  totalVisits: number;
-  topPercent: number;
-  savedEarlyBird: number;
-  stampsCollected: number;
-  topHotspots: { name: string; percent: number }[];
-  tasteComposition: { name: string; percent: number; color: string }[];
-}
-
 export interface SpecScreenItem {
   part: string;
   no: string;
