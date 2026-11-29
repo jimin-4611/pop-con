@@ -1,5 +1,6 @@
 package com.popcon.entry.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import com.popcon.common.constant.Policy;
 import com.popcon.entry.dto.EntryInserts.NewEntryHold;
 import com.popcon.entry.dto.EntryRows.Hold;
@@ -55,6 +56,7 @@ public class EntryTicketService {
     private final boolean paymentSkipAllowed;
     private final Clock clock;
 
+    @Autowired
     public EntryTicketService(EntryTicketMapper mapper, EventMapper eventMapper,
                               NotificationService notificationService,
                               @Value("${popcon.payment.allow-skip:false}") boolean paymentSkipAllowed) {

@@ -1,5 +1,6 @@
 package com.popcon.search.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import com.popcon.common.constant.Policy;
 import com.popcon.common.dto.PageRequest;
 import com.popcon.common.dto.PageResponse;
@@ -46,6 +47,7 @@ public class EventSearchService {
     /** 엔진 호출이 실패한 뒤 이 시각(밀리초)까지는 바로 MySQL로 */
     private volatile long engineDownUntil;
 
+    @Autowired
     public EventSearchService(EventSearchEngine engine, EventIndexService indexService,
                               SearchEventMapper searchEventMapper, EventService eventService) {
         this(engine, indexService, searchEventMapper, eventService, Clock.system(Policy.ZONE));

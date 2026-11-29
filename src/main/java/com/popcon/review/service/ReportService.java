@@ -1,5 +1,6 @@
 package com.popcon.review.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import com.popcon.common.constant.Policy;
 import com.popcon.common.dto.PageRequest;
 import com.popcon.common.dto.PageResponse;
@@ -43,6 +44,7 @@ public class ReportService {
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
+    @Autowired
     public ReportService(ReportMapper reportMapper, ReviewMapper reviewMapper, EventMapper eventMapper,
                          AdminGuard adminGuard, NotificationService notificationService,
                          ApplicationEventPublisher events) {

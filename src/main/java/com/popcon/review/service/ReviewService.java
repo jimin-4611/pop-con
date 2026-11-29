@@ -1,5 +1,6 @@
 package com.popcon.review.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import com.popcon.common.constant.Policy;
 import com.popcon.common.dto.PageRequest;
 import com.popcon.common.dto.PageResponse;
@@ -48,6 +49,7 @@ public class ReviewService {
     private final EventMapper eventMapper;
     private final Clock clock;
 
+    @Autowired
     public ReviewService(ReviewMapper reviewMapper, EventMapper eventMapper) {
         this(reviewMapper, eventMapper, Clock.system(Policy.ZONE));
     }
