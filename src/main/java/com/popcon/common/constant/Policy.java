@@ -81,4 +81,19 @@ public final class Policy {
 
     /** [T-21] 지정 양도 수락·결제 기한 (시간). 양도 마감과 중 빠른 쪽 */
     public static final int TRANSFER_ACCEPT_HOURS = 24;
+
+    /** [T-20] 그룹 예매 정원 (방장 포함). 1인 1석 */
+    public static final int GROUP_BOOKING_MAX_MEMBERS = 4;
+
+    /**
+     * [T-20] 그룹 예매 좌석을 고를 수 있는 최소 인원 (방장 포함).
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int GROUP_BOOKING_MIN_MEMBERS = 2;
+
+    /**
+     * [T-20] 그룹 예매 선점·결제 제한 (분). 세션을 만든 때부터 센다 (group_booking.expires_at).
+     * TODO(확인 필요): 설계서가 "좌석 선점부터"를 뜻하는지 확인. 지금은 DDL 주석대로 생성 + 8분.
+     */
+    public static final int GROUP_BOOKING_LIMIT_MINUTES = 8;
 }
