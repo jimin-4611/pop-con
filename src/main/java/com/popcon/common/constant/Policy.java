@@ -81,4 +81,46 @@ public final class Policy {
 
     /** [T-21] 지정 양도 수락·결제 기한 (시간). 양도 마감과 중 빠른 쪽 */
     public static final int TRANSFER_ACCEPT_HOURS = 24;
+
+    // ===== [N][R] 알림·추천·취향 월드컵 =====
+
+    /** [R-01] 추천 대상 기간: 오늘부터 이 기간 안에 열리는(진행 중 포함) 행사만 (일) */
+    public static final int RECOMMEND_WINDOW_DAYS = 14;
+
+    /** [R-05] 발견 슬롯: 추천 목록에서 이 개수마다 1개는 취향 밖 새 행사 */
+    public static final int RECOMMEND_DISCOVERY_EVERY = 5;
+
+    /**
+     * [R-01] 추천 목록 최대 개수, 점수를 매길 후보 행사 최대 수.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int RECOMMEND_MAX_ITEMS = 20;
+    public static final int RECOMMEND_CANDIDATE_LIMIT = 300;
+
+    /** [R-06] 코스 추천 반경 (m) */
+    public static final int COURSE_RADIUS_METERS = 2000;
+
+    /**
+     * [R-06] 코스에 담을 주변 행사 수, 도보 시간 계산용 걸음 속도 (m/분).
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int COURSE_MAX_SPOTS = 4;
+    public static final int COURSE_WALK_METERS_PER_MINUTE = 67;
+
+    /** [R-08] 취향 월드컵 시작 강 수 (DDL chk_taste_tournament_size: 8 / 16) */
+    public static final int TASTE_TOURNAMENT_DEFAULT_SIZE = 8;
+
+    /**
+     * [R-02] 관심사 고르기 최대 개수 (카테고리 / 지역).
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int PREFERENCE_MAX_CATEGORIES = 6;
+    public static final int PREFERENCE_MAX_REGIONS = 5;
+
+    /**
+     * [N-05] 알림 실시간 연결(SSE) 유지 시간 (분)과 회원당 동시 연결 수. 끊기면 브라우저가 다시 붙는다.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int NOTIFICATION_STREAM_MINUTES = 10;
+    public static final int NOTIFICATION_STREAM_MAX_PER_MEMBER = 5;
 }
