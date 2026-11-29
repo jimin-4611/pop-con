@@ -8,6 +8,7 @@ import {
 import { isPaymentWindowClosed, openTossPayment } from '../api/payment';
 import { Pagination } from './Pagination';
 import { TicketQrModal } from './TicketQrModal';
+import { transferToWaitlist } from '../api/waitlist';
 
 /** [T-09] 예매 내역, [T-10] 취소, [T-16] 모바일 티켓, [T-21] 양도 보내기·받기 */
 
@@ -190,6 +191,17 @@ function ReservationCard({ reservation, onChanged, onShowQr }: {
                     {won(seat.unitPrice)}에 양도
                   </button>
                   <p className="w-full text-xs text-stone-500">양도가는 구매가 그대로예요. 양도받은 티켓은 다시 양도할 수 없어요.</p>
+                  {/* [W][T-21] 취소표 대기자가 있는 행사는 지정 양도 대신 대기열로 넘긴다 */}
+                  <button type="button" disabled={busy} onClick={() => {
+                    if (!window.confirm(`${seat.seatName} 티켓을 취소표 대기자에게 넘길까요?
+${won(seat.unitPrice)}이 전액 환불되고 티켓은 무효가 돼요. 되돌릴 수 없어요.`)) return;
+                    run(async () => {
+                      const result = await transferToWaitlist(transferSeat);
+                      return `대기열로 양도했어요. ${won(result.refundAmount)} 환불 처리 중이에요.`;
+                    });
+                  }} className="cursor-pointer rounded-lg border border-amber-400 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50">
+                    대기열로 양도 (대기자가 있는 행사)
+                  </button>
                 </form>
               )}
             </li>

@@ -827,12 +827,9 @@ export default function Home() {
         {/* ================= VIEW 7: 취소표 대기 (WAITLIST) ================= */}
         {activeTab === 'waitlist' && (
           <WaitlistView
-            events={events}
-            onOpenEvent={(ev) => setSelectedEvent(ev)}
-            onInstantBook={() => {
-              const target = events.find((e) => e.bookingType === 'seat');
-              if (target) setBookingFlowEvent(target);
-            }}
+            signedIn={Boolean(currentUser)}
+            onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }}
+            onOpenTicketing={(id) => { setActiveTab('ticketing'); navigateTicketing(String(id)); }}
           />
         )}
 
