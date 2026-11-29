@@ -6,6 +6,7 @@ import com.popcon.ticketing.mapper.TicketingBookingMapper;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.BookingTicketing;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.LockedSeat;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.NewReservation;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -26,24 +27,32 @@ public class SeatHoldWriter {
 
     private final SeatReturnService seatReturn;
 
+    /** [W][L] 추첨 회차 직접 예매 금지, 구매권·당첨 좌석 보유 매수 (빈이 없으면 예전과 같다) */
+    private final ObjectProvider<TicketingSaleHook> saleHooks;
+
     /** [T-07] 테스트 환경 전용 결제 건너뛰기를 화면에 알릴지 */
     @Value("${popcon.payment.allow-skip:false}")
     private boolean paymentSkipAllowed;
 
-    public SeatHoldWriter(TicketingBookingMapper mapper, SeatReturnService seatReturn) {
+    public SeatHoldWriter(TicketingBookingMapper mapper, SeatReturnService seatReturn,
+                          ObjectProvider<TicketingSaleHook> saleHooks) {
         this.mapper = mapper;
         this.seatReturn = seatReturn;
+        this.saleHooks = saleHooks;
     }
 
     @Transactional
     public HoldResponse hold(BookingTicketing ticketing, long memberId, List<Long> seatIds, LocalDateTime now) {
         // 같은 회원이 여러 탭·여러 서버로 동시에 눌러도 매수 제한을 넘지 않게 회원 단위로 줄 세운다
         mapper.lockMember(memberId);
+        saleHooks.orderedStream().forEach(hook -> hook.beforeDirectHold(ticketing.eventId(), memberId));
         // 설계서 T-06: 한 회원이 한 회차에 가지는 선점은 한 묶음. 새로 선점하면 결제 전인 이전 선점은 푼다
         releasePreviousHolds(memberId, ticketing.eventId());
         int owned = mapper.countActiveSeats(memberId, ticketing.eventId())
-                + mapper.countIncomingTransfers(memberId, ticketing.eventId());
-        // TODO(확인 필요): 공통 규칙 4의 보유 매수 중 구매권·그룹 예매는 해당 기능이 생기면 더한다
+                + mapper.countIncomingTransfers(memberId, ticketing.eventId())
+                // [W][L] 아직 예매로 만들지 않은 구매권·당첨 좌석
+                + saleHooks.orderedStream().mapToInt(hook -> hook.extraHoldingSeats(ticketing.eventId(), memberId)).sum();
+        // TODO(확인 필요): 공통 규칙 4의 보유 매수 중 그룹 예매 선택은 해당 기능이 생기면 더한다
         if (owned + seatIds.size() > ticketing.maxPerMember()) {
             throw new BookingException(HttpStatus.CONFLICT,
                     "이 행사는 1인 " + ticketing.maxPerMember() + "매까지예요. 이미 " + owned + "매를 가지고 있어요.");

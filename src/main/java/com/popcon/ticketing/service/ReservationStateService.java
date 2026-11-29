@@ -7,6 +7,7 @@ import com.popcon.ticketing.mapper.TicketingBookingMapper.LockedReservation;
 import com.popcon.ticketing.repository.BookingGuardRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -28,13 +29,17 @@ public class ReservationStateService {
     private final BookingGuardRepository guard;
     private final SeatReturnService seatReturn;
     private final TicketIssuer ticketIssuer;
+    /** [W][L] 확정 후처리 (구매권·당첨 좌석 결제 완료, 직접 예매 시 대기 자동 취소) */
+    private final ObjectProvider<TicketingSaleHook> saleHooks;
 
     public ReservationStateService(TicketingBookingMapper mapper, BookingGuardRepository guard,
-                                   SeatReturnService seatReturn, TicketIssuer ticketIssuer) {
+                                   SeatReturnService seatReturn, TicketIssuer ticketIssuer,
+                                   ObjectProvider<TicketingSaleHook> saleHooks) {
         this.mapper = mapper;
         this.guard = guard;
         this.seatReturn = seatReturn;
         this.ticketIssuer = ticketIssuer;
+        this.saleHooks = saleHooks;
     }
 
     /**
@@ -103,6 +108,8 @@ public class ReservationStateService {
                 mapper.updateReservationStatus(reservation.reservationId(), "PENDING", "CONFIRMED");
                 // [T-16] 좌석마다 회전 QR 티켓 발급 (같은 트랜잭션)
                 ticketIssuer.issueForReservation(reservation.reservationId());
+                saleHooks.orderedStream().forEach(hook -> hook.afterReservationConfirmed(
+                        reservation.reservationId(), reservation.eventId(), reservation.memberId()));
                 log.info("[T-08] 예매 확정 orderId={} seats={}", reservation.reservationId(), seatIds);
             }
             // TODO(확인 필요): 결제는 승인됐는데 예매가 이미 만료·취소된 경우의 자동 환불 정책

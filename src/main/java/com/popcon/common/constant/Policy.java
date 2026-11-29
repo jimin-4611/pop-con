@@ -81,4 +81,26 @@ public final class Policy {
 
     /** [T-21] 지정 양도 수락·결제 기한 (시간). 양도 마감과 중 빠른 쪽 */
     public static final int TRANSFER_ACCEPT_HOURS = 24;
+
+    // ---- [W][L] 대기열·추첨 ----
+
+    /** [W-03] 구매권 유효 시간 (분). 좌석 배정 시각부터 센다 */
+    public static final int WAITLIST_OFFER_MINUTES = 30;
+
+    /** [W-07] 구매권 만료 제재: 최근 이 기간(일) 안에 이 횟수만큼 만료되면 대기 신청을 이 기간(일) 동안 막는다 */
+    public static final int OFFER_EXPIRY_SANCTION_COUNT = 15;
+    public static final int OFFER_EXPIRY_SANCTION_WINDOW_DAYS = 30;
+    public static final int OFFER_EXPIRY_BAN_DAYS = 7;
+
+    /** [W-07] 이 시각(시)부터 다음 날 이 시각(시) 전까지 발급한 구매권은 만료 제재 집계에서 뺀다 (23~08시) */
+    public static final int OFFER_SANCTION_EXCLUDE_FROM_HOUR = 23;
+    public static final int OFFER_SANCTION_EXCLUDE_TO_HOUR = 8;
+
+    /** [W-03] 좌석 반환 한 번에 살펴볼 대기자 수 (회차당 대기 순서대로) */
+    public static final int WAITLIST_ASSIGN_SCAN_LIMIT = 200;
+
+    /** [L] 추첨 응모 매수 (1~2매), 당첨 결제 기한 (시간, 발표부터) */
+    public static final int LOTTERY_MIN_QTY = 1;
+    public static final int LOTTERY_MAX_QTY = 2;
+    public static final int LOTTERY_PAY_HOURS = 24;
 }
