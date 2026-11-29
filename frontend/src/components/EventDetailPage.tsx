@@ -5,6 +5,8 @@ import {
   Info, AlertCircle, ChevronRight, ChevronDown, ChevronUp, Bell, Copy, ExternalLink,
 } from 'lucide-react';
 import { EventDetailDto, badgeColors, fetchEventDetail } from '../api/events';
+import { ScheduleBookingPanel, ScheduleTableRows, useEventScheduleData } from './EventSchedulePanel';
+import { EventReviewSection } from './EventReviewSection';
 
 /**
  * [C-05] 행사 상세 페이지.
@@ -13,7 +15,7 @@ import { EventDetailDto, badgeColors, fetchEventDetail } from '../api/events';
  *
  * 비어 있는 칸과 이유
  *  - 슬로건, 관람 유의사항, 교통·주차 안내: 저장하는 컬럼이 없음
- *  - 회차·캐스팅 표, 관람일·회차 선택: event_schedule(회차) 데이터가 아직 없음 (T 파트)
+ *  - 캐스팅·프로그램 칸: 저장하는 컬럼이 없음. 회차·관람일 선택은 event_schedule로 채운다 ([P] EventSchedulePanel)
  *  - 티켓팅 오픈 카운트다운 화면: 오픈 시각 데이터가 없어 이번에 넣지 않음
  */
 interface EventDetailPageProps {
@@ -73,6 +75,10 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
   const isMovie = event.category === 'movie';
   const isPopup = event.category === 'popup';
   const isOwnSale = event.bookingType === 'seat' || event.bookingType === 'slot';
+  // [P] 회차·입장권: 입장권 행사는 아래 회차 패널에서 바로 예매한다
+  const isEntry = event.bookingType === 'slot';
+  const scheduleData = useEventScheduleData(event.id, isEntry);
+  const entryHandled = isEntry && (scheduleData.entry?.types.length ?? 0) > 0;
 
   // 상세를 받기 전에는 목록 카드 정보로 먼저 그린다
   const title = detail?.title ?? event.title;
@@ -373,11 +379,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    <tr>
-                      <td colSpan={4} className="p-3 text-center text-stone-400">
-                        등록된 회차가 없어요.
-                      </td>
-                    </tr>
+                    <ScheduleTableRows data={scheduleData} />
                   </tbody>
                 </table>
               </div>
@@ -510,26 +512,12 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
           </h2>
         </div>
 
-        {/* A. 관람 날짜 선택 / B. 회차 선택: 회차 데이터가 없어 비워 둠 */}
-        <div className="space-y-1">
-          <div className="text-xs font-bold text-stone-600">1. 관람 일자 선택:</div>
-          <div className="py-2.5 px-3 rounded-xl bg-stone-100">
-            <EmptyBox text="선택할 수 있는 날짜가 없어요." />
-          </div>
-        </div>
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-xs font-bold text-stone-600">
-            <span>2. 회차 및 시간대 선택:</span>
-            <span className="text-xs text-stone-400">0개 회차</span>
-          </div>
-          <div className="py-2.5 px-3 rounded-xl bg-stone-100">
-            <EmptyBox text="등록된 회차가 없어요." />
-          </div>
-        </div>
+        {/* A. 관람 날짜 선택 / B. 회차 선택 ([P] event_schedule, 입장권은 여기서 바로 예매) */}
+        <ScheduleBookingPanel data={scheduleData} isEntry={isEntry} onBookSeat={() => onBookTickets(event)} />
 
         {/* D. Action Buttons */}
         <div className="space-y-2 pt-1">
-          {isOwnSale ? (
+          {isOwnSale ? (entryHandled ? null : (
             <button
               onClick={() => onBookTickets(event)}
               className="w-full py-3.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-sm font-black flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer group"
@@ -538,7 +526,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
               <span>{isPerformance ? '좌석배치도 선택 예매하기 [T-06]' : '티켓 예매하기'}</span>
               <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
             </button>
-          ) : primaryLink ? (
+          )) : primaryLink ? (
             <div className="space-y-2">
               {(bookingLinks.length > 0 ? bookingLinks : [{ provider: '원본 페이지', url: primaryLink }]).map((link) => (
                 <a
@@ -583,6 +571,9 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
           </div>
         </div>
       </div>
+
+      {/* [C] 관람 리뷰·신고 */}
+      <EventReviewSection eventId={event.id} />
     </div>
   );
 };

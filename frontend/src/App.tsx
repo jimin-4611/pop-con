@@ -769,6 +769,7 @@ export default function Home() {
         {activeTab === 'calendar' && (
           <CalendarView
             onOpenEvent={(ev) => setSelectedEvent(ev)}
+            onOpenTicketing={(id) => { setActiveTab('ticketing'); navigateTicketing(String(id)); }}
           />
         )}
 
@@ -865,6 +866,7 @@ export default function Home() {
             wishlist={wishlist}
             onToggleWishlist={toggleWishlist}
             initialQuery={searchQuery}
+            signedIn={Boolean(currentUser)}
           />
         )}
 
@@ -872,7 +874,13 @@ export default function Home() {
         {activeTab === 'admin' && <AdminConsole isAdmin={currentUser?.role === 'admin'} />}
 
         {/* ================= VIEW 12: 관계자 센터 ([M-08] 파트 1) ================= */}
-        {activeTab === 'partner' && <PartnerConsole user={currentUser} onOpenRegistration={() => handleTabChange('event-registration')} />}
+        {activeTab === 'partner' && <PartnerConsole user={currentUser} onOpenRegistration={() => handleTabChange('event-registration')}
+          onOpenEvent={(id) => {
+            // [P] 내 행사 → 상세 (공개 목록에 있는 행사만)
+            const found = events.find((e) => e.id === id);
+            if (found) { setSelectedEvent(found); window.scrollTo({ top: 0, behavior: 'instant' }); }
+            return Boolean(found);
+          }} />}
 
         {/* ================= VIEW 10: AI 대화 검색 ([S] 자연어 검색) ================= */}
         {activeTab === 'aisearch' && !currentUser && (

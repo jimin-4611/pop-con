@@ -4,6 +4,7 @@ import { ReservationSlotsEditor, isValidReservationSlot, type ReservationSlot } 
 import { UniversalSpaceStudio } from './UniversalSpaceStudio';
 import { CustomGridSandboxStudio, type SandboxLayout } from './CustomGridSandboxStudio';
 import { registerTicketing, ticketingLayout } from '../api/ticketingRegistration';
+import { registerEntryEvent } from '../api/entryTickets';
 
 type RegistrationMode = 'ticketing' | 'general';
 type ReservationUnit = 'seat' | 'quantity';
@@ -167,6 +168,32 @@ export function EventRegistrationPage() {
     }
   }
 
+  // [P] 일반예매 · 인원 예약: 서버에 저장 (방문 시간대 → 회차 + 입장권, 관리자 승인 대기)
+  async function submitGeneral() {
+    if (submitting || registeredId) return;
+    if (unit !== 'quantity') {
+      // TODO(확인 필요): 좌석 지정 일반예매는 배치도 저장이 아직 없어 서버에 등록하지 못한다
+      setMessage('좌석 지정 일반예매는 아직 등록할 수 없어요. 티켓팅으로 등록하거나 인원 예약으로 바꿔 주세요.');
+      return;
+    }
+    setSubmitting(true);
+    setMessage('');
+    try {
+      const result = await registerEntryEvent({
+        title: title.trim(), category: category.toUpperCase(), description: description.trim(),
+        posterUrl: poster.trim(), venue: venue.trim(), address: address.trim(), startDate, endDate,
+        bookingOpensAt: opensAt, bookingClosesAt: closesAt, maxPerMember: Number(maxPerMember), price: Number(price),
+        slots: slots.map(slot => ({ date: slot.date, startsAt: slot.startsAt, endsAt: slot.endsAt, capacity: Number(slot.capacity) })),
+      });
+      setRegisteredId(result.eventId);
+      setMessage(`일반예매 행사를 등록했어요. 등록 번호 ${result.eventId} · 회차 ${result.scheduleCount}개 · 승인 대기`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '일반예매 등록에 실패했어요.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   function loadDraft() {
     try {
       const data = JSON.parse(localStorage.getItem(draftKey) || 'null');
@@ -247,7 +274,7 @@ export function EventRegistrationPage() {
             event.preventDefault();
             if (step < 2) next();
             else if (isTicketing) void submitTicketing();
-            else saveDraft();
+            else void submitGeneral();
           }}
             className="space-y-6">
             {step === 0 && (
@@ -364,15 +391,23 @@ export function EventRegistrationPage() {
               </section>
             )}
             {message && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-stone-700">{message}</p>}
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <button type="button" onClick={() => { setStep(value => Math.max(0, value - 1)); setMessage(''); }}
                 disabled={step === 0 || submitting || Boolean(registeredId)} className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-bold disabled:cursor-default disabled:opacity-40">
                 <ArrowLeft size={16} />이전
               </button>
-              <button type="submit" disabled={submitting || Boolean(registeredId)}
-                className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-bold text-white hover:bg-stone-700 disabled:opacity-50">
-                {submitting ? '등록 중…' : registeredId ? '등록 완료' : step < 2 ? '다음' : isTicketing ? '티켓팅 등록' : '등록 내용 임시저장'}<ArrowRight size={16} />
-              </button>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {!isTicketing && step === 2 && !registeredId && (
+                  <button type="button" onClick={saveDraft} disabled={submitting}
+                    className="cursor-pointer rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-bold disabled:opacity-50">
+                    이 브라우저에 임시저장
+                  </button>
+                )}
+                <button type="submit" disabled={submitting || Boolean(registeredId)}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-bold text-white hover:bg-stone-700 disabled:opacity-50">
+                  {submitting ? '등록 중…' : registeredId ? '등록 완료' : step < 2 ? '다음' : isTicketing ? '티켓팅 등록' : '일반예매 등록'}<ArrowRight size={16} />
+                </button>
+              </div>
             </div>
           </form>
         </>
