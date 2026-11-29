@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [F] 후원. 레코드 생성자 순서대로 컬럼을 고른다. 수량은 조건부 UPDATE 한 번으로만 바꾼다 (AGENTS.md 4장 ②) -->
+<mapper namespace="com.popcon.funding.mapper.FundingPledgeMapper">
+
+    <select id="findReward" resultType="com.popcon.funding.mapper.FundingPledgeMapper$RewardRow">
+        SELECT reward_id, funding_id, name, price, total_qty, sold_qty, max_per_member
+          FROM funding_reward
+         WHERE reward_id = #{rewardId} AND funding_id = #{fundingId}
+    </select>
+
+    <select id="findBus" resultType="com.popcon.funding.mapper.FundingPledgeMapper$BusRow">
+        SELECT bus_id, funding_id, route_name, status
+          FROM funding_bus
+         WHERE bus_id = #{busId} AND funding_id = #{fundingId}
+    </select>
+
+    <!-- ② 조건부 UPDATE 한 번. 반환 0 = 수량 부족 -->
+    <update id="reserveRewardQty">
+        UPDATE funding_reward
+           SET sold_qty = sold_qty + #{qty}
+         WHERE reward_id = #{rewardId}
+           AND funding_id = #{fundingId}
+           AND sold_qty + #{qty} &lt;= total_qty
+    </update>
+
+    <update id="releaseRewardQty">
+        UPDATE funding_reward
+           SET sold_qty = sold_qty - #{qty}
+         WHERE reward_id = #{rewardId} AND sold_qty &gt;= #{qty}
+    </update>
+
+    <!-- ② 조건부 UPDATE 한 번. 반환 0 = 좌석 부족 또는 운행 확정·취소된 버스 -->
+    <update id="reserveBusSeats">
+        UPDATE funding_bus
+           SET sold_seats = sold_seats + #{qty}
+         WHERE bus_id = #{busId}
+           AND funding_id = #{fundingId}
+           AND status = 'OPEN'
+           AND sold_seats + #{qty} &lt;= total_seats
+    </update>
+
+    <update id="releaseBusSeats">
+        UPDATE funding_bus
+           SET sold_seats = sold_seats - #{qty}
+         WHERE bus_id = #{busId} AND sold_seats &gt;= #{qty}
+    </update>
+
+    <select id="sumActiveQty" resultType="int">
+        SELECT COALESCE(SUM(qty), 0)
+          FROM funding_pledge
+         WHERE member_id = #{memberId} AND reward_id = #{rewardId} AND status IN ('PENDING', 'PLEDGED')
+    </select>
+
+    <insert id="insertPledge" useGeneratedKeys="true" keyProperty="pledgeId" keyColumn="pledge_id">
+        INSERT INTO funding_pledge (funding_id, reward_id, member_id, bus_id, qty, amount, status, hold_expires_at)
+        VALUES (#{fundingId}, #{rewardId}, #{memberId}, #{busId}, #{qty}, #{amount}, 'PENDING', #{holdExpiresAt})
+    </insert>
+
+    <sql id="pledgeColumns">
+        pledge_id, funding_id, reward_id, member_id, bus_id, qty, amount, status, hold_expires_at
+    </sql>
+
+    <select id="findPledge" resultType="com.popcon.funding.mapper.FundingPledgeMapper$PledgeRow">
+        SELECT <include refid="pledgeColumns"/>
+          FROM funding_pledge
+         WHERE pledge_id = #{pledgeId} AND member_id = #{memberId}
+    </select>
+
+    <select id="findPledgeById" resultType="com.popcon.funding.mapper.FundingPledgeMapper$PledgeRow">
+        SELECT <include refid="pledgeColumns"/> FROM funding_pledge WHERE pledge_id = #{pledgeId}
+    </select>
+
+    <update id="confirmPledge">
+        UPDATE funding_pledge
+           SET status = 'PLEDGED', pledged_at = #{now}, hold_expires_at = NULL
+         WHERE pledge_id = #{pledgeId}
+           AND member_id = #{memberId}
+           AND status = 'PENDING'
+           AND hold_expires_at &gt; #{now}
+    </update>
+
+    <update id="cancelPledge">
+        UPDATE funding_pledge
+           SET status = 'CANCELLED', cancelled_at = #{now}, hold_expires_at = NULL
+         WHERE pledge_id = #{pledgeId}
+           AND member_id = #{memberId}
+           AND status = #{expectedStatus}
+    </update>
+
+    <update id="expirePledge">
+        UPDATE funding_pledge
+           SET status = 'EXPIRED', cancelled_at = #{now}, hold_expires_at = NULL
+         WHERE pledge_id = #{pledgeId}
+           AND status = 'PENDING'
+           AND hold_expires_at &lt;= #{now}
+    </update>
+
+    <select id="findExpiredPendingIds" resultType="long">
+        SELECT pledge_id
+          FROM funding_pledge
+         WHERE status = 'PENDING' AND hold_expires_at &lt;= #{now}
+         ORDER BY hold_expires_at, pledge_id
+         LIMIT #{limit}
+    </select>
+
+    <select id="lockPledgedByFunding" resultType="com.popcon.funding.mapper.FundingPledgeMapper$Backer">
+        SELECT pledge_id, member_id, bus_id, amount
+          FROM funding_pledge
+         WHERE funding_id = #{fundingId} AND status = 'PLEDGED'
+         ORDER BY pledge_id
+           FOR UPDATE
+    </select>
+
+    <select id="lockPledgedByBuses" resultType="com.popcon.funding.mapper.FundingPledgeMapper$Backer">
+        SELECT pledge_id, member_id, bus_id, amount
+          FROM funding_pledge
+         WHERE status = 'PLEDGED'
+           AND bus_id IN
+        <foreach collection="busIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY pledge_id
+           FOR UPDATE
+    </select>
+
+    <update id="refundPledges">
+        UPDATE funding_pledge
+           SET status = 'REFUNDED', cancelled_at = #{now}
+         WHERE status = 'PLEDGED'
+           AND pledge_id IN
+        <foreach collection="pledgeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <select id="findPledgedMemberIds" resultType="long">
+        SELECT DISTINCT member_id FROM funding_pledge WHERE funding_id = #{fundingId} AND status = 'PLEDGED'
+    </select>
+
+    <!-- 만료 시각이 지났지만 스케줄러가 아직 못 바꾼 선점은 화면에 EXPIRED로 보여 준다 -->
+    <sql id="viewColumns">
+        p.pledge_id, p.funding_id, f.title AS funding_title, f.image_url,
+        CASE WHEN f.status = 'OPEN' AND f.starts_at &gt; #{now} THEN 'UPCOMING'
+             WHEN f.status = 'OPEN' AND f.ends_at &lt;= #{now} THEN 'CLOSING'
+             WHEN f.status = 'OPEN' THEN 'ONGOING'
+             ELSE f.status END AS funding_phase,
+        f.ends_at AS funding_ends_at, r.name AS reward_name, b.route_name AS bus_route_name, p.qty, p.amount,
+        CASE WHEN p.status = 'PENDING' AND p.hold_expires_at &lt;= #{now} THEN 'EXPIRED' ELSE p.status END AS status,
+        p.hold_expires_at, p.pledged_at, p.created_at, p.cancelled_at
+    </sql>
+
+    <sql id="viewFrom">
+          FROM funding_pledge p
+          JOIN funding f ON f.funding_id = p.funding_id
+          JOIN funding_reward r ON r.reward_id = p.reward_id
+          LEFT JOIN funding_bus b ON b.bus_id = p.bus_id
+    </sql>
+
+    <select id="findView" resultType="com.popcon.funding.dto.FundingDtos$PledgeView">
+        SELECT <include refid="viewColumns"/>
+        <include refid="viewFrom"/>
+         WHERE p.pledge_id = #{pledgeId} AND p.member_id = #{memberId}
+    </select>
+
+    <select id="findMine" resultType="com.popcon.funding.dto.FundingDtos$PledgeView">
+        SELECT <include refid="viewColumns"/>
+        <include refid="viewFrom"/>
+         WHERE p.member_id = #{memberId}
+         ORDER BY p.created_at DESC, p.pledge_id DESC
+         LIMIT #{page.size} OFFSET #{page.offset}
+    </select>
+
+    <select id="countMine" resultType="long">
+        SELECT COUNT(*) FROM funding_pledge WHERE member_id = #{memberId}
+    </select>
+
+    <!-- 관계자 후원자 목록: 한 번이라도 결제 확정된 후원만 (선점만 하고 끝난 건은 후원이 아니다) -->
+    <select id="findBackers" resultType="com.popcon.funding.dto.FundingDtos$BackerRow">
+        SELECT p.pledge_id, m.nickname, r.name AS reward_name, b.route_name AS bus_route_name, p.qty, p.amount,
+               p.status, p.pledged_at, p.created_at
+          FROM funding_pledge p
+          JOIN member m ON m.member_id = p.member_id
+          JOIN funding_reward r ON r.reward_id = p.reward_id
+          LEFT JOIN funding_bus b ON b.bus_id = p.bus_id
+         WHERE p.funding_id = #{fundingId} AND p.pledged_at IS NOT NULL
+         ORDER BY p.pledge_id DESC
+         LIMIT #{page.size} OFFSET #{page.offset}
+    </select>
+
+    <select id="countBackers" resultType="long">
+        SELECT COUNT(*) FROM funding_pledge
+         WHERE funding_id = #{fundingId} AND pledged_at IS NOT NULL
+    </select>
+</mapper>

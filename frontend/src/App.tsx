@@ -33,6 +33,8 @@ import { PreferencePicker } from './components/PreferencePicker';
 import { SpecNavDrawer } from './components/SpecNavDrawer';
 import { PopcornConfetti, PopcornConfettiRef } from './components/PopcornConfetti';
 import { VerifyEmailResultDialog, EmailVerifyBanner } from './components/EmailVerification';
+import { FundingView } from './components/FundingView';
+import { MyFundingPledgesPage } from './components/MyFundingPledgesPage';
 import { fetchAllEvents, toHeroBanner } from './api/events';
 import { fetchMe, fetchSocialPending, logout, SocialPending } from './api/auth';
 import { fetchTicketing, type TicketingEvent } from './api/ticketing';
@@ -181,7 +183,7 @@ export default function Home() {
         pendingEventRef.current = { id: String(savedEventId), booking: savedBooking };
       } else if (
         tabParam &&
-        ['explore', 'calendar', 'map', 'ticketing', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch', 'admin', 'partner', 'my-tickets', 'checkin', 'my'].includes(tabParam)
+        ['explore', 'calendar', 'map', 'ticketing', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch', 'admin', 'partner', 'my-tickets', 'checkin', 'my', 'funding', 'my-fundings'].includes(tabParam)
       ) {
         setActiveTab(tabParam);
         if (tabParam === 'ticketing' || tabParam === 'checkin') setTicketingId(params.get('ticketingId'));
@@ -214,7 +216,7 @@ export default function Home() {
       setBookingFlowEvent(null);
       if (!tb) {
         setActiveTab('explore');
-      } else if (['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'my-tickets', 'checkin', 'my'].includes(tb)) {
+      } else if (['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'my-tickets', 'checkin', 'my', 'funding', 'my-fundings'].includes(tb)) {
         setActiveTab(tb);
       }
     };
@@ -264,6 +266,9 @@ export default function Home() {
         if (activeTab === 'ticketing' && ticketingId && ticketingGroup) {
           params.set('group', ticketingGroup);
         }
+        // [F] 펀딩 상세(fundingId)는 FundingView가 URL에 두므로 지우지 않는다
+        const fundingParam = new URLSearchParams(window.location.search).get('fundingId');
+        if (activeTab === 'funding' && fundingParam) params.set('fundingId', fundingParam);
       }
 
       const queryString = params.toString();
@@ -442,6 +447,18 @@ export default function Home() {
     setSelectedEvent(null);
     setActiveTab('ticketing');
     navigateTicketing(String(ticketing.id), 'open');
+  };
+
+  // [F] 펀딩 상세 열기 (행사 상세·내 펀딩에서)
+  const openFunding = (fundingId: number) => {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.searchParams.set('tab', 'funding');
+    url.searchParams.set('fundingId', String(fundingId));
+    window.history.pushState(null, '', url);
+    setSelectedEvent(null);
+    setActiveTab('funding');
+    window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
   // [T-05] 행사 상세의 예매 버튼: 이 행사에 연결된 티켓팅(판매 중·오픈 예정)이 있으면 새 티켓팅 페이지로 보낸다.
@@ -654,6 +671,7 @@ export default function Home() {
               setSelectedEvent(ev);
               window.scrollTo({ top: 0, behavior: 'instant' });
             }}
+            onOpenFunding={openFunding}
           />
         ) : (
           <>
@@ -879,6 +897,14 @@ export default function Home() {
         {activeTab === 'my-tickets' && !selectedEvent && (currentUser
           ? <MyTicketsPage />
           : <p className="rounded-xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-600">로그인하면 예매한 티켓을 볼 수 있어요.</p>)}
+
+        {/* [F] 팬 펀딩 목록·상세, 내 펀딩 후원 */}
+        {activeTab === 'funding' && !selectedEvent && (
+          <FundingView signedIn={Boolean(currentUser)} onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }} />
+        )}
+        {activeTab === 'my-fundings' && !selectedEvent && (currentUser
+          ? <MyFundingPledgesPage onOpenFunding={openFunding} />
+          : <p className="rounded-xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-600">로그인하면 후원한 펀딩을 볼 수 있어요.</p>)}
 
         {/* [T-16] 관계자 검표 */}
         {activeTab === 'checkin' && !selectedEvent && ticketingId && (
