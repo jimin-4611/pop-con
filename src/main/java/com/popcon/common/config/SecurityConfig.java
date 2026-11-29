@@ -81,6 +81,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/events/ai-search").authenticated()
                 // 행사 조회 (C, D 파트) - 비회원 공개
                 .requestMatchers(HttpMethod.GET, "/api/events/**", "/api/regions/**", "/api/ticketing").permitAll()
+                // [W-01][L-01] 티켓팅 상세의 대기열·추첨 안내 - 비회원 공개 (신청·응모는 로그인 필요)
+                .requestMatchers(HttpMethod.GET, "/api/ticketing/*/waitlist", "/api/ticketing/*/lottery").permitAll()
                 // 로그인·가입·이메일 인증 (M-01, M-02, M-10)
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/login", "/verify-email", "/error", "/favicon.ico").permitAll()

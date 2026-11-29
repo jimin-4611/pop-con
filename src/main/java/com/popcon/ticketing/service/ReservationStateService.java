@@ -31,15 +31,19 @@ public class ReservationStateService {
     private final TicketIssuer ticketIssuer;
     /** [T-20] 확정·반환 뒤 그룹 예매 등이 이어서 상태를 바꾼다 */
     private final ObjectProvider<ReservationOutcomeListener> outcomeListeners;
+    /** [W][L] 확정 후처리 (구매권·당첨 좌석 결제 완료, 직접 예매 시 대기 자동 취소) */
+    private final ObjectProvider<TicketingSaleHook> saleHooks;
 
     public ReservationStateService(TicketingBookingMapper mapper, BookingGuardRepository guard,
                                    SeatReturnService seatReturn, TicketIssuer ticketIssuer,
-                                   ObjectProvider<ReservationOutcomeListener> outcomeListeners) {
+                                   ObjectProvider<ReservationOutcomeListener> outcomeListeners,
+                                   ObjectProvider<TicketingSaleHook> saleHooks) {
         this.mapper = mapper;
         this.guard = guard;
         this.seatReturn = seatReturn;
         this.ticketIssuer = ticketIssuer;
         this.outcomeListeners = outcomeListeners;
+        this.saleHooks = saleHooks;
     }
 
     /**
@@ -110,6 +114,8 @@ public class ReservationStateService {
                 ticketIssuer.issueForReservation(reservation.reservationId());
                 LocalDateTime now = LocalDateTime.now(Policy.ZONE);
                 outcomeListeners.orderedStream().forEach(listener -> listener.afterConfirmed(reservation, now));
+                saleHooks.orderedStream().forEach(hook -> hook.afterReservationConfirmed(
+                        reservation.reservationId(), reservation.eventId(), reservation.memberId()));
                 log.info("[T-08] 예매 확정 orderId={} seats={}", reservation.reservationId(), seatIds);
             }
             // TODO(확인 필요): 결제는 승인됐는데 예매가 이미 만료·취소된 경우의 자동 환불 정책

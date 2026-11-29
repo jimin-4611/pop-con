@@ -11,13 +11,14 @@ import { AdminMemberPanel } from './AdminMemberPanel';
 import { TicketingReviewPanel } from './TicketingReviewPanel';
 import { EntryReviewPanel } from './EntryReviewPanel';
 import { AdminReportPanel } from './AdminReportPanel';
+import { LotteryManagePanel } from './LotteryManagePanel';
 
 /**
  * 관리자 콘솔 ([A] 파트 1). 모든 숫자와 목록은 /api/admin/** 에서 온다.
  * 대시보드(지금 상태) · 회원 관리(A-02) · 관계자 신청(A-03) · 처리 이력.
  */
 
-type SectionId = 'dashboard' | 'events' | 'members' | 'requests' | 'activity' | 'reports';
+type SectionId = 'dashboard' | 'events' | 'members' | 'requests' | 'activity' | 'reports' | 'lottery';
 
 const SECTIONS: { id: SectionId; label: string; icon: typeof Users }[] = [
   { id: 'dashboard', label: '대시보드', icon: LayoutDashboard },
@@ -26,6 +27,8 @@ const SECTIONS: { id: SectionId; label: string; icon: typeof Users }[] = [
   { id: 'requests', label: '관계자 신청', icon: ClipboardCheck },
   { id: 'activity', label: '처리 이력', icon: History },
   { id: 'reports', label: '신고 관리', icon: Flag }, // [C] 행사·리뷰 신고
+  // [L-01] 추첨 판매 설정
+  { id: 'lottery', label: '추첨 판매', icon: CalendarDays },
 ];
 
 const ACTIVITY_PAGE_SIZE = 20;
@@ -296,6 +299,8 @@ export function AdminConsole({ isAdmin }: { isAdmin: boolean }) {
           <AdminReportPanel onMessage={setMessage} />
         </div>
       )}
+
+      {section === 'lottery' && <LotteryManagePanel scope="admin" />}
 
       {(section === 'members' || section === 'requests') && (
         <div className="bg-white border-2 border-stone-900 rounded-2xl p-3 sm:p-4">

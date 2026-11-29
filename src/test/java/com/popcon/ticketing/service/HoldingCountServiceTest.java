@@ -41,6 +41,13 @@ class HoldingCountServiceTest {
         return new HoldingCountService(mapper, provider);
     }
 
+    @SuppressWarnings("unchecked")
+    private static ObjectProvider<TicketingSaleHook> noSaleHooks() {
+        ObjectProvider<TicketingSaleHook> provider = mock(ObjectProvider.class);
+        when(provider.orderedStream()).thenAnswer(invocation -> java.util.stream.Stream.empty());
+        return provider;
+    }
+
     @Test
     void 기여자가_없으면_예매와_양도만_센다() {
         when(mapper.countActiveSeats(MEMBER, EVENT)).thenReturn(2);
@@ -60,7 +67,7 @@ class HoldingCountServiceTest {
     void 선점할_때_그룹_예매_자리까지_합쳐_한도를_넘으면_거절한다() {
         when(mapper.countActiveSeats(MEMBER, EVENT)).thenReturn(2);
         contributors.add((memberId, eventId) -> 1);
-        SeatHoldWriter writer = new SeatHoldWriter(mapper, mock(SeatReturnService.class), service());
+        SeatHoldWriter writer = new SeatHoldWriter(mapper, mock(SeatReturnService.class), service(), noSaleHooks());
         when(mapper.findReleasablePendingIds(MEMBER, EVENT)).thenReturn(List.of());
         var ticketing = new BookingTicketing(1L, EVENT, 9L, NOW.minusHours(1), NOW.plusHours(1), 4, null, NOW.plusDays(3));
 
