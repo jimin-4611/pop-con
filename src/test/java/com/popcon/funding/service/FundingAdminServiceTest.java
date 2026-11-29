@@ -54,7 +54,7 @@ class FundingAdminServiceTest {
 
         verify(adminGuard).requireActiveAdmin(ADMIN);
         verify(notifications).notifyAfterCommit(eq(CREATOR), eq("FUNDING"), eq("펀딩이 승인됐어요"), anyString(),
-                eq("/popspot/?tab=funding&fundingId=10"));
+                eq("/popspot/index.html?tab=funding&fundingId=10"));
     }
 
     @Test

@@ -97,7 +97,7 @@ class FundingSettlementServiceTest {
         verify(pledgeMapper, never()).lockPledgedByFunding(anyLong());
         verify(notifications).notifyAfterCommit(eq(9L), any(), eq("버스 운행이 취소됐어요"), contains("35,000원"), any());
         verify(notifications).notifyAfterCommit(eq(7L), any(), eq("후원한 펀딩이 목표를 달성했어요"), anyString(),
-                eq("/popspot/?tab=funding&fundingId=10"));
+                eq("/popspot/index.html?tab=funding&fundingId=10"));
         verify(notifications).notifyAfterCommit(eq(8L), any(), eq("후원한 펀딩이 목표를 달성했어요"), anyString(), any());
         verify(notifications).notifyAfterCommit(eq(CREATOR), any(), eq("펀딩이 성공했어요"), anyString(), any());
     }

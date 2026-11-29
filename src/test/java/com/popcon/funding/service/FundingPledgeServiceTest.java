@@ -213,7 +213,7 @@ class FundingPledgeServiceTest {
         order.verify(fundingMapper).addPledged(FUNDING, 30000, NOW);
         order.verify(pledgeMapper).confirmPledge(PLEDGE, MEMBER, NOW);
         verify(notifications).notifyAfterCommit(eq(MEMBER), eq(NotificationType.FUNDING), anyString(),
-                anyString(), eq("/popspot/?tab=my-fundings"));
+                anyString(), eq("/popspot/index.html?tab=my-fundings"));
     }
 
     @Test
