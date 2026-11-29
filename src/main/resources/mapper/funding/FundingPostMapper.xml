@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [F] 펀딩 소식·응원 댓글. 레코드 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.funding.mapper.FundingPostMapper">
+
+    <select id="findVisible" resultType="com.popcon.funding.dto.FundingDtos$PostView">
+        SELECT p.post_id, p.post_type, m.nickname AS author_nickname, p.content, p.created_at,
+               COALESCE(p.author_member_id = #{memberId}, 0) AS mine
+          FROM funding_post p
+          JOIN member m ON m.member_id = p.author_member_id
+         WHERE p.funding_id = #{fundingId} AND p.post_type = #{postType} AND p.status = 'VISIBLE'
+         ORDER BY p.created_at DESC, p.post_id DESC
+         LIMIT #{page.size} OFFSET #{page.offset}
+    </select>
+
+    <select id="countVisible" resultType="long">
+        SELECT COUNT(*) FROM funding_post
+         WHERE funding_id = #{fundingId} AND post_type = #{postType} AND status = 'VISIBLE'
+    </select>
+
+    <insert id="insert">
+        INSERT INTO funding_post (funding_id, author_member_id, post_type, content)
+        VALUES (#{fundingId}, #{authorMemberId}, #{postType}, #{content})
+    </insert>
+
+    <update id="deleteOwn">
+        UPDATE funding_post
+           SET status = 'DELETED'
+         WHERE post_id = #{postId} AND author_member_id = #{memberId} AND status = 'VISIBLE'
+    </update>
+</mapper>
