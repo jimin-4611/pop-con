@@ -5,6 +5,7 @@ import {
   Info, AlertCircle, ChevronRight, ChevronDown, ChevronUp, Bell, Copy, ExternalLink,
 } from 'lucide-react';
 import { EventDetailDto, badgeColors, fetchEventDetail } from '../api/events';
+import { NearbyCourse } from './NearbyCourse';
 
 /**
  * [C-05] 행사 상세 페이지.
@@ -24,6 +25,8 @@ interface EventDetailPageProps {
   onWaitlistApply: (event: CultureEvent) => void;
   isLiked?: boolean;
   onToggleLike?: () => void;
+  /** [R-06] 주변 코스의 다른 행사 열기 */
+  onOpenEvent?: (event: CultureEvent) => void;
 }
 
 /** 값이 없는 칸에 들어가는 표시 */
@@ -41,6 +44,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
   onWaitlistApply,
   isLiked = false,
   onToggleLike,
+  onOpenEvent,
 }) => {
   const [detail, setDetail] = useState<EventDetailDto | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -486,6 +490,9 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                   )}
                 </div>
               </div>
+
+              {/* [R-06] 반경 2km 주변 코스 추천 */}
+              <NearbyCourse eventId={event.id} onOpenEvent={onOpenEvent} />
             </div>
           )}
         </div>
