@@ -1,0 +1,81 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "analysis": {
+      "tokenizer": {
+        "popcon_nori_tokenizer": {
+          "type": "nori_tokenizer",
+          "decompound_mode": "mixed",
+          "discard_punctuation": true
+        },
+        "popcon_edge_tokenizer": {
+          "type": "edge_ngram",
+          "min_gram": 1,
+          "max_gram": 20,
+          "token_chars": ["letter", "digit"]
+        }
+      },
+      "analyzer": {
+        "popcon_nori": {
+          "type": "custom",
+          "tokenizer": "popcon_nori_tokenizer",
+          "filter": ["lowercase", "nori_readingform", "popcon_nori_pos"]
+        },
+        "popcon_edge": {
+          "type": "custom",
+          "tokenizer": "popcon_edge_tokenizer",
+          "filter": ["lowercase"]
+        },
+        "popcon_edge_search": {
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": ["lowercase"]
+        }
+      },
+      "filter": {
+        "popcon_nori_pos": {
+          "type": "nori_part_of_speech",
+          "stoptags": ["E", "IC", "J", "MAG", "MAJ", "MM", "SP", "SSC", "SSO", "SC", "SE", "XPN", "XSA", "XSN", "XSV", "UNA", "NA", "VSV"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "eventId": { "type": "long" },
+      "title": {
+        "type": "text",
+        "analyzer": "popcon_nori",
+        "fields": {
+          "edge": { "type": "text", "analyzer": "popcon_edge", "search_analyzer": "popcon_edge_search" },
+          "keyword": { "type": "keyword", "ignore_above": 256 }
+        }
+      },
+      "venueName": {
+        "type": "text",
+        "analyzer": "popcon_nori",
+        "fields": {
+          "edge": { "type": "text", "analyzer": "popcon_edge", "search_analyzer": "popcon_edge_search" }
+        }
+      },
+      "address": { "type": "text", "analyzer": "popcon_nori" },
+      "organizerName": {
+        "type": "text",
+        "analyzer": "popcon_nori",
+        "fields": {
+          "edge": { "type": "text", "analyzer": "popcon_edge", "search_analyzer": "popcon_edge_search" }
+        }
+      },
+      "tags": { "type": "text", "analyzer": "popcon_nori", "fields": { "keyword": { "type": "keyword" } } },
+      "category": { "type": "keyword" },
+      "categoryLabel": { "type": "text", "analyzer": "popcon_nori" },
+      "genreName": { "type": "text", "analyzer": "popcon_nori" },
+      "saleType": { "type": "keyword" },
+      "startDate": { "type": "date", "format": "yyyy-MM-dd" },
+      "endDate": { "type": "date", "format": "yyyy-MM-dd" },
+      "syncedAt": { "type": "long" }
+    }
+  }
+}
