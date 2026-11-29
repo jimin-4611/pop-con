@@ -6,6 +6,7 @@ import com.popcon.ticketing.dto.TicketingWaitingStatus.State;
 import com.popcon.ticketing.mapper.TicketingWaitingRoomMapper;
 import com.popcon.ticketing.repository.TicketingWaitingRoomRepository;
 import com.popcon.ticketing.repository.TicketingWaitingRoomRepository.Snapshot;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -26,10 +27,14 @@ public class TicketingWaitingRoomService {
 
     private final TicketingWaitingRoomMapper mapper;
     private final TicketingWaitingRoomRepository repository;
+    /** [L] 공통 규칙 6: 추첨 회차는 대기실을 쓰지 않는다 (빈이 없으면 예전과 같다) */
+    private final ObjectProvider<TicketingSaleHook> saleHooks;
 
-    public TicketingWaitingRoomService(TicketingWaitingRoomMapper mapper, TicketingWaitingRoomRepository repository) {
+    public TicketingWaitingRoomService(TicketingWaitingRoomMapper mapper, TicketingWaitingRoomRepository repository,
+                                       ObjectProvider<TicketingSaleHook> saleHooks) {
         this.mapper = mapper;
         this.repository = repository;
+        this.saleHooks = saleHooks;
     }
 
     public TicketingWaitingStatus join(long ticketingId, long memberId) {
@@ -37,6 +42,9 @@ public class TicketingWaitingRoomService {
         if (room == null) return TicketingWaitingStatus.terminal(State.CLOSED);
         if (room.ownerMemberId() != null && room.ownerMemberId() == memberId) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        if (saleHooks.orderedStream().anyMatch(hook -> !hook.allowsWaitingRoom(ticketingId))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "추첨으로 판매하는 행사예요.");
         }
         long now = System.currentTimeMillis();
         long closesAt = epochMillis(room.closesAt());

@@ -17,6 +17,7 @@ import com.popcon.ticketing.mapper.TicketingBookingMapper;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.LockedReservation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -30,7 +31,8 @@ import java.util.List;
  * 등록 → 티켓 TRANSFERRING(QR 사용 불가) → 받는 사람 수락·결제 → 한 트랜잭션에서 양도인 환불 요청, 소유자 변경, 새 티켓 발급.
  * 성사되지 않으면(거절·철회·만료·결제 실패) 티켓은 양도인에게 그대로 남는다.
  * 잠금 순서: 양도 → 예매 → 좌석별 예매 상세 → 티켓.
- * TODO(확인 필요): 대기자가 있는 회차는 대기열 양도만 가능 (W 파트 대기열이 생기면 등록 시 막고 대기열 양도로 보낸다)
+ * [W] 대기자가 있는 회차는 대기열 양도만 가능: 등록 시 {@link TicketingSaleHook#beforeDirectTransfer}가 막는다
+ *     (대기열 양도는 com.popcon.waitlist.service.WaitlistTransferService).
  */
 @Service
 @Profile("cluster")
@@ -42,15 +44,18 @@ public class TicketTransferService {
     private final TicketingBookingMapper bookingMapper;
     private final MyReservationMapper reservationMapper;
     private final TicketIssuer ticketIssuer;
+    /** [W][L] 대기자 있는 회차의 지정 양도 금지, 구매권·당첨 좌석 보유 매수 */
+    private final ObjectProvider<TicketingSaleHook> saleHooks;
 
     public TicketTransferService(TicketTransferMapper mapper, TicketMapper ticketMapper,
                                  TicketingBookingMapper bookingMapper, MyReservationMapper reservationMapper,
-                                 TicketIssuer ticketIssuer) {
+                                 TicketIssuer ticketIssuer, ObjectProvider<TicketingSaleHook> saleHooks) {
         this.mapper = mapper;
         this.ticketMapper = ticketMapper;
         this.bookingMapper = bookingMapper;
         this.reservationMapper = reservationMapper;
         this.ticketIssuer = ticketIssuer;
+        this.saleHooks = saleHooks;
     }
 
     @Transactional
@@ -74,6 +79,7 @@ public class TicketTransferService {
         if (!now.isBefore(deadline)) {
             throw new BookingException(HttpStatus.CONFLICT, "양도 마감(공연 시작 " + Policy.TRANSFER_DEADLINE_HOURS + "시간 전)이 지났어요.");
         }
+        saleHooks.orderedStream().forEach(hook -> hook.beforeDirectTransfer(ticket.eventId(), senderId));
 
         String loginId = recipientLoginId == null ? "" : recipientLoginId.trim();
         Recipient recipient = loginId.isEmpty() ? null : mapper.findRecipient(loginId);
@@ -270,7 +276,8 @@ public class TicketTransferService {
     private void checkRecipientLimit(long recipientId, TicketEvent event, int adding) {
         bookingMapper.lockMember(recipientId);
         int owned = bookingMapper.countActiveSeats(recipientId, event.eventId())
-                + bookingMapper.countIncomingTransfers(recipientId, event.eventId());
+                + bookingMapper.countIncomingTransfers(recipientId, event.eventId())
+                + saleHooks.orderedStream().mapToInt(hook -> hook.extraHoldingSeats(event.eventId(), recipientId)).sum();
         if (owned + adding > event.maxPerMember()) {
             throw new BookingException(HttpStatus.CONFLICT,
                     "받는 분이 이 행사의 1인 한도(" + event.maxPerMember() + "매)를 넘게 돼요.");

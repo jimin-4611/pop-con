@@ -1,0 +1,270 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [W-01][W-03][W-07] 취소표 대기열. 레코드 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.waitlist.mapper.WaitlistMapper">
+
+    <sql id="saleTicketing">
+        SELECT t.ticketing_id, t.event_id, t.seat_layout_id AS layout_id, e.title, e.status AS event_status,
+               t.booking_opens_at AS opens_at, t.booking_closes_at AS closes_at, t.max_per_member, e.owner_member_id,
+               COALESCE(t.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at
+          FROM ticketing t
+          JOIN event e ON e.event_id = t.event_id
+    </sql>
+
+    <select id="findTicketing" resultType="com.popcon.waitlist.mapper.WaitlistMapper$SaleTicketing">
+        <include refid="saleTicketing"/>
+         WHERE t.ticketing_id = #{ticketingId} AND e.sale_type = 'SEAT'
+    </select>
+
+    <select id="findTicketingByEvent" resultType="com.popcon.waitlist.mapper.WaitlistMapper$SaleTicketing">
+        <include refid="saleTicketing"/>
+         WHERE t.event_id = #{eventId} AND e.sale_type = 'SEAT'
+    </select>
+
+    <!-- 공통 규칙 3: 등급(가격)별 AVAILABLE·HOLD. 구매권·당첨 좌석으로 잡힌 HOLD는 따로 센다 -->
+    <select id="findTierCounts" resultType="com.popcon.waitlist.mapper.WaitlistMapper$TierCount">
+        SELECT s.price,
+               COUNT(*) AS total,
+               SUM(s.status = 'AVAILABLE') AS available,
+               SUM(s.status = 'HOLD' AND o.offer_id IS NULL AND w.win_seat_id IS NULL) AS holding,
+               SUM(s.status = 'HOLD' AND (o.offer_id IS NOT NULL OR w.win_seat_id IS NOT NULL)) AS offered
+          FROM layout_seat s
+          LEFT JOIN waitlist_offer o ON o.active_seat_id = s.seat_id
+          LEFT JOIN lottery_win_seat w ON w.seat_id = s.seat_id AND w.status = 'OFFERED'
+         WHERE s.layout_id = #{layoutId}
+         GROUP BY s.price
+         ORDER BY s.price DESC
+    </select>
+
+    <select id="findMemberGate" resultType="com.popcon.waitlist.mapper.WaitlistMapper$MemberGate">
+        SELECT member_id, status, email_verified, waitlist_banned_until
+          FROM member
+         WHERE member_id = #{memberId}
+    </select>
+
+    <sql id="waitlistColumns">
+        waitlist_id, event_id, member_id, qty, status, created_at
+    </sql>
+
+    <select id="findActive" resultType="com.popcon.waitlist.mapper.WaitlistMapper$WaitlistRow">
+        SELECT <include refid="waitlistColumns"/>
+          FROM waitlist
+         WHERE member_id = #{memberId} AND active_event_id = #{eventId}
+    </select>
+
+    <select id="findById" resultType="com.popcon.waitlist.mapper.WaitlistMapper$WaitlistRow">
+        SELECT <include refid="waitlistColumns"/> FROM waitlist WHERE waitlist_id = #{waitlistId}
+    </select>
+
+    <insert id="insertWaitlist" useGeneratedKeys="true" keyProperty="waitlistId" keyColumn="waitlist_id">
+        INSERT INTO waitlist (event_id, member_id, qty, status)
+        VALUES (#{eventId}, #{memberId}, #{qty}, 'WAITING')
+    </insert>
+
+    <insert id="insertGrades">
+        INSERT INTO waitlist_grade (waitlist_id, price)
+        VALUES
+        <foreach collection="prices" item="price" separator=",">(#{waitlistId}, #{price})</foreach>
+    </insert>
+
+    <select id="findGrades" resultType="com.popcon.waitlist.mapper.WaitlistMapper$GradeRow">
+        SELECT waitlist_id, price
+          FROM waitlist_grade
+         WHERE waitlist_id IN
+               <foreach collection="waitlistIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY waitlist_id, price DESC
+    </select>
+
+    <select id="countAhead" resultType="int">
+        SELECT COUNT(*) FROM waitlist
+         WHERE event_id = #{eventId} AND status = 'WAITING' AND waitlist_id &lt; #{waitlistId}
+    </select>
+
+    <select id="countWaiting" resultType="int">
+        SELECT COUNT(*) FROM waitlist WHERE event_id = #{eventId} AND status = 'WAITING'
+    </select>
+
+    <select id="hasWaiting" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM waitlist WHERE event_id = #{eventId} AND status = 'WAITING')
+    </select>
+
+    <update id="cancelWaiting">
+        UPDATE waitlist SET status = 'CANCELLED', closed_at = #{now}
+         WHERE waitlist_id = #{waitlistId} AND member_id = #{memberId} AND status = 'WAITING'
+    </update>
+
+    <update id="cancelWaitingOfMember">
+        UPDATE waitlist SET status = 'CANCELLED', closed_at = #{now}
+         WHERE member_id = #{memberId} AND event_id = #{eventId} AND status = 'WAITING'
+    </update>
+
+    <update id="updateStatus">
+        UPDATE waitlist
+           SET status = #{to},
+               closed_at = CASE WHEN #{to} IN ('WAITING', 'OFFERED') THEN NULL ELSE #{now} END
+         WHERE waitlist_id = #{waitlistId} AND status = #{from}
+    </update>
+
+    <select id="findWaitingQueue" resultType="com.popcon.waitlist.mapper.WaitlistMapper$Waiter">
+        SELECT w.waitlist_id, w.member_id, w.qty
+          FROM waitlist w
+          JOIN member m ON m.member_id = w.member_id
+         WHERE w.event_id = #{eventId} AND w.status = 'WAITING' AND m.status = 'ACTIVE'
+         ORDER BY w.waitlist_id
+         LIMIT #{limit}
+    </select>
+
+    <insert id="insertOffers">
+        INSERT INTO waitlist_offer (waitlist_id, event_id, member_id, seat_id, status, expires_at, issued_hour)
+        VALUES
+        <foreach collection="offers" item="o" separator=",">
+            (#{o.waitlistId}, #{o.eventId}, #{o.memberId}, #{o.seatId}, 'OFFERED', #{o.expiresAt}, #{o.issuedHour})
+        </foreach>
+    </insert>
+
+    <update id="holdSeatsForOffer">
+        UPDATE layout_seat
+           SET status = 'HOLD', hold_member_id = #{memberId}, hold_expires_at = #{expiresAt}
+         WHERE status IN ('HOLD', 'BOOKED')
+           AND seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <update id="resetHoldExpiry">
+        UPDATE layout_seat
+           SET hold_expires_at = #{expiresAt}
+         WHERE status = 'HOLD' AND hold_member_id = #{memberId}
+           AND seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <sql id="offerColumns">
+        offer_id, waitlist_id, event_id, member_id, seat_id, status, expires_at, issued_hour, reservation_id, created_at
+    </sql>
+
+    <select id="findActiveOffersBySeats" resultType="com.popcon.waitlist.mapper.WaitlistMapper$OfferRow">
+        SELECT <include refid="offerColumns"/>
+          FROM waitlist_offer
+         WHERE active_seat_id IN
+               <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY seat_id
+    </select>
+
+    <select id="findOffersByWaitlist" resultType="com.popcon.waitlist.mapper.WaitlistMapper$OfferRow">
+        SELECT <include refid="offerColumns"/>
+          FROM waitlist_offer
+         WHERE waitlist_id = #{waitlistId}
+         ORDER BY seat_id, offer_id
+    </select>
+
+    <select id="lockActiveOffers" resultType="com.popcon.waitlist.mapper.WaitlistMapper$OfferRow">
+        SELECT <include refid="offerColumns"/>
+          FROM waitlist_offer
+         WHERE waitlist_id = #{waitlistId} AND status = 'OFFERED'
+         ORDER BY seat_id
+           FOR UPDATE
+    </select>
+
+    <update id="closeOffers">
+        UPDATE waitlist_offer SET status = #{to}, completed_at = #{now}
+         WHERE status = 'OFFERED'
+           AND offer_id IN
+               <foreach collection="offerIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <update id="setOfferReservation">
+        UPDATE waitlist_offer SET reservation_id = #{reservationId}
+         WHERE status = 'OFFERED'
+           AND offer_id IN
+               <foreach collection="offerIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <select id="findOffersByReservation" resultType="com.popcon.waitlist.mapper.WaitlistMapper$OfferRow">
+        SELECT <include refid="offerColumns"/>
+          FROM waitlist_offer
+         WHERE reservation_id = #{reservationId}
+         ORDER BY seat_id
+    </select>
+
+    <select id="countActiveOffers" resultType="int">
+        SELECT COUNT(*) FROM waitlist_offer WHERE waitlist_id = #{waitlistId} AND status = 'OFFERED'
+    </select>
+
+    <select id="countPurchasedOffers" resultType="int">
+        SELECT COUNT(*) FROM waitlist_offer WHERE waitlist_id = #{waitlistId} AND status = 'PURCHASED'
+    </select>
+
+    <!-- 예매(PENDING·CONFIRMED)로 만든 구매권은 reservation_item이 이미 세므로 뺀다 -->
+    <select id="countUnreservedOffers" resultType="int">
+        SELECT COUNT(*)
+          FROM waitlist_offer o
+         WHERE o.member_id = #{memberId} AND o.event_id = #{eventId} AND o.status = 'OFFERED'
+           AND NOT EXISTS (SELECT 1 FROM reservation_item ri
+                             JOIN reservation r ON r.reservation_id = ri.reservation_id
+                            WHERE ri.active_seat_id = o.seat_id AND r.member_id = o.member_id)
+    </select>
+
+    <select id="findExpiredOfferWaitlists" resultType="long">
+        SELECT DISTINCT o.waitlist_id
+          FROM waitlist_offer o
+         WHERE o.status = 'OFFERED' AND o.expires_at &lt;= #{now}
+           AND NOT EXISTS (SELECT 1 FROM reservation r
+                            WHERE r.reservation_id = o.reservation_id AND r.status = 'PENDING')
+         ORDER BY o.waitlist_id
+         LIMIT #{limit}
+    </select>
+
+    <!-- [W-07] 23~08시(fromHour 이상 또는 toHour 미만)에 발급된 구매권은 세지 않는다 -->
+    <select id="countSanctionExpiries" resultType="int">
+        SELECT COUNT(DISTINCT waitlist_id)
+          FROM waitlist_offer
+         WHERE member_id = #{memberId} AND status = 'EXPIRED' AND completed_at &gt;= #{since}
+           AND issued_hour &lt; #{fromHour} AND issued_hour &gt;= #{toHour}
+    </select>
+
+    <update id="banWaitlist">
+        UPDATE member
+           SET waitlist_banned_until = GREATEST(COALESCE(waitlist_banned_until, #{until}), #{until})
+         WHERE member_id = #{memberId}
+    </update>
+
+    <select id="findWaitingToClose" resultType="com.popcon.waitlist.mapper.WaitlistMapper$WaitlistRow">
+        SELECT w.waitlist_id, w.event_id, w.member_id, w.qty, w.status, w.created_at
+          FROM waitlist w
+          JOIN ticketing t ON t.event_id = w.event_id
+         WHERE w.status = 'WAITING' AND t.booking_closes_at &lt;= #{now}
+         ORDER BY w.waitlist_id
+         LIMIT #{limit}
+    </select>
+
+    <select id="findMine" resultType="com.popcon.waitlist.mapper.WaitlistMapper$MyWaitlistRow">
+        SELECT w.waitlist_id, w.event_id, t.ticketing_id, e.title, v.name AS venue,
+               COALESCE(t.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at,
+               w.qty, w.status, w.created_at, w.closed_at
+          FROM waitlist w
+          JOIN event e ON e.event_id = w.event_id
+          JOIN ticketing t ON t.event_id = w.event_id
+          LEFT JOIN venue v ON v.venue_id = e.venue_id
+         WHERE w.member_id = #{memberId}
+         ORDER BY (w.status IN ('WAITING', 'OFFERED')) DESC, w.waitlist_id DESC
+         LIMIT #{limit}
+    </select>
+
+    <select id="findOfferViews" resultType="com.popcon.waitlist.mapper.WaitlistMapper$OfferView">
+        SELECT o.offer_id, o.waitlist_id, o.seat_id, s.name AS seat_name, s.price, o.status, o.expires_at,
+               o.reservation_id
+          FROM waitlist_offer o
+          JOIN layout_seat s ON s.seat_id = o.seat_id
+         WHERE o.waitlist_id IN
+               <foreach collection="waitlistIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY o.waitlist_id, o.seat_id, o.offer_id
+    </select>
+
+    <select id="findReservationStatus" resultType="string">
+        SELECT status FROM reservation WHERE reservation_id = #{reservationId}
+    </select>
+
+    <select id="findLotteryStatus" resultType="string">
+        SELECT status FROM lottery WHERE event_id = #{eventId}
+    </select>
+</mapper>

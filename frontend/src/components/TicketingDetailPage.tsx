@@ -7,6 +7,10 @@ import { TicketingLayoutInfo } from './TicketingLayoutInfo';
 import { TicketingBookingFlow } from './TicketingBookingFlow';
 import { TicketingWaitingRoomDialog } from './TicketingWaitingRoomDialog';
 import { TicketingGroupBooking } from './TicketingGroupBooking';
+// [W-01][L-02] 취소표 대기·추첨 응모
+import { fetchLotteryInfo, type LotteryInfo } from '../api/lottery';
+import { TicketingLotteryPanel } from './TicketingLotteryPanel';
+import { TicketingWaitlistPanel } from './TicketingWaitlistPanel';
 
 const dateTime = new Intl.DateTimeFormat('ko-KR', {
   year: 'numeric', month: 'long', day: 'numeric', weekday: 'short',
@@ -57,6 +61,8 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
     setAdmitted(false);
     setWaitingRoomOpen(true);
   }, []);
+  const [lottery, setLottery] = useState<LotteryInfo | null>(null);
+  const [lotteryVersion, setLotteryVersion] = useState(0);
   const handleAdmitted = useCallback(() => {
     setWaitingRoomOpen(false);
     setAdmitted(true);
@@ -100,6 +106,19 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
       if (updateTime) document.removeEventListener('visibilitychange', updateTime);
     };
   }, [ticketingId, retry]);
+
+  // [L-01] 추첨 판매 회차면 대기실·선착순 예매 대신 추첨 응모를 보여 준다 (공통 규칙 6)
+  const bookingEnabled = detail?.bookingEnabled ?? false;
+  useEffect(() => {
+    if (!bookingEnabled) return;
+    const controller = new AbortController();
+    fetchLotteryInfo(ticketingId, controller.signal)
+      .then(info => { if (!controller.signal.aborted) setLottery(info); })
+      .catch(() => { if (!controller.signal.aborted) setLottery(null); });
+    return () => controller.abort();
+  }, [ticketingId, bookingEnabled, signedIn, lotteryVersion]);
+  const isLottery = lottery?.lottery === true;
+  const lotteryDrawn = isLottery && (lottery?.phase === 'DRAWN' || lottery?.phase === 'COMPLETED');
 
   const event = detail?.event;
   const state = event && now !== undefined
@@ -204,12 +223,15 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
               <dd><time dateTime={event.closesAt}>{dateTime.format(new Date(event.closesAt))}</time></dd>
             </dl>
             <div className="space-y-2 border-t border-stone-100 pt-4">
-              <button type="button" disabled={state !== 'open' || checkingAdmission} onClick={() => signedIn ? setWaitingRoomOpen(true) : onLogin()}
+              {isLottery && lottery ? (
+                <TicketingLotteryPanel ticketingId={ticketingId} info={lottery} signedIn={signedIn} onLogin={onLogin}
+                  onChanged={() => setLotteryVersion(value => value + 1)} />
+              ) : <><button type="button" disabled={state !== 'open' || checkingAdmission} onClick={() => signedIn ? setWaitingRoomOpen(true) : onLogin()}
                 className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-3 text-sm font-bold text-white hover:bg-stone-700 disabled:cursor-default disabled:bg-stone-100 disabled:text-stone-500">
                 <Ticket size={16} />
                 {state === 'closed' ? '판매 종료' : state === 'upcoming' ? '오픈 예정' : checkingAdmission ? '입장 확인 중…' : '예매하기'}
               </button>
-              {/* [T-20] 그룹 예매: 선착순 지정석 판매 중일 때만 (추첨 회차는 서버가 막는다) */}
+              {/* [T-20] 그룹 예매: 선착순 지정석 판매 중일 때만 (추첨 회차는 버튼을 숨기고 서버도 막는다) */}
               <button type="button" disabled={state !== 'open'} onClick={openGroup}
                 className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50 disabled:cursor-default disabled:text-stone-400">
                 <Users size={16} /> 친구와 함께 예매 (그룹 예매)
@@ -220,6 +242,7 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
               {inviteCode && signedIn && state !== 'open' && (
                 <p role="status" className="text-xs text-stone-600">판매 중일 때만 그룹 예매에 참여할 수 있어요.</p>
               )}
+              </>}
               {onOpenCheckin && (
                 <button type="button" onClick={onOpenCheckin}
                   className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50">
@@ -229,6 +252,9 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
             </div>
           </section>
         </div>
+        {bookingEnabled && state === 'open' && (!isLottery || lotteryDrawn) && (
+          <TicketingWaitlistPanel ticketingId={ticketingId} signedIn={signedIn} onLogin={onLogin} />
+        )}
         {event.description && <section className="rounded-xl border border-stone-200 bg-white p-5">
           <h2 className="mb-2 text-base font-bold">행사 소개</h2>
           <p className="whitespace-pre-wrap break-words text-sm leading-6 text-stone-700">{event.description}</p>

@@ -40,7 +40,9 @@ class ReservationOutcomeListenerTest {
         listener = mock(ReservationOutcomeListener.class);
         ObjectProvider<ReservationOutcomeListener> provider = mock(ObjectProvider.class);
         when(provider.orderedStream()).thenAnswer(invocation -> Stream.of(listener));
-        service = new ReservationStateService(mapper, mock(BookingGuardRepository.class), seatReturn, issuer, provider);
+        ObjectProvider<TicketingSaleHook> noHooks = mock(ObjectProvider.class);
+        when(noHooks.orderedStream()).thenAnswer(invocation -> Stream.empty());
+        service = new ReservationStateService(mapper, mock(BookingGuardRepository.class), seatReturn, issuer, provider, noHooks);
         when(mapper.lockReservation(101L)).thenReturn(PENDING);
         when(mapper.findItemSeatIds(101L, "PENDING")).thenReturn(List.of(20L));
     }
