@@ -10,7 +10,6 @@ import { EventCard } from './components/EventCard';
 import { SearchView } from './components/SearchView';
 import { AiChatSearchView } from './components/AiChatSearchView';
 import { PartnerConsole } from './components/PartnerConsole';
-import { GroupBookingRoom } from './components/GroupBookingRoom';
 import { BookingSuccessModal } from './components/BookingSuccessModal';
 import { BookingFlowModal } from './components/BookingFlowModal';
 import { MyTicketsPage } from './components/MyTicketsPage';
@@ -53,6 +52,9 @@ export default function Home() {
   // Global Tab Navigation
   const [activeTab, setActiveTab] = useState<MainNavTab>('explore');
   const [ticketingId, setTicketingId] = useState<string | null>(null);
+  // [T-20] 티켓팅 상세의 그룹 예매 화면 ('open' 또는 초대 코드, 주소의 group=)
+  const [ticketingGroup, setTicketingGroup] = useState<string | null>(null);
+  const [groupNotice, setGroupNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedLocation, setSelectedLocation] = useState<string>('');
@@ -96,7 +98,6 @@ export default function Home() {
 
   // Modals & Overlays
   const [selectedEvent, setSelectedEvent] = useState<CultureEvent | null>(null);
-  const [groupBookingEvent, setGroupBookingEvent] = useState<CultureEvent | null>(null);
   const [bookingFlowEvent, setBookingFlowEvent] = useState<CultureEvent | null>(null);
   const [mobileTicketEvent, setMobileTicketEvent] = useState<CultureEvent | null>(null);
   const [mobileTicketOpen, setMobileTicketOpen] = useState<boolean>(false);
@@ -176,6 +177,7 @@ export default function Home() {
       ) {
         setActiveTab(tabParam);
         if (tabParam === 'ticketing' || tabParam === 'checkin') setTicketingId(params.get('ticketingId'));
+        if (tabParam === 'ticketing' && params.get('ticketingId')) setTicketingGroup(params.get('group'));
       }
     } catch (e) {
       console.error('URL 또는 상태 복원 중 오류:', e);
@@ -190,6 +192,7 @@ export default function Home() {
       const isBk = p.get('booking') === '1' || p.get('booking') === 'true';
       const tb = p.get('tab') as MainNavTab | null;
       setTicketingId(tb === 'ticketing' || tb === 'checkin' ? p.get('ticketingId') : null);
+      setTicketingGroup(tb === 'ticketing' && p.get('ticketingId') ? p.get('group') : null);
 
       if (evId) {
         const ev = eventsRef.current.find((e) => String(e.id) === String(evId));
@@ -250,6 +253,9 @@ export default function Home() {
         if ((activeTab === 'ticketing' || activeTab === 'checkin') && ticketingId) {
           params.set('ticketingId', ticketingId);
         }
+        if (activeTab === 'ticketing' && ticketingId && ticketingGroup) {
+          params.set('group', ticketingGroup);
+        }
       }
 
       const queryString = params.toString();
@@ -262,7 +268,7 @@ export default function Home() {
     } catch (e) {
       console.error('URL 동기화 중 오류:', e);
     }
-  }, [selectedEvent, bookingFlowEvent, activeTab, ticketingId, isHydrated]);
+  }, [selectedEvent, bookingFlowEvent, activeTab, ticketingId, ticketingGroup, isHydrated]);
 
   // Left Wing Remote Control (유저 요청: 저 영역은 내리면 왼쪽에 리모콘처럼 붙게해보자)
   const [isRemoteVisible, setIsRemoteVisible] = useState<boolean>(false);
@@ -352,6 +358,7 @@ export default function Home() {
     }
     setSelectedEvent(null);
     setTicketingId(null);
+    setTicketingGroup(null);
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
@@ -369,14 +376,34 @@ export default function Home() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
-  const navigateTicketing = (id: string | null) => {
+  const navigateTicketing = (id: string | null, group: string | null = null) => {
     const url = new URL(window.location.href);
     url.search = '';
     url.searchParams.set('tab', 'ticketing');
     if (id) url.searchParams.set('ticketingId', id);
+    if (id && group) url.searchParams.set('group', group);
     window.history.pushState(null, '', url);
     setTicketingId(id);
+    setTicketingGroup(id ? group : null);
     window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  // [T-20] 그룹 예매 버튼: 이 행사의 선착순 지정석 티켓팅 페이지에서 그룹 예매 화면을 연다
+  const openGroupBookingFor = async (ev: CultureEvent) => {
+    let ticketing: TicketingEvent | undefined;
+    try {
+      const { events: list } = await fetchTicketing(new AbortController().signal);
+      ticketing = list.find((t) => String(t.eventId) === String(ev.id));
+    } catch {
+      ticketing = undefined;
+    }
+    if (!ticketing) {
+      setGroupNotice('이 행사는 그룹 예매를 할 수 없어요. 팝콘에서 판매하는 지정석 행사만 그룹 예매가 돼요.');
+      return;
+    }
+    setSelectedEvent(null);
+    setActiveTab('ticketing');
+    navigateTicketing(String(ticketing.id), 'open');
   };
 
   // [T-05] 행사 상세의 예매 버튼: 이 행사에 연결된 티켓팅(판매 중·오픈 예정)이 있으면 새 티켓팅 페이지로 보낸다.
@@ -479,7 +506,7 @@ export default function Home() {
       handleTabChange('partner');
     } else if (url.includes('group')) {
       const target = events.find((e) => e.bookingType === 'seat');
-      if (target) setGroupBookingEvent(target);
+      if (target) void openGroupBookingFor(target);
     } else if (url.includes('seats') || url.includes('booking') || url.includes('queue') || url.includes('pay')) {
       const target = events.find((e) => e.bookingType === 'seat' || e.bookingType === 'slot');
       if (target) setBookingFlowEvent(target);
@@ -577,7 +604,7 @@ export default function Home() {
               window.scrollTo({ top: 0, behavior: 'instant' });
             }}
             onBookTickets={(ev) => void openTicketingFor(ev)}
-            onGroupBooking={(ev) => setGroupBookingEvent(ev)}
+            onGroupBooking={(ev) => void openGroupBookingFor(ev)}
             onWaitlistApply={(ev) => {
               setSelectedEvent(null);
               setActiveTab('waitlist');
@@ -726,7 +753,7 @@ export default function Home() {
                           onOpenDetail={(target) => setSelectedEvent(target)}
                           isLiked={wishlist.includes(ev.id)}
                           onToggleLike={() => toggleWishlist(ev.id)}
-                          onBookGroup={() => setGroupBookingEvent(ev)}
+                          onBookGroup={() => void openGroupBookingFor(ev)}
                         />
                       ))}
                     </div>
@@ -779,14 +806,15 @@ export default function Home() {
             onOpenEvent={(ev) => setSelectedEvent(ev)}
             wishlist={wishlist}
             onToggleWishlist={toggleWishlist}
-            onGoToGroupBooking={(ev) => setGroupBookingEvent(ev)}
+            onGoToGroupBooking={(ev) => void openGroupBookingFor(ev)}
           />
         )}
 
         {activeTab === 'ticketing' && !selectedEvent && (ticketingId
           ? <TicketingDetailPage key={ticketingId} ticketingId={ticketingId} signedIn={Boolean(currentUser)}
             onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }} onBack={() => navigateTicketing(null)}
-            onOpenCheckin={currentUser?.role === 'organizer' ? () => openCheckin(ticketingId) : undefined} />
+            onOpenCheckin={currentUser?.role === 'organizer' ? () => openCheckin(ticketingId) : undefined}
+            initialGroup={ticketingGroup} onGroupChange={setTicketingGroup} />
           : <TicketingView onOpen={id => navigateTicketing(String(id))} />)}
 
         {/* [T-09][T-10][T-16][T-21] 내 티켓 */}
@@ -842,7 +870,7 @@ export default function Home() {
             events={wishlistEvents}
             onToggleWishlist={toggleWishlist}
             onOpenEvent={(ev) => setSelectedEvent(ev)}
-            onGoToGroupBooking={(ev) => setGroupBookingEvent(ev)}
+            onGoToGroupBooking={(ev) => void openGroupBookingFor(ev)}
             onGoToExplore={() => handleTabChange('explore')}
           />
         ) : !currentUser ? (
@@ -921,25 +949,14 @@ export default function Home() {
         }}
       />
 
-      {/* 3. Group Booking Room (T-20) */}
-      {groupBookingEvent && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-3xl w-full p-6 relative max-h-[90vh] overflow-y-auto">
-            <button
-              onClick={() => setGroupBookingEvent(null)}
-              className="absolute top-4 right-4 p-2 rounded-full hover:bg-stone-100 text-stone-700"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <GroupBookingRoom
-              event={groupBookingEvent}
-              onSuccessComplete={() => {
-                setGroupBookingEvent(null);
-                setMobileTicketEvent(groupBookingEvent);
-                setMobileTicketOpen(true);
-              }}
-            />
-          </div>
+      {/* 3. [T-20] 그룹 예매는 티켓팅 상세의 그룹 예매 화면(TicketingGroupBooking)에서 한다. 연결된 티켓팅이 없으면 안내만 */}
+      {groupNotice && (
+        <div role="alert" className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-start gap-3 rounded-xl border border-stone-300 bg-white p-4 text-sm text-stone-800 shadow-lg">
+          <p className="min-w-0 flex-1 break-words">{groupNotice}</p>
+          <button type="button" aria-label="닫기" onClick={() => setGroupNotice(null)}
+            className="shrink-0 cursor-pointer rounded-full p-1 text-stone-500 hover:bg-stone-100">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
