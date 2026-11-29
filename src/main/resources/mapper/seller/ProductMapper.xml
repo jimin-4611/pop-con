@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [E-03][E-04] 공개 상품 조회, 클릭 집계, 상품 찜. 레코드 결과는 생성자 순서대로 컬럼을 고른다 -->
+<mapper namespace="com.popcon.seller.mapper.ProductMapper">
+
+    <!-- 보이는 상품: 상품 VISIBLE + 판매처 ACTIVE -->
+    <sql id="visibleProduct">
+        p.status = 'VISIBLE' AND s.status = 'ACTIVE'
+    </sql>
+
+    <sql id="publicColumns">
+        p.link_id, p.title, p.image_url, p.price, s.name AS seller_name, p.wish_count
+    </sql>
+
+    <select id="findByEvent" resultType="com.popcon.seller.dto.SellerDtos$PublicProduct">
+        SELECT <include refid="publicColumns"/>,
+               <choose>
+                   <when test="memberId != null">
+                       EXISTS (SELECT 1 FROM product_wish w WHERE w.member_id = #{memberId} AND w.link_id = p.link_id)
+                   </when>
+                   <otherwise>FALSE</otherwise>
+               </choose> AS wished
+          FROM product_link_event pe
+          JOIN product_link p ON p.link_id = pe.link_id
+          JOIN seller s ON s.seller_id = p.seller_id
+         WHERE pe.event_id = #{eventId}
+           AND <include refid="visibleProduct"/>
+         ORDER BY p.wish_count DESC, p.link_id DESC
+         LIMIT #{limit}
+    </select>
+
+    <select id="findVisibleExternalUrl" resultType="string">
+        SELECT p.external_url
+          FROM product_link p
+          JOIN seller s ON s.seller_id = p.seller_id
+         WHERE p.link_id = #{linkId}
+           AND <include refid="visibleProduct"/>
+    </select>
+
+    <update id="increaseClickCount">
+        UPDATE product_link SET click_count = click_count + 1 WHERE link_id = #{linkId}
+    </update>
+
+    <insert id="upsertDailyClick">
+        INSERT INTO product_click_daily (link_id, stat_date, click_count)
+        VALUES (#{linkId}, #{statDate}, 1)
+        ON DUPLICATE KEY UPDATE click_count = click_count + 1
+    </insert>
+
+    <!-- INSERT IGNORE는 다른 오류까지 숨기므로 쓰지 않는다. 이미 있으면 0행.
+         동시에 두 번 눌러 키가 겹치면 DuplicateKeyException이 나고 서비스가 "이미 찜함"으로 처리한다 -->
+    <insert id="insertWish">
+        INSERT INTO product_wish (member_id, link_id)
+        SELECT #{memberId}, #{linkId}
+          FROM DUAL
+         WHERE NOT EXISTS (SELECT 1 FROM product_wish WHERE member_id = #{memberId} AND link_id = #{linkId})
+    </insert>
+
+    <delete id="deleteWish">
+        DELETE FROM product_wish WHERE member_id = #{memberId} AND link_id = #{linkId}
+    </delete>
+
+    <update id="increaseWishCount">
+        UPDATE product_link SET wish_count = wish_count + 1 WHERE link_id = #{linkId}
+    </update>
+
+    <update id="decreaseWishCount">
+        UPDATE product_link SET wish_count = wish_count - 1 WHERE link_id = #{linkId} AND wish_count &gt; 0
+    </update>
+
+    <!-- 판매처가 숨긴 상품은 찜 목록에서도 보이지 않는다 (찜 행은 남아서 다시 보이게 되면 돌아온다) -->
+    <select id="findWishes" resultType="com.popcon.seller.dto.SellerDtos$PublicProduct">
+        SELECT <include refid="publicColumns"/>, TRUE AS wished
+          FROM product_wish w
+          JOIN product_link p ON p.link_id = w.link_id
+          JOIN seller s ON s.seller_id = p.seller_id
+         WHERE w.member_id = #{memberId}
+           AND <include refid="visibleProduct"/>
+         ORDER BY w.created_at DESC, w.link_id DESC
+         LIMIT #{page.offset}, #{page.size}
+    </select>
+
+    <select id="countWishes" resultType="long">
+        SELECT COUNT(*)
+          FROM product_wish w
+          JOIN product_link p ON p.link_id = w.link_id
+          JOIN seller s ON s.seller_id = p.seller_id
+         WHERE w.member_id = #{memberId}
+           AND <include refid="visibleProduct"/>
+    </select>
+
+</mapper>

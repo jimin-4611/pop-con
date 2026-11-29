@@ -85,6 +85,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/ticketing/*/waitlist", "/api/ticketing/*/lottery").permitAll()
                 // [F] 펀딩 목록·상세·소식 조회 - 비회원 공개 (후원·찜·댓글은 /api/my/** 로그인 필요)
                 .requestMatchers(HttpMethod.GET, "/api/fundings", "/api/fundings/**", "/api/funding-types").permitAll()
+                // [E-03] 상품 클릭 집계 후 외부 이동, [B-03] 숙소 상세·빈방·리뷰 조회 - 비회원 공개
+                .requestMatchers(HttpMethod.GET, "/api/products/*/go", "/api/stays/**").permitAll()
                 // 로그인·가입·이메일 인증 (M-01, M-02, M-10)
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/login", "/verify-email", "/error", "/favicon.ico").permitAll()

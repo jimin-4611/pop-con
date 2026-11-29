@@ -9,6 +9,7 @@ import { ScheduleBookingPanel, ScheduleTableRows, useEventScheduleData } from '.
 import { EventReviewSection } from './EventReviewSection';
 import { NearbyCourse } from './NearbyCourse';
 import { EventFundingStrip } from './EventFundingStrip';
+import { EventExtrasSection } from './EventExtrasSection';
 
 /**
  * [C-05] 행사 상세 페이지.
@@ -588,6 +589,8 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
 
       {/* [C] 관람 리뷰·신고 */}
       <EventReviewSection eventId={event.id} />
+      {/* [E-03] 관련 상품 · [B-03] 근처 숙소 (데이터가 없으면 숨김) */}
+      <EventExtrasSection eventId={event.id} />
     </div>
   );
 };
