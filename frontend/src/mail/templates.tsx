@@ -6,6 +6,9 @@
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SignupVerifyMail, signupVerifyVars } from './SignupVerifyMail';
+import {
+  EmailChangeVerifyMail, emailChangeVerifyVars, FindIdMail, findIdVars, PasswordResetMail, passwordResetVars,
+} from './AccountMails';
 
 interface MailTemplate {
   element: ReactElement;
@@ -14,6 +17,10 @@ interface MailTemplate {
 
 const templates: Record<string, MailTemplate> = {
   'mail/signup-verify': { element: <SignupVerifyMail />, vars: signupVerifyVars },
+  // [M-03] 아이디 찾기·비밀번호 재설정, [M-05] 이메일 변경 인증
+  'mail/find-id': { element: <FindIdMail />, vars: findIdVars },
+  'mail/password-reset': { element: <PasswordResetMail />, vars: passwordResetVars },
+  'mail/email-change-verify': { element: <EmailChangeVerifyMail />, vars: emailChangeVerifyVars },
 };
 
 const HEADER = '<!-- 자동 생성 파일입니다. 직접 고치지 말고 frontend/src/mail/ 를 고친 뒤 npm run build:mail 을 실행하세요. -->';

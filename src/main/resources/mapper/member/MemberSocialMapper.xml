@@ -21,4 +21,22 @@
          WHERE social_id = #{socialId}
     </update>
 
+    <select id="findByMemberId" resultType="com.popcon.member.domain.MemberSocial">
+        SELECT social_id, member_id, provider, provider_user_id, provider_email, connected_at, last_login_at
+          FROM member_social
+         WHERE member_id = #{memberId}
+         ORDER BY provider
+    </select>
+
+    <delete id="deleteByMemberAndProvider">
+        DELETE FROM member_social
+         WHERE member_id = #{memberId}
+           AND provider = #{provider}
+    </delete>
+
+    <delete id="deleteByMemberId">
+        DELETE FROM member_social
+         WHERE member_id = #{memberId}
+    </delete>
+
 </mapper>

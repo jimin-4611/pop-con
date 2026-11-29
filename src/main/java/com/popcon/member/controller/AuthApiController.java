@@ -378,16 +378,9 @@ public class AuthApiController {
         securityContextRepository.saveContext(SecurityContextHolder.getContext(), request, response);
     }
 
-    /** M-01 비밀번호 규칙: 8자 이상, 영문·숫자·특수문자 중 2종 이상 (기능설계서 5-1) */
+    /** M-01 비밀번호 규칙: 8자 이상, 영문·숫자·특수문자 중 2종 이상 (기능설계서 5-1). 재설정·변경과 같은 규칙 */
     static boolean isStrongPassword(String password) {
-        if (password == null || password.length() < 8) {
-            return false;
-        }
-        int kinds = 0;
-        if (password.matches(".*[A-Za-z].*")) kinds++;
-        if (password.matches(".*[0-9].*")) kinds++;
-        if (password.matches(".*[^A-Za-z0-9].*")) kinds++;
-        return kinds >= 2;
+        return com.popcon.member.service.PasswordRule.isStrong(password);
     }
 
     private static ResponseEntity<Map<String, String>> error(HttpStatus status, String message) {
