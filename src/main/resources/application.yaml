@@ -35,6 +35,22 @@ popcon:
     enabled: ${EMAIL_VERIFICATION_ENABLED:true}
   # [M-10] 메일 속 인증 링크가 여는 React 화면 경로 (base-url 뒤에 붙는다)
   frontend-path: /popspot/index.html
+  # [M-09] 소셜 로그인. 아이디·시크릿이 둘 다 있는 서비스만 켜진다. 실제 값은 .env에만 둔다
+  # 각 개발자 콘솔에 등록할 Redirect URI: {base-url}/login/oauth2/code/{kakao|naver|google}
+  social:
+    # 브라우저에 소셜 로그인이 남아 있어도 매번 로그인 화면을 띄운다 (공용 PC·시연용). 끄려면 false
+    force-login: ${SOCIAL_FORCE_LOGIN:true}
+    kakao:
+      client-id: ${KAKAO_CLIENT_ID:}
+      client-secret: ${KAKAO_CLIENT_SECRET:}
+      # 카카오 콘솔 동의항목에 켠 것만 적는다. 이메일 동의항목이 없으면 profile_nickname만
+      scope: ${KAKAO_SCOPE:profile_nickname,account_email}
+    naver:
+      client-id: ${NAVER_CLIENT_ID:}
+      client-secret: ${NAVER_CLIENT_SECRET:}
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
   ai:
     # [S] 자연어 검색용 Claude API 키. 비우면 일반 키워드 검색으로 동작한다. 실제 값은 .env에만 둔다
     api-key: ${ANTHROPIC_API_KEY:}

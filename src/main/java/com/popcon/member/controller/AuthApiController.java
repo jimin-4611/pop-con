@@ -1,11 +1,18 @@
 package com.popcon.member.controller;
 
 import com.popcon.common.constant.Policy;
+import com.popcon.member.config.SocialLoginRegistrations;
 import com.popcon.member.domain.Member;
 import com.popcon.member.domain.PartnerRequest;
 import com.popcon.member.dto.SignupForm;
+import com.popcon.member.dto.SocialProfileForm;
+import com.popcon.member.service.SocialLoginService;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.security.LoginMember;
+import com.popcon.member.security.SocialLoginSession;
+import com.popcon.member.security.SocialOAuth2UserService;
+import com.popcon.member.security.SocialProfile;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import com.popcon.member.service.EmailVerificationService;
 import com.popcon.member.service.EmailVerificationService.ResendResult;
 import com.popcon.member.service.EmailVerificationService.VerifyResult;
@@ -42,6 +49,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.LocalDate;
 import java.time.Period;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -59,6 +67,9 @@ public class AuthApiController {
     private final MemberMapper memberMapper;
     private final EmailVerificationService verificationService;
     private final PartnerRequestService partnerRequestService;
+    private final SocialLoginRegistrations socialRegistrations;
+    private final SocialLoginService socialLoginService;
+    private final SocialLoginSession socialSession;
 
     /** "만 14세 이상 이용 동의" 약관과 맞춘 가입 가능 나이 */
     private static final int MIN_SIGNUP_AGE = 14;
@@ -67,12 +78,18 @@ public class AuthApiController {
                              MemberService memberService,
                              MemberMapper memberMapper,
                              EmailVerificationService verificationService,
-                             PartnerRequestService partnerRequestService) throws Exception {
+                             PartnerRequestService partnerRequestService,
+                             SocialLoginRegistrations socialRegistrations,
+                             SocialLoginService socialLoginService,
+                             SocialLoginSession socialSession) throws Exception {
         this.authenticationManager = authenticationConfiguration.getAuthenticationManager();
         this.memberService = memberService;
         this.memberMapper = memberMapper;
         this.verificationService = verificationService;
         this.partnerRequestService = partnerRequestService;
+        this.socialRegistrations = socialRegistrations;
+        this.socialLoginService = socialLoginService;
+        this.socialSession = socialSession;
     }
 
     public record LoginRequest(String loginId, String password) {
@@ -83,7 +100,8 @@ public class AuthApiController {
 
     /** 로그인한 회원 정보. role: user / organizer / admin */
     public record MeResponse(Long memberId, String loginId, String name, String nickname, String email,
-                             String role, boolean emailVerified, boolean suspended, PartnerStatus partnerRequest) {
+                             String role, boolean emailVerified, boolean suspended, PartnerStatus partnerRequest,
+                             boolean profileRequired) {
         static MeResponse from(Member m, PartnerRequest latest) {
             String role = switch (m.getRole()) {
                 case "ROLE_ADMIN" -> "admin";
@@ -92,7 +110,8 @@ public class AuthApiController {
             };
             return new MeResponse(m.getMemberId(), m.getLoginId(), m.getName(), m.getNickname(), m.getEmail(),
                     role, m.isEmailVerified(), "SUSPENDED".equals(m.getStatus()),
-                    latest == null ? null : new PartnerStatus(latest.getStatus(), latest.getRejectReason()));
+                    latest == null ? null : new PartnerStatus(latest.getStatus(), latest.getRejectReason()),
+                    SocialLoginService.isProfileRequired(m));
         }
     }
 
@@ -212,6 +231,97 @@ public class AuthApiController {
         }
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(Map.of("message", message, "emailVerificationRequired", verificationRequired));
+    }
+
+    /** [M-09] 켜진 소셜 로그인 (kakao, naver, google 중 키가 설정된 것). 화면은 이 버튼만 켠다 */
+    @GetMapping("/social/providers")
+    public List<String> socialProviders() {
+        return socialRegistrations.enabledIds();
+    }
+
+    /** [M-09] 가입·로그인 확인 대기. type: ALREADY_REGISTERED(로그인할까요?) / NOT_REGISTERED(가입할까요?) */
+    public record SocialPendingResponse(String type, String provider, String nickname) {
+    }
+
+    /** [M-09] 확인 대기 중인 소셜 로그인. 없거나 시간이 지났으면 204 */
+    @GetMapping("/social/pending")
+    public ResponseEntity<SocialPendingResponse> socialPending(HttpServletRequest request) {
+        SocialLoginSession.Pending pending = socialSession.getPending(request.getSession(false));
+        if (pending == null) {
+            return ResponseEntity.noContent().build();
+        }
+        SocialProfile p = pending.profile();
+        return ResponseEntity.ok(new SocialPendingResponse(pending.type().name(), p.provider(),
+                p.nickname() != null ? p.nickname() : p.name()));
+    }
+
+    /**
+     * [M-09] "로그인할까요?" / "가입할까요?"에 "예". 이미 가입된 계정이면 로그인, 아니면 가입 후 로그인.
+     * 소셜 정보는 이 브라우저 세션에 대기시켜 둔 것만 쓴다.
+     */
+    @PostMapping("/social/pending/confirm")
+    public ResponseEntity<?> confirmSocialPending(HttpServletRequest request, HttpServletResponse response) {
+        SocialLoginSession.Pending pending = socialSession.getPending(request.getSession(false));
+        if (pending == null) {
+            return error(HttpStatus.GONE, "확인 시간이 지났어요. 소셜 로그인을 다시 해 주세요.");
+        }
+        socialSession.clearPending(request.getSession(false));
+        SocialProfile profile = pending.profile();
+        Member member;
+        try {
+            member = SocialOAuth2UserService.loginOrSignup(socialLoginService, profile);
+        } catch (SocialLoginService.SocialLoginException e) {
+            return error(HttpStatus.CONFLICT, e.getMessage());
+        }
+
+        // 세션 고정 공격 방지 후 폼 로그인과 같은 LoginMember로 로그인 상태를 저장한다
+        request.changeSessionId();
+        LoginMember principal = new LoginMember(member, profile.provider());
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(new OAuth2AuthenticationToken(principal, principal.getAuthorities(),
+                profile.provider().toLowerCase(java.util.Locale.ROOT)));
+        SecurityContextHolder.setContext(context);
+        securityContextRepository.saveContext(context, request, response);
+        return ResponseEntity.ok(meOf(member));
+    }
+
+    /** [M-09] "아니오". 대기 중인 소셜 정보를 버린다 */
+    @PostMapping("/social/pending/cancel")
+    public ResponseEntity<Void> cancelSocialPending(HttpServletRequest request) {
+        socialSession.clearPending(request.getSession(false));
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * [M-09] 소셜 가입 회원의 추가 정보 입력 (이름·닉네임·이메일·휴대폰·생년월일·성별·약관).
+     * 규칙은 일반 가입(M-01)과 같다. 이메일이 새로 들어오면 인증 메일을 보낸다 (M-10).
+     */
+    @PostMapping("/social/profile")
+    public ResponseEntity<?> completeSocialProfile(@Valid @RequestBody SocialProfileForm form, BindingResult binding,
+                                                   @AuthenticationPrincipal LoginMember loginMember) {
+        if (loginMember == null) {
+            return error(HttpStatus.UNAUTHORIZED, "로그인이 필요해요.");
+        }
+        Map<String, String> fieldErrors = new LinkedHashMap<>();
+        for (FieldError fe : binding.getFieldErrors()) {
+            fieldErrors.putIfAbsent(fe.getField(), fe.getDefaultMessage());
+        }
+        if (form.getBirthDate() != null && !fieldErrors.containsKey("birthDate")
+                && Period.between(form.getBirthDate(), LocalDate.now(Policy.ZONE)).getYears() < MIN_SIGNUP_AGE) {
+            fieldErrors.put("birthDate", "만 " + MIN_SIGNUP_AGE + "세 이상만 가입할 수 있습니다.");
+        }
+        if (!fieldErrors.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("message", "입력값을 확인해 주세요.", "fieldErrors", fieldErrors));
+        }
+        try {
+            Member member = socialLoginService.completeProfile(loginMember.getMemberId(), form);
+            return ResponseEntity.ok(meOf(member));
+        } catch (MemberService.DuplicateMemberException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", "입력값을 확인해 주세요.",
+                    "fieldErrors", Map.of("email", e.getMessage())));
+        } catch (SocialLoginService.SocialLoginException e) {
+            return error(HttpStatus.CONFLICT, e.getMessage());
+        }
     }
 
     @GetMapping("/check-login-id")

@@ -19,6 +19,8 @@ import { MobileTicketModal } from './components/MobileTicketModal';
 import { CultureRecipe } from './components/CultureRecipe';
 import { AuthModal } from './components/AuthModal';
 import { PaymentReturnDialog } from './components/PaymentReturnDialog';
+import { SocialProfileModal } from './components/SocialProfileModal';
+import { SocialPendingDialog } from './components/SocialPendingDialog';
 import { NearbyView } from './components/NearbyView';
 import { WishlistView } from './components/WishlistView';
 import { CalendarView } from './components/CalendarView';
@@ -29,7 +31,7 @@ import { SpecNavDrawer } from './components/SpecNavDrawer';
 import { PopcornConfetti, PopcornConfettiRef } from './components/PopcornConfetti';
 import { VerifyEmailResultDialog, EmailVerifyBanner } from './components/EmailVerification';
 import { fetchAllEvents, toHeroBanner } from './api/events';
-import { fetchMe, logout } from './api/auth';
+import { fetchMe, fetchSocialPending, logout, SocialPending } from './api/auth';
 import { fetchTicketing, type TicketingEvent } from './api/ticketing';
 import { fetchWishlist, removeWishlistEvent, saveWishlistEvent } from './api/wishlist';
 import { CultureEvent, CurrentUser, SpecScreenItem } from './types';
@@ -101,6 +103,8 @@ export default function Home() {
   const [recipeOpen, setRecipeOpen] = useState<boolean>(false);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [authModalTab, setAuthModalTab] = useState<'login' | 'signup'>('signup');
+  const [authModalError, setAuthModalError] = useState<string | null>(null);
+  const [socialPending, setSocialPending] = useState<SocialPending | null>(null);
   const [tasteWorldcupOpen, setTasteWorldcupOpen] = useState<boolean>(false);
   const [specDrawerOpen, setSpecDrawerOpen] = useState<boolean>(false);
 
@@ -129,9 +133,29 @@ export default function Home() {
         setSelectedCategory(catParam);
       }
 
+      // [M-09] 소셜 로그인에서 돌아온 경우. 성공은 아래 /api/auth/me 가 세션을 읽는다
+      const socialError = params.get('socialError');
+      // 가입하려는데 이미 가입된 계정 / 로그인하려는데 가입 안 된 계정 → 서버 세션의 대기 정보를 읽어 묻는다
+      if (params.has('socialPending')) {
+        fetchSocialPending()
+          .then(setSocialPending)
+          .catch(() => setSocialPending(null));
+      }
+      if (params.has('social') || socialError || params.has('socialPending')) {
+        params.delete('social');
+        params.delete('socialError');
+        params.delete('socialPending');
+        const rest = params.toString();
+        window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash);
+      }
+
       const authParam = params.get('auth');
       const signupParam = params.get('signup');
-      if (signupParam === '1' || authParam === 'signup') {
+      if (socialError) {
+        setAuthModalError(socialError);
+        setAuthModalTab('login');
+        setAuthModalOpen(true);
+      } else if (signupParam === '1' || authParam === 'signup') {
         setAuthModalTab('signup');
         setAuthModalOpen(true);
       } else if (authParam === 'login' || params.get('login') === '1') {
@@ -948,10 +972,42 @@ export default function Home() {
       <PaymentReturnDialog />
 
       {/* 8. Auth Modal (회원가입 & 로그인) */}
+      {/* [M-09] 소셜 가입·로그인 구분 확인 */}
+      {socialPending && (
+        <SocialPendingDialog
+          pending={socialPending}
+          onConfirmed={(user) => {
+            setSocialPending(null);
+            setCurrentUser(user);
+          }}
+          onClose={() => setSocialPending(null)}
+        />
+      )}
+
+      {/* [M-09] 소셜 가입 직후: 약관·휴대폰 등 추가 정보를 받을 때까지 이 창을 띄운다 */}
+      {currentUser?.profileRequired && (
+        <SocialProfileModal
+          user={currentUser}
+          onDone={(user) => {
+            setCurrentUser(user);
+            triggerConfetti();
+          }}
+          onLogout={() => {
+            logout()
+              .catch(() => undefined)
+              .finally(() => setCurrentUser(null));
+          }}
+        />
+      )}
+
       <AuthModal
         isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
+        onClose={() => {
+          setAuthModalOpen(false);
+          setAuthModalError(null);
+        }}
         initialTab={authModalTab}
+        initialError={authModalError}
         onLoginSuccess={(user) => {
           setCurrentUser(user);
           setAuthModalOpen(false);

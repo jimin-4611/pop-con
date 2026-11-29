@@ -1,13 +1,12 @@
 # 티켓팅 스키마 반영 제안 (파트 3 → 스키마 담당자)
 
 예매 후 기능(T-07 결제, T-09 예매 내역, T-10 취소, T-16 QR·검표, T-21 양도)에 필요한 테이블·컬럼입니다.
-지금은 **부하 테스트 환경 전용 SQL**에만 있고, 팀 기준 스키마(`docker/team-dev/mysql/01-schema.sql`)에는 넣지 않았습니다.
+지금은 `01-schema.sql`과 분리된 별도 파일에 있고, team-dev와 loadtest 환경이 같은 파일을 씁니다.
 AGENTS.md 0장 5번(스키마는 담당자 한 명이 바꾼다)에 따라 검토를 요청합니다.
 
 | 파일 | 내용 |
 |---|---|
-| [docker/loadtest/mysql/03-payment.sql](../docker/loadtest/mysql/03-payment.sql) | `payment`, `payment_outbox` |
-| [docker/loadtest/mysql/05-ticketing-after-sale.sql](../docker/loadtest/mysql/05-ticketing-after-sale.sql) | `ticket`, `ticket_transfer`, `payment_refund`, `ticketing`·`payment` 컬럼 추가 |
+| [docker/team-dev/mysql/03-ticketing-after-sale.sql](../docker/team-dev/mysql/03-ticketing-after-sale.sql) | `payment`, `payment_outbox`, `ticket`, `ticket_transfer`, `payment_refund`, `ticketing` 공연 시각 컬럼 |
 
 ## 1. `ticketing`에 공연 시각 2개
 
