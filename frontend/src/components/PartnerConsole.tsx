@@ -4,16 +4,19 @@ import { ApiError } from '../api/http';
 import { PartnerProfile, PartnerType, fetchPartnerProfile } from '../api/partner';
 import { CurrentUser } from '../types';
 import { formatPhone } from '../utils/phone';
+import { LotteryManagePanel } from './LotteryManagePanel';
 
 /**
  * 관계자 센터 ([M-08] 파트 1). 승인받은 관계자 유형과 소속 정보는 /api/partner/me 에서 온다.
  * 행사 등록은 '행사등록' 화면(EventRegistrationPage, /api/partner/ticketing)으로 보낸다.
  */
 
-type SectionId = 'profile' | 'events';
+type SectionId = 'profile' | 'events' | 'lottery';
 
 const SECTIONS: { id: SectionId; label: string; icon: typeof Store }[] = [
   { id: 'events', label: '행사 등록', icon: CalendarPlus },
+  // [L-01] 추첨 판매 설정
+  { id: 'lottery', label: '추첨 판매', icon: Clock },
   { id: 'profile', label: '내 관계자 정보', icon: IdCard },
 ];
 
@@ -166,6 +169,8 @@ export function PartnerConsole({ user, onOpenRegistration }: { user: CurrentUser
               )}
             </div>
           )}
+
+          {section === 'lottery' && <LotteryManagePanel scope="partner" />}
 
           {section === 'profile' && (
             <div className="space-y-4">
