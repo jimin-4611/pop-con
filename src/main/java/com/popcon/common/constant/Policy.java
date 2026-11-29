@@ -110,4 +110,19 @@ public final class Policy {
     public static final int ENTRY_HOLD_MINUTES = SEAT_HOLD_MINUTES;
     /** [P] 일반예매 등록 한 번에 만들 수 있는 회차(방문 시간대) 수 */
     public static final int ENTRY_MAX_SCHEDULES = 200;
+
+    /** [T-20] 그룹 예매 정원 (방장 포함). 1인 1석 */
+    public static final int GROUP_BOOKING_MAX_MEMBERS = 4;
+
+    /**
+     * [T-20] 그룹 예매 좌석을 고를 수 있는 최소 인원 (방장 포함).
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int GROUP_BOOKING_MIN_MEMBERS = 2;
+
+    /**
+     * [T-20] 그룹 예매 선점·결제 제한 (분). 세션을 만든 때부터 센다 (group_booking.expires_at).
+     * TODO(확인 필요): 설계서가 "좌석 선점부터"를 뜻하는지 확인. 지금은 DDL 주석대로 생성 + 8분.
+     */
+    public static final int GROUP_BOOKING_LIMIT_MINUTES = 8;
 }

@@ -4,15 +4,45 @@ import { checkinTicket, fetchCheckinSummary, formatServerTime, type CheckinResul
 
 /**
  * [T-16] 관계자 검표 화면 (휴대폰 브라우저 카메라). QR을 읽어 서버에 보내면 서버가 판정한다.
- * 카메라 QR 인식은 브라우저 내장 BarcodeDetector를 쓴다 (안드로이드 크롬 등). 없으면 코드를 붙여 넣어 검표한다.
- * TODO(확인 필요): BarcodeDetector가 없는 브라우저(아이폰 사파리, 윈도우 크롬)용 QR 인식 라이브러리를 넣을지
+ * 카메라 QR 인식은 브라우저 내장 BarcodeDetector를 먼저 쓰고 (안드로이드 크롬 등),
+ * 없는 브라우저(아이폰 사파리, 윈도우 크롬 등)는 jsQR로 카메라 화면을 직접 읽는다. 카메라가 없으면 코드를 붙여 넣어 검표한다.
  */
 
 interface DetectedBarcode { rawValue: string }
 interface BarcodeDetectorLike { detect(source: CanvasImageSource): Promise<DetectedBarcode[]> }
 type BarcodeDetectorCtor = new (options: { formats: string[] }) => BarcodeDetectorLike;
+/** 비디오 한 프레임에서 QR 내용을 읽는다. 없으면 null */
+type FrameReader = (frame: HTMLVideoElement) => Promise<string | null>;
 
 const SAME_CODE_PAUSE_MS = 3000;
+/** jsQR은 픽셀을 직접 훑어서 큰 화면은 느리다. 긴 변을 이 크기로 줄여 읽는다 */
+const FALLBACK_FRAME_MAX = 640;
+
+async function createFrameReader(): Promise<FrameReader> {
+  const Detector = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+  if (Detector) {
+    const detector = new Detector({ formats: ['qr_code'] });
+    return async frame => (await detector.detect(frame))[0]?.rawValue ?? null;
+  }
+  // 검표 화면을 열 때만 받도록 나눠 둔다
+  const { default: jsQR } = await import('jsqr');
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('canvas');
+  return async frame => {
+    const scale = Math.min(1, FALLBACK_FRAME_MAX / Math.max(frame.videoWidth, frame.videoHeight));
+    const width = Math.round(frame.videoWidth * scale);
+    const height = Math.round(frame.videoHeight * scale);
+    if (!width || !height) return null;
+    canvas.width = width;
+    canvas.height = height;
+    context.drawImage(frame, 0, 0, width, height);
+    const image = context.getImageData(0, 0, width, height);
+    return jsQR(image.data, width, height, { inversionAttempts: 'dontInvert' })?.data ?? null;
+  };
+}
+
+const cameraSupported = () => typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia);
 
 export function TicketCheckinPage({ ticketingId, onBack }: { ticketingId: string; onBack: () => void }) {
   const [summary, setSummary] = useState<CheckinSummary | null>(null);
@@ -23,7 +53,7 @@ export function TicketCheckinPage({ ticketingId, onBack }: { ticketingId: string
   const [busy, setBusy] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const lastCode = useRef({ code: '', at: 0 });
-  const Detector = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+  const camera = cameraSupported();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -54,37 +84,43 @@ export function TicketCheckinPage({ ticketingId, onBack }: { ticketingId: string
   }, [ticketingId, summary]);
 
   useEffect(() => {
-    if (!scanning || !Detector) return;
+    if (!scanning || !camera) return;
     let stream: MediaStream | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
     let stopped = false;
-    const detector = new Detector({ formats: ['qr_code'] });
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then(media => {
-      if (stopped) { media.getTracks().forEach(track => track.stop()); return; }
-      stream = media;
-      if (video.current) {
-        video.current.srcObject = media;
-        void video.current.play();
-      }
-      timer = setInterval(async () => {
-        if (!video.current || video.current.readyState < 2) return;
-        try {
-          const codes = await detector.detect(video.current);
-          if (codes[0]) void submit(codes[0].rawValue);
-        } catch {
-          // 다음 프레임에서 다시 시도
+    let reading = false;
+    Promise.all([createFrameReader(), navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })])
+      .then(([read, media]) => {
+        if (stopped) { media.getTracks().forEach(track => track.stop()); return; }
+        stream = media;
+        if (video.current) {
+          video.current.srcObject = media;
+          void video.current.play();
         }
-      }, 400);
-    }).catch(() => {
-      setError('카메라를 열 수 없어요. 브라우저 카메라 권한을 확인하거나 코드를 붙여 넣어 주세요.');
-      setScanning(false);
-    });
+        timer = setInterval(async () => {
+          // 앞 프레임을 아직 읽는 중이면 건너뛴다 (느린 휴대폰에서 쌓이지 않게)
+          if (reading || !video.current || video.current.readyState < 2) return;
+          reading = true;
+          try {
+            const code = await read(video.current);
+            if (code) void submit(code);
+          } catch {
+            // 다음 프레임에서 다시 시도
+          } finally {
+            reading = false;
+          }
+        }, 400);
+      }).catch(() => {
+        if (stopped) return;
+        setError('카메라를 열 수 없어요. 브라우저 카메라 권한을 확인하거나 코드를 붙여 넣어 주세요.');
+        setScanning(false);
+      });
     return () => {
       stopped = true;
       clearInterval(timer);
       stream?.getTracks().forEach(track => track.stop());
     };
-  }, [scanning, Detector, submit]);
+  }, [scanning, camera, submit]);
 
   return (
     <article className="space-y-5 pb-10">
@@ -123,7 +159,7 @@ export function TicketCheckinPage({ ticketingId, onBack }: { ticketingId: string
       )}
 
       <section className="space-y-3 rounded-xl border border-stone-200 bg-white p-4">
-        {Detector ? (
+        {camera ? (
           <>
             <button type="button" onClick={() => setScanning(value => !value)}
               className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-3 text-sm font-bold text-white hover:bg-stone-700">
@@ -132,7 +168,7 @@ export function TicketCheckinPage({ ticketingId, onBack }: { ticketingId: string
             {scanning && <video ref={video} muted playsInline className="aspect-square w-full rounded-lg bg-black object-cover" />}
           </>
         ) : (
-          <p className="text-sm text-stone-600">이 브라우저는 카메라 QR 인식을 지원하지 않아요. 티켓 화면의 코드를 붙여 넣어 검표하세요.</p>
+          <p className="text-sm text-stone-600">이 브라우저에서는 카메라를 쓸 수 없어요. 티켓 화면의 코드를 붙여 넣어 검표하세요.</p>
         )}
         <form className="flex gap-2" onSubmit={e => { e.preventDefault(); lastCode.current = { code: '', at: 0 }; void submit(manual); }}>
           <label htmlFor="checkin-code" className="sr-only">티켓 코드</label>
