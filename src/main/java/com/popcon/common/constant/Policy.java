@@ -81,4 +81,26 @@ public final class Policy {
 
     /** [T-21] 지정 양도 수락·결제 기한 (시간). 양도 마감과 중 빠른 쪽 */
     public static final int TRANSFER_ACCEPT_HOURS = 24;
+
+    // ---------- [S][C][P] 검색·리뷰·신고·입장권 (파트 2) ----------
+    // TODO(확인 필요): 아래 값은 기능설계서 9장에 없어 임시로 정했다. 팀 확인 후 확정.
+
+    /** [S] 통합 검색어 최대 길이 (member_search_history.keyword VARCHAR(100)) */
+    public static final int SEARCH_MAX_KEYWORD_LENGTH = 100;
+    /** [S] 최근 검색어 보관·표시 개수 (회원당) */
+    public static final int SEARCH_HISTORY_SIZE = 10;
+    /** [S] Elasticsearch 호출이 실패하면 이 시간(초) 동안은 바로 MySQL 검색으로 처리한다 */
+    public static final int SEARCH_ENGINE_COOLDOWN_SECONDS = 30;
+    /** [S] 색인 실패 재시도: 최대 횟수, 첫 대기 시간(초, 실패할 때마다 2배) */
+    public static final int SEARCH_INDEX_MAX_RETRY = 5;
+    public static final int SEARCH_INDEX_RETRY_BASE_SECONDS = 60;
+
+    /** [C] 리뷰 내용 최대 길이 (review.content VARCHAR(2000)), 신고 추가 설명 최대 길이 (report.detail VARCHAR(500)) */
+    public static final int REVIEW_MAX_LENGTH = 2000;
+    public static final int REPORT_DETAIL_MAX_LENGTH = 500;
+
+    /** [P] 입장권 선점 유지 시간 (분). 좌석 선점과 같은 값 */
+    public static final int ENTRY_HOLD_MINUTES = SEAT_HOLD_MINUTES;
+    /** [P] 일반예매 등록 한 번에 만들 수 있는 회차(방문 시간대) 수 */
+    public static final int ENTRY_MAX_SCHEDULES = 200;
 }
