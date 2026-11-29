@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, ScanLine, Ticket } from 'lucide-react';
+import { ArrowLeft, ScanLine, Ticket, Users } from 'lucide-react';
 import { fetchTicketingDetail } from '../api/ticketing';
 import { fetchTicketingWaitingStatus } from '../api/ticketingWaitingRoom';
 import { categoryName, priceLabel } from './ticketingDisplay';
 import { TicketingLayoutInfo } from './TicketingLayoutInfo';
 import { TicketingBookingFlow } from './TicketingBookingFlow';
 import { TicketingWaitingRoomDialog } from './TicketingWaitingRoomDialog';
+import { TicketingGroupBooking } from './TicketingGroupBooking';
 
 const dateTime = new Intl.DateTimeFormat('ko-KR', {
   year: 'numeric', month: 'long', day: 'numeric', weekday: 'short',
@@ -21,9 +22,13 @@ interface Props {
   onBack: () => void;
   /** [T-16] 관계자에게만 검표 화면 바로가기 (행사 소유자 확인은 서버가 한다) */
   onOpenCheckin?: () => void;
+  /** [T-20] 그룹 예매 화면으로 열기: 'open'이면 그룹 예매 화면, 그 밖의 값은 초대 코드 (?group=) */
+  initialGroup?: string | null;
+  /** [T-20] 그룹 예매 화면을 열고 닫을 때 (주소의 group= 동기화) */
+  onGroupChange?: (group: string | null) => void;
 }
 
-export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, onOpenCheckin }: Props) {
+export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, onOpenCheckin, initialGroup = null, onGroupChange }: Props) {
   const [detail, setDetail] = useState<Detail>();
   const [now, setNow] = useState<number>();
   const [error, setError] = useState('');
@@ -31,6 +36,27 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
   const [waitingRoomOpen, setWaitingRoomOpen] = useState(false);
   const [admitted, setAdmitted] = useState(false);
   const [checkingAdmission, setCheckingAdmission] = useState(false);
+  // [T-20] 그룹 예매 화면. 초대 링크로 들어왔으면 처음부터 연다
+  const [groupMode, setGroupMode] = useState(Boolean(initialGroup));
+  const inviteCode = initialGroup && initialGroup !== 'open' ? initialGroup : null;
+  useEffect(() => {
+    if (initialGroup) setGroupMode(true);
+  }, [initialGroup]);
+  const openGroup = () => {
+    if (!signedIn) { onLogin(); return; }
+    setGroupMode(true);
+    onGroupChange?.(inviteCode ?? 'open');
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+  const closeGroup = useCallback(() => {
+    setGroupMode(false);
+    setAdmitted(false);
+    onGroupChange?.(null);
+  }, [onGroupChange]);
+  const requestAdmission = useCallback(() => {
+    setAdmitted(false);
+    setWaitingRoomOpen(true);
+  }, []);
   const handleAdmitted = useCallback(() => {
     setWaitingRoomOpen(false);
     setAdmitted(true);
@@ -105,6 +131,27 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
     return () => controller.abort();
   }, [ticketingId, signedIn, state, handleAdmitted]);
 
+  if (groupMode && signedIn && event && state === 'open') {
+    return (
+      <article className="space-y-5 pb-8">
+        <button type="button" onClick={closeGroup}
+          className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-stone-600">
+          <ArrowLeft size={16} /> 티켓팅 상세
+        </button>
+        <div>
+          <h1 className="text-2xl font-black">그룹 예매</h1>
+          <p className="mt-1 break-words text-sm text-stone-600">{event.title}</p>
+        </div>
+        {detail?.bookingEnabled
+          ? <TicketingGroupBooking ticketingId={ticketingId} layout={detail.layout} inviteCode={inviteCode}
+              admitted={admitted} onRequestAdmission={requestAdmission} onExit={closeGroup} />
+          : <p className="text-sm text-stone-600">이 환경에서는 그룹 예매를 할 수 없어요.</p>}
+        {waitingRoomOpen && <TicketingWaitingRoomDialog ticketingId={ticketingId} title={event.title}
+          onClose={() => setWaitingRoomOpen(false)} onAdmitted={handleAdmitted} />}
+      </article>
+    );
+  }
+
   if (admitted && signedIn && event && state === 'open') {
     return (
       <article className="space-y-5 pb-8">
@@ -162,6 +209,17 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
                 <Ticket size={16} />
                 {state === 'closed' ? '판매 종료' : state === 'upcoming' ? '오픈 예정' : checkingAdmission ? '입장 확인 중…' : '예매하기'}
               </button>
+              {/* [T-20] 그룹 예매: 선착순 지정석 판매 중일 때만 (추첨 회차는 서버가 막는다) */}
+              <button type="button" disabled={state !== 'open'} onClick={openGroup}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50 disabled:cursor-default disabled:text-stone-400">
+                <Users size={16} /> 친구와 함께 예매 (그룹 예매)
+              </button>
+              {inviteCode && !signedIn && (
+                <p role="status" className="text-xs text-stone-600">그룹 예매 초대를 받았어요. 로그인하면 참여할 수 있어요.</p>
+              )}
+              {inviteCode && signedIn && state !== 'open' && (
+                <p role="status" className="text-xs text-stone-600">판매 중일 때만 그룹 예매에 참여할 수 있어요.</p>
+              )}
               {onOpenCheckin && (
                 <button type="button" onClick={onOpenCheckin}
                   className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50">

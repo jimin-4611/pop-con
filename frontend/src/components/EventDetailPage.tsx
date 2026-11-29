@@ -569,7 +569,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
               title="선착순 지정석 회차에서만 쓸 수 있어요"
             >
               <Users className="w-3.5 h-3.5 flex-shrink-0" />
-              <span className="truncate">동행 모임 (같이 고르기) [G-01]</span>
+              <span className="truncate">그룹 예매 (같이 고르기) [T-20]</span>
             </button>
             <button
               onClick={() => onWaitlistApply(event)}
