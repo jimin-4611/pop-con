@@ -5,6 +5,7 @@ import com.popcon.member.dto.PartnerRequestRow;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.mapper.MemberSuspensionMapper;
 import com.popcon.member.mapper.PartnerRequestMapper;
+import com.popcon.notification.service.ActivityNotifier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -39,7 +40,8 @@ class AdminServiceTest {
         requestMapper = mock(PartnerRequestMapper.class);
         AdminGuard guard = new AdminGuard(memberMapper);
         suspensionService = new MemberSuspensionService(memberMapper, suspensionMapper, guard);
-        partnerRequestService = new PartnerRequestService(requestMapper, memberMapper, guard);
+        partnerRequestService = new PartnerRequestService(requestMapper, memberMapper, guard,
+                mock(ActivityNotifier.class));
         when(memberMapper.findById(ADMIN_ID)).thenReturn(member("ROLE_ADMIN", "ACTIVE"));
     }
 
