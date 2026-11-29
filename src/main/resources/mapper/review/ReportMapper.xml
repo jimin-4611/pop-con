@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.review.mapper.ReportMapper">
+
+    <insert id="insert">
+        INSERT INTO report (reporter_member_id, target_type, target_id, reason_code, detail)
+        VALUES (#{reporterMemberId}, #{targetType}, #{targetId}, #{reasonCode}, #{detail})
+    </insert>
+
+    <select id="findById" resultType="com.popcon.review.domain.Report">
+        SELECT report_id, reporter_member_id, target_type, target_id, status
+          FROM report
+         WHERE report_id = #{reportId}
+    </select>
+
+    <!-- 이 파트가 다루는 대상(EVENT, REVIEW)만 보여 준다. 컬럼 순서 = AdminReportRow 생성자 순서 -->
+    <select id="findAdminPage" resultType="com.popcon.review.dto.AdminReportRow">
+        SELECT r.report_id, r.target_type, r.target_id, r.reason_code, r.detail, r.status,
+               reporter.nickname AS reporter_nickname, r.created_at, r.handled_at,
+               handler.nickname AS handled_by_nickname,
+               ev.event_id AS target_event_id, ev.title AS event_title,
+               CASE WHEN r.target_type = 'REVIEW' THEN rv.content ELSE ev.title END AS target_text,
+               CASE WHEN r.target_type = 'REVIEW' THEN rv.status ELSE ev.status END AS target_status,
+               author.nickname AS target_author_nickname,
+               (SELECT COUNT(*) FROM report p
+                 WHERE p.target_type = r.target_type AND p.target_id = r.target_id
+                   AND p.status = 'PENDING') AS pending_count
+          FROM report r
+          JOIN member reporter ON reporter.member_id = r.reporter_member_id
+          LEFT JOIN member handler ON handler.member_id = r.handled_by
+          LEFT JOIN review rv ON r.target_type = 'REVIEW' AND rv.review_id = r.target_id
+          LEFT JOIN event ev ON ev.event_id = CASE WHEN r.target_type = 'REVIEW' THEN rv.event_id ELSE r.target_id END
+          LEFT JOIN member author ON author.member_id =
+               CASE WHEN r.target_type = 'REVIEW' THEN rv.member_id ELSE ev.owner_member_id END
+         WHERE r.status = #{status}
+           AND r.target_type IN ('EVENT', 'REVIEW')
+         ORDER BY r.created_at DESC, r.report_id DESC
+         LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countByStatus" resultType="long">
+        SELECT COUNT(*)
+          FROM report
+         WHERE status = #{status}
+           AND target_type IN ('EVENT', 'REVIEW')
+    </select>
+
+    <update id="markHandled">
+        UPDATE report
+           SET status = #{status}, handled_by = #{adminId}, handled_at = #{handledAt}
+         WHERE report_id = #{reportId}
+           AND status = 'PENDING'
+    </update>
+
+    <update id="markTargetHandled">
+        UPDATE report
+           SET status = #{status}, handled_by = #{adminId}, handled_at = #{handledAt}
+         WHERE target_type = #{targetType}
+           AND target_id = #{targetId}
+           AND status = 'PENDING'
+    </update>
+
+    <update id="hideEvent">
+        UPDATE event
+           SET status = 'HIDDEN', reject_reason = #{reason}
+         WHERE event_id = #{eventId}
+           AND status IN ('APPROVED', 'PENDING')
+    </update>
+
+    <select id="findEventOwner" resultType="long">
+        SELECT owner_member_id FROM event WHERE event_id = #{eventId}
+    </select>
+</mapper>
