@@ -28,6 +28,11 @@ public class Event {
     private Long ownerMemberId;
     private Integer maxPerMember;
     private String organizerName;
+    /** [P][C-10] 주최 측 행사 공지 (관계자 등록 행사만) */
+    private String notice;
+    /** [P][T] 예매 시작·종료 (지정석은 회차 티켓팅 중 가장 이른 오픈 ~ 가장 늦은 마감). 예매가 없으면 null */
+    private LocalDateTime bookingOpensAt;
+    private LocalDateTime bookingClosesAt;
     private String sourceUrl;
     private long viewCount;
     private int wishCount;
@@ -77,6 +82,12 @@ public class Event {
     public void setOwnerMemberId(Long ownerMemberId) { this.ownerMemberId = ownerMemberId; }
     public Integer getMaxPerMember() { return maxPerMember; }
     public void setMaxPerMember(Integer maxPerMember) { this.maxPerMember = maxPerMember; }
+    public LocalDateTime getBookingOpensAt() { return bookingOpensAt; }
+    public void setBookingOpensAt(LocalDateTime bookingOpensAt) { this.bookingOpensAt = bookingOpensAt; }
+    public LocalDateTime getBookingClosesAt() { return bookingClosesAt; }
+    public void setBookingClosesAt(LocalDateTime bookingClosesAt) { this.bookingClosesAt = bookingClosesAt; }
+    public String getNotice() { return notice; }
+    public void setNotice(String notice) { this.notice = notice; }
     public String getOrganizerName() { return organizerName; }
     public void setOrganizerName(String organizerName) { this.organizerName = organizerName; }
     public String getSourceUrl() { return sourceUrl; }

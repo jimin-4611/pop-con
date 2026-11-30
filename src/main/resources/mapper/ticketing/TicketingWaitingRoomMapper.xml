@@ -6,6 +6,7 @@
           FROM ticketing t
           JOIN event e ON e.event_id = t.event_id
          WHERE e.status = 'APPROVED' AND e.sale_type = 'SEAT'
+           AND t.use_waiting_room = 1
     </sql>
 
     <select id="findRoom" resultType="com.popcon.ticketing.mapper.TicketingWaitingRoomMapper$Room">

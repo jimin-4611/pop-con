@@ -149,6 +149,12 @@ public interface TicketingEditMapper {
 
     int insertTicketing(NewTicketing ticketing);
 
+    /** [T-18][P] 대표 행사와 그 회차들의 티켓팅을 티켓팅(대기실)·일반예매로 한꺼번에 정한다 */
+    int setWaitingRoom(@Param("headEventId") long headEventId, @Param("useWaitingRoom") boolean useWaitingRoom);
+
+    /** [T-18][P] 이 티켓팅이 대기실을 쓰는지. 없으면 null */
+    Boolean findWaitingRoom(@Param("ticketingId") long ticketingId);
+
     int updateRoundTicketing(@Param("ticketingId") long ticketingId, @Param("opensAt") LocalDateTime opensAt,
                              @Param("closesAt") LocalDateTime closesAt, @Param("maxPerMember") int maxPerMember,
                              @Param("showStartsAt") LocalDateTime showStartsAt,

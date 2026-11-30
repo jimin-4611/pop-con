@@ -9,12 +9,13 @@
                CAST(SUM(t.total_qty) AS SIGNED) AS capacity,
                CAST(SUM(CASE WHEN t.status = 'ON_SALE' THEN t.total_qty - t.sold_qty - t.held_qty - t.offered_qty
                              WHEN t.ticket_type_id IS NOT NULL THEN 0 END) AS SIGNED) AS remaining,
-               tg.booking_closes_at AS sale_closes_at
+               tg.booking_closes_at AS sale_closes_at, s.cast_info
           FROM event_schedule s
           LEFT JOIN entry_ticket_type t ON t.schedule_id = s.schedule_id
           LEFT JOIN ticketing tg ON tg.ticketing_id = s.ticketing_id
          WHERE s.event_id = #{eventId}
-         GROUP BY s.schedule_id, s.round_no, s.starts_at, s.ends_at, s.status, s.ticketing_id, tg.booking_closes_at
+         GROUP BY s.schedule_id, s.round_no, s.starts_at, s.ends_at, s.status, s.ticketing_id, tg.booking_closes_at,
+                  s.cast_info
          ORDER BY s.starts_at ASC, s.round_no ASC
     </select>
 

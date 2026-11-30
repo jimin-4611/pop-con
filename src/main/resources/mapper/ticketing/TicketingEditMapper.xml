@@ -194,6 +194,18 @@
         VALUES (#{eventId}, #{layoutId}, #{opensAt}, #{closesAt}, #{maxPerMember}, #{showStartsAt}, #{showEndsAt})
     </insert>
 
+    <!-- [T-18][P] 회차 묶음 전체(대표 + parent_event_id로 묶인 회차)의 대기실 사용 여부 -->
+    <update id="setWaitingRoom">
+        UPDATE ticketing t
+          JOIN event e ON e.event_id = t.event_id
+           SET t.use_waiting_room = #{useWaitingRoom}
+         WHERE e.event_id = #{headEventId} OR e.parent_event_id = #{headEventId}
+    </update>
+
+    <select id="findWaitingRoom" resultType="java.lang.Boolean">
+        SELECT use_waiting_room FROM ticketing WHERE ticketing_id = #{ticketingId}
+    </select>
+
     <update id="updateRoundTicketing">
         UPDATE ticketing
            SET booking_opens_at = #{opensAt}, booking_closes_at = #{closesAt}, max_per_member = #{maxPerMember},

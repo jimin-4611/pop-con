@@ -23,17 +23,25 @@
         </foreach>
     </insert>
 
+    <!-- [R-02] 관심 지역으로 고를 수 있는 한국 시·도: level 1이면서 코드가 숫자로 시작하고 3자리 이하.
+         고르기 목록(findSidoOptions)과 저장 검사(countSido)가 같은 조건을 쓴다 -->
+    <sql id="koreanSido">
+        level = 1
+        AND region_code REGEXP '^[0-9]'
+        AND CHAR_LENGTH(region_code) &lt;= 3
+    </sql>
+
     <select id="findSidoOptions" resultType="com.popcon.recommend.mapper.PreferenceMapper$RegionOption">
         SELECT region_code, name
           FROM region
-         WHERE level = 1
+         WHERE <include refid="koreanSido"/>
          ORDER BY region_code
     </select>
 
     <select id="countSido" resultType="int">
         SELECT COUNT(*)
           FROM region
-         WHERE level = 1
+         WHERE <include refid="koreanSido"/>
            AND region_code IN
            <foreach collection="codes" item="code" open="(" separator="," close=")">#{code}</foreach>
     </select>

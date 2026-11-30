@@ -8,7 +8,19 @@
         e.start_date, e.end_date, e.min_price, e.max_price, e.price_text,
         v.name AS venue_name, v.address AS venue_address, v.lat AS venue_lat, v.lng AS venue_lng,
         rs.name AS sido_name, rg.name AS sigungu_name,
-        e.view_count, e.wish_count
+        e.view_count, e.wish_count,
+        <include refid="com.popcon.event.mapper.EventMapper.bookingPeriod"/>
+    </sql>
+
+    <!-- [P][T] 예매 시작·종료: 입장권 행사는 event에, 지정석은 회차 티켓팅마다 있다 (가장 이른 오픈 ~ 가장 늦은 마감).
+         예매가 없는 행사(정보만)는 둘 다 NULL -->
+    <sql id="bookingPeriod">
+        COALESCE(e.booking_opens_at,
+                 (SELECT MIN(t.booking_opens_at) FROM ticketing t JOIN event r ON r.event_id = t.event_id
+                   WHERE r.event_id = e.event_id OR r.parent_event_id = e.event_id)) AS booking_opens_at,
+        COALESCE(e.booking_closes_at,
+                 (SELECT MAX(t.booking_closes_at) FROM ticketing t JOIN event r ON r.event_id = t.event_id
+                   WHERE r.event_id = e.event_id OR r.parent_event_id = e.event_id)) AS booking_closes_at
     </sql>
 
     <sql id="cardJoins">
@@ -124,7 +136,8 @@
         SELECT event_id, title, normalized_title, category, genre_id, sale_type, source, status,
                description, poster_url, poster_source, age_rating, running_minutes,
                start_date, end_date, min_price, max_price, price_text, venue_id, owner_member_id,
-               max_per_member, organizer_name, source_url, view_count, wish_count,
+               max_per_member, organizer_name, source_url, view_count, wish_count, notice,
+               <include refid="com.popcon.event.mapper.EventMapper.bookingPeriod"/>,
                approved_at, created_at, updated_at
           FROM event e
          WHERE e.event_id = #{eventId}

@@ -3,8 +3,6 @@ import { ArrowLeft, ArrowRight, CalendarDays, Check, RefreshCw, Ticket } from 'l
 import {
   ReservationSlotsEditor, isValidReservationSlot, sortSlots, type ReservationSlot, type TimeSlot,
 } from './ReservationSlotsEditor';
-import { lazyNamed } from '../utils/lazyNamed';
-import { ChunkBoundary } from './ChunkBoundary';
 import { deriveSeats, parseDraft, toTicketingPayload, type SeatMapDraft } from './seatmap/model';
 import { useSeatMapEditorWindow } from './seatmap/editorWindow';
 import {
@@ -13,6 +11,10 @@ import {
 } from '../api/ticketingRegistration';
 import { ApiError } from '../api/http';
 import { registerEntryEvent } from '../api/entryTickets';
+import { TagInput } from './TagInput';
+
+/** 행사 공지 최대 글자 수 (서버 Policy.EVENT_NOTICE_MAX_LENGTH) */
+const NOTICE_MAX_LENGTH = 2000;
 import { isAllowedImageUrl } from '../api/uploads';
 import { ImageUploadField } from './upload/ImageUploadField';
 import { AddressSearchField } from './AddressSearchField';
@@ -21,8 +23,9 @@ import {
 } from './registrationModel';
 
 // 편집기는 열 때만 받는다 (지정석 편집기는 새 창에서 열린다: seatmap/editorWindow)
-const UniversalSpaceStudio = lazyNamed(() => import('./UniversalSpaceStudio'), 'UniversalSpaceStudio');
-const studioFallback = <p role="status" className="text-sm text-stone-500">편집기를 불러오는 중…</p>;
+/** [P] 일반예매 예약 접수 최소 기간 (하루). 이보다 짧으면 티켓팅으로 등록하게 안내한다 */
+const GENERAL_MIN_PERIOD_MS = 24 * 60 * 60 * 1000;
+const SHORT_PERIOD_MESSAGE = '예약 접수 기간이 짧을 경우 티켓팅으로 행사를 등록해주세요.';
 
 type ReservationUnit = 'seat' | 'quantity';
 type Category = 'performance' | 'movie' | 'exhibition' | 'popup' | 'collab_cafe' | 'festival';
@@ -135,6 +138,9 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<Category>('performance');
   const [description, setDescription] = useState('');
+  // [P][C-10] 행사 공지 · [P][C-05] 소개 태그
+  const [notice, setNotice] = useState('');
+  const [tags, setTags] = useState<string[]>([]);
   const [poster, setPoster] = useState('');
   const [venue, setVenue] = useState('');
   const [address, setAddress] = useState('');
@@ -163,7 +169,11 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
   const [reloadKey, setReloadKey] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   const isTicketing = mode === 'ticketing';
-  const closesAt = closesAtInput ?? (isTicketing ? lastRoundStart(rounds) : '');
+  // [P][T] 좌석 지정은 티켓팅이든 일반예매든 같은 방식(공연 회차 + 좌석 배치도 + 지정석 등록)으로 받는다
+  const usesSeatMap = isTicketing || unit === 'seat';
+  const closesAt = closesAtInput ?? (usesSeatMap ? lastRoundStart(rounds) : '');
+  // [P] 일반예매 예약 접수 기간이 하루보다 짧을 때 띄우는 안내 팝업
+  const [shortPeriodOpen, setShortPeriodOpen] = useState(false);
   // [P-03] 예전 배치도는 새 배치를 적용하기 전까지 지금 좌석을 그대로 다시 보낸다
   const savedLayout = edit && !layout ? edit.view.layout : undefined;
   const seatEditor = useSeatMapEditorWindow(layout, applyLayout);
@@ -186,6 +196,8 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
       setTitle(view.title);
       setCategory(Object.hasOwn(categories, loaded) ? loaded as Category : 'performance');
       setDescription(view.description ?? '');
+      setNotice(view.notice ?? '');
+      setTags(view.tags ?? []);
       setPoster(view.posterUrl ?? '');
       setVenue(view.venue ?? '');
       setAddress(view.address ?? '');
@@ -198,6 +210,7 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
       setRounds(view.rounds.length
         ? view.rounds.map(round => ({
           id: crypto.randomUUID(), date: round.date, startsAt: round.startsAt.slice(0, 5), endsAt: round.endsAt.slice(0, 5),
+          cast: round.cast ?? '',
         }))
         : [newRound()]);
       setLayout(draft ?? undefined);
@@ -237,6 +250,11 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
         setMessage('접수 종료 시각은 시작 시각보다 늦게 설정하세요.');
         return;
       }
+      // [P] 일반예매는 접수 기간이 하루 이상이어야 한다. 짧게 여는 판매는 티켓팅(대기실)으로 받는다
+      if (!isTicketing && Date.parse(closesAt) - Date.parse(opensAt) < GENERAL_MIN_PERIOD_MS) {
+        setShortPeriodOpen(true);
+        return;
+      }
       if (unit === 'quantity' && (!slots.length || !slots.every(isValidReservationSlot))) {
         setMessage('방문 시간대를 추가하고 날짜·시각·정원을 모두 입력하세요.');
         return;
@@ -245,7 +263,7 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
         setMessage('방문 날짜는 행사 기간 안에서 선택하세요.');
         return;
       }
-      if (isTicketing) {
+      if (usesSeatMap) {
         const sorted = sortSlots(rounds);
         const problem = roundsProblem(sorted, startDate, endDate, opensAt);
         setRounds(sorted);
@@ -254,12 +272,8 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
           return;
         }
       }
-      if (isTicketing && (seatEditor.isOpen || (!layout && !savedLayout))) {
+      if (usesSeatMap && (seatEditor.isOpen || (!layout && !savedLayout))) {
         setMessage(seatEditor.isOpen ? '좌석 배치 편집 창에서 배치 적용을 눌러 주세요.' : '좌석을 배치하고 배치 적용을 눌러 주세요.');
-        return;
-      }
-      if (!isTicketing && unit === 'seat' && (scheduleDate < startDate || scheduleDate > endDate)) {
-        setMessage('회차 날짜는 행사 기간 안에서 선택하세요.');
         return;
       }
     }
@@ -270,11 +284,11 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
   // [P][T] 티켓팅은 오픈·마감·1인 한도와 회차 목록, 적용한 좌석 배치(SeatMapDraft)까지 저장한다
   function saveDraft() {
     const draft = {
-      mode, unit, title: title.trim(), category, description, poster, venue, address,
+      mode, unit, title: title.trim(), category, description, notice, tags, poster, venue, address,
       startDate, endDate, price, opensAt, closesAt, maxPerMember,
       schedule: unit === 'seat' ? { date: scheduleDate, time: scheduleTime } : slots,
       rounds,
-      layout: isTicketing ? layout ?? null : null,
+      layout: usesSeatMap ? layout ?? null : null,
     };
     try {
       localStorage.setItem(draftKey, JSON.stringify(draft));
@@ -322,7 +336,11 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
         posterUrl: poster.trim(), venue: venue.trim(), address: address.trim(), startDate, endDate,
         bookingOpensAt: opensAt, bookingClosesAt: closesAt, maxPerMember: Number(maxPerMember),
         editorDraft: layout ? JSON.stringify(layout) : null,
-        rounds: sortSlots(rounds).map(({ date, startsAt, endsAt }) => ({ date, startsAt, endsAt })),
+        rounds: sortSlots(rounds).map(({ date, startsAt, endsAt, cast }) => ({ date, startsAt, endsAt, cast: cast?.trim() || null })),
+        notice: notice.trim() || null,
+        tags,
+        // [T-18][P] 좌석 지정 일반예매는 대기실 없이 판다. 수정은 등록할 때 정한 값을 그대로 둔다
+        useWaitingRoom: edit ? edit.view.useWaitingRoom : isTicketing,
       };
       if (edit) {
         const result = await updateTicketing(edit.view.ticketingId, edit.version, input);
@@ -362,7 +380,12 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
         title: title.trim(), category: category.toUpperCase(), description: description.trim(),
         posterUrl: poster.trim(), venue: venue.trim(), address: address.trim(), startDate, endDate,
         bookingOpensAt: opensAt, bookingClosesAt: closesAt, maxPerMember: Number(maxPerMember), price: Number(price),
-        slots: slots.map(slot => ({ date: slot.date, startsAt: slot.startsAt, endsAt: slot.endsAt, capacity: Number(slot.capacity) })),
+        slots: slots.map(slot => ({
+          date: slot.date, startsAt: slot.startsAt, endsAt: slot.endsAt, capacity: Number(slot.capacity),
+          cast: slot.cast?.trim() || null,
+        })),
+        notice: notice.trim() || null,
+        tags,
       });
       setRegisteredId(result.eventId);
       setMessage(`일반예매 행사를 등록했어요. 등록 번호 ${result.eventId} · 회차 ${result.scheduleCount}개 · 승인 대기`);
@@ -393,8 +416,10 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
         && (!data.schedule || typeof data.schedule.date !== 'string' || typeof data.schedule.time !== 'string')) throw new Error('Invalid schedule');
 
       fields.forEach(([key, setter]) => setter(data[key]));
+      setNotice(typeof data.notice === 'string' ? data.notice : '');
+      setTags(Array.isArray(data.tags) ? data.tags.filter((tag: unknown): tag is string => typeof tag === 'string') : []);
       setRounds(Array.isArray(data.rounds) && data.rounds.length && data.rounds.every(isStoredRound) ? data.rounds : [newRound()]);
-      const savedSeatMap = data.mode === 'ticketing' && data.layout ? parseDraft(data.layout) : null;
+      const savedSeatMap = (data.mode === 'ticketing' || data.unit === 'seat') && data.layout ? parseDraft(data.layout) : null;
       setLayout(savedSeatMap ?? undefined);
       setStudioOpen(false);
       seatEditor.close();
@@ -477,7 +502,7 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
           <form ref={form} onSubmit={event => {
             event.preventDefault();
             if (step < 2) next();
-            else if (isTicketing) void submitTicketing();
+            else if (usesSeatMap) void submitTicketing();
             else void submitGeneral();
           }}
             className="space-y-6">
@@ -507,6 +532,12 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
                   labelClassName="block text-sm font-bold text-stone-700" />
                 <Field label="행사 설명"><textarea required maxLength={10000} rows={5} value={description} onChange={e => setDescription(e.target.value)}
                   placeholder="행사 내용을 입력하세요" className={inputClass} /></Field>
+                <div className="space-y-2 text-sm font-bold text-stone-700">
+                  <span>소개 태그 <span className="font-normal text-stone-500">(선택)</span></span>
+                  <TagInput tags={tags} onChange={setTags} inputClassName={inputClass} />
+                </div>
+                <Field label="행사 공지 (선택)"><textarea maxLength={NOTICE_MAX_LENGTH} rows={4} value={notice} onChange={e => setNotice(e.target.value)}
+                  placeholder="입장 시간, 지연 입장, 주차, 반입 금지 물품 등 관람객이 꼭 알아야 할 내용" className={inputClass} /></Field>
               </section>
               <aside aria-label="포스터 영역" className="min-w-0 lg:sticky lg:top-24">
                 <PosterPreview key={poster.trim()} url={poster.trim()} />
@@ -540,11 +571,11 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
                   </fieldset>}
                 </section>
 
-                {isTicketing && <ReservationSlotsEditor kind="round" slots={rounds} onChange={setRounds} newSlot={previous => nextRound(previous, startDate, endDate)}
+                {usesSeatMap && <ReservationSlotsEditor kind="round" slots={rounds} onChange={setRounds} newSlot={previous => nextRound(previous, startDate, endDate)}
                   problemOf={round => roundProblem(round, rounds, startDate, endDate, opensAt)}
                   lockFirst={edit !== null} maxCount={SEAT_MAX_ROUNDS} />}
 
-                {isTicketing ? (
+                {usesSeatMap ? (
                   <section className="space-y-5 rounded-2xl border border-stone-200 bg-white p-5 sm:p-6">
                     <h2 className="text-lg font-bold">좌석 배치</h2>
                     {seatEditor.isOpen ? <>
@@ -567,24 +598,11 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
                         </button>
                       </>}
                   </section>
-                ) : unit === 'quantity' ? (
+                ) : (
                   <ReservationSlotsEditor kind="visit" slots={slots} onChange={setSlots}
                     newSlot={() => ({ id: crypto.randomUUID(), date: '', startsAt: '', endsAt: '', capacity: '' })}
                     problemOf={slot => isValidReservationSlot(slot) ? null
                       : '날짜·시각·정원을 입력하세요. 종료는 시작보다 늦게, 정원은 1명 이상으로 설정하세요.'} />
-                ) : (
-                  <section className="space-y-5 rounded-2xl border border-stone-200 bg-white p-5 sm:p-6">
-                    <h2 className="text-lg font-bold">회차와 좌석</h2>
-                    <div className="grid gap-5 sm:grid-cols-2">
-                      <Field label="회차 날짜"><input type="date" required min={startDate} max={endDate} value={scheduleDate}
-                        onChange={e => setScheduleDate(e.target.value)} className={inputClass} /></Field>
-                      <Field label="회차 시작 시각"><input type="time" required value={scheduleTime} onChange={e => setScheduleTime(e.target.value)} className={inputClass} /></Field>
-                    </div>
-                    <button type="button" onClick={() => setStudioOpen(value => !value)} aria-expanded={studioOpen}
-                      className="cursor-pointer rounded-xl border border-stone-300 px-4 py-2 text-sm font-bold">{studioOpen ? '좌석 배치 닫기' : '좌석 배치 편집'}</button>
-                    {studioOpen && <ChunkBoundary fallback={studioFallback}><UniversalSpaceStudio venueName={venue} eventCategory={category} onShowToast={setMessage} /></ChunkBoundary>}
-                    {studioOpen && <p className="text-xs text-stone-500">좌석 배치는 화면 미리보기이며, 배치도 저장은 추후 연결됩니다.</p>}
-                  </section>
                 )}
 
               </>
@@ -597,34 +615,37 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
                   <p className="mb-2 text-sm text-stone-500">{isTicketing ? '티켓팅' : '일반예매'} · {categories[category]}</p>
                   <h2 className="text-xl font-extrabold">{title}</h2>
                   <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-stone-600">{description}</p>
+                  {tags.length > 0 && <p className="mt-3 flex flex-wrap gap-1.5">{tags.map(tag =>
+                    <span key={tag} className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-700">#{tag}</span>)}</p>}
+                  {notice.trim() && <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
+                    <p className="font-bold">행사 공지</p><p className="mt-1 whitespace-pre-wrap text-stone-700">{notice}</p></div>}
                 </div>
                 <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-4 text-sm">
                   <dt className="text-stone-500">행사 기간</dt><dd>{startDate} ~ {endDate}</dd>
                   <dt className="text-stone-500">장소</dt><dd>{venue}<br />{address}</dd>
-                  {!isTicketing && <><dt className="text-stone-500">가격</dt><dd>{Number(price).toLocaleString('ko-KR')}원</dd></>}
+                  {!usesSeatMap && <><dt className="text-stone-500">가격</dt><dd>{Number(price).toLocaleString('ko-KR')}원</dd></>}
                   <dt className="text-stone-500">접수 기간</dt><dd>{opensAt.replace('T', ' ')} ~ {closesAt.replace('T', ' ')}</dd>
                   <dt className="text-stone-500">예약 단위</dt><dd>{unit === 'seat' ? '좌석 지정' : '인원 예약'}</dd>
                   <dt className="text-stone-500">1인 한도</dt><dd>{maxPerMember}{unit === 'seat' ? '매' : '명'}</dd>
-                  {isTicketing && layout && <><dt className="text-stone-500">좌석 배치</dt><dd>{layoutSummary(layout)}</dd></>}
-                  {isTicketing && savedLayout && <><dt className="text-stone-500">좌석 배치</dt>
+                  {usesSeatMap && layout && <><dt className="text-stone-500">좌석 배치</dt><dd>{layoutSummary(layout)}</dd></>}
+                  {usesSeatMap && savedLayout && <><dt className="text-stone-500">좌석 배치</dt>
                     <dd>지금 좌석 {savedLayout.seatCount.toLocaleString('ko-KR')}석 그대로</dd></>}
-                  {!isTicketing && unit === 'seat' && <><dt className="text-stone-500">회차</dt><dd>{scheduleDate} {scheduleTime}</dd></>}
                 </dl>
-                {isTicketing && <div className="overflow-x-auto">
+                {usesSeatMap && <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
                     <caption className="mb-3 text-left font-bold">공연 회차 {rounds.length}개</caption>
-                    <thead className="border-b border-stone-200 text-stone-500"><tr><th className="py-2 font-medium">회차</th><th className="py-2 font-medium">날짜</th><th className="py-2 font-medium">시간</th></tr></thead>
+                    <thead className="border-b border-stone-200 text-stone-500"><tr><th className="py-2 font-medium">회차</th><th className="py-2 font-medium">날짜</th><th className="py-2 font-medium">시간</th><th className="py-2 font-medium">출연진</th></tr></thead>
                     <tbody>{rounds.map((round, index) => <tr key={round.id} className="border-b border-stone-100">
-                      <td className="py-3">{index + 1}회차</td><td className="py-3">{round.date}</td><td className="py-3">{round.startsAt} ~ {round.endsAt}</td>
+                      <td className="py-3">{index + 1}회차</td><td className="py-3">{round.date}</td><td className="py-3">{round.startsAt} ~ {round.endsAt}</td><td className="py-3 break-words">{round.cast?.trim() || '-'}</td>
                     </tr>)}</tbody>
                   </table>
                 </div>}
                 {unit === 'quantity' && <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
                     <caption className="mb-3 text-left font-bold">방문 시간대</caption>
-                    <thead className="border-b border-stone-200 text-stone-500"><tr><th className="py-2 font-medium">날짜</th><th className="py-2 font-medium">시간</th><th className="py-2 font-medium">정원</th></tr></thead>
+                    <thead className="border-b border-stone-200 text-stone-500"><tr><th className="py-2 font-medium">날짜</th><th className="py-2 font-medium">시간</th><th className="py-2 font-medium">정원</th><th className="py-2 font-medium">출연진</th></tr></thead>
                     <tbody>{slots.map(slot => <tr key={slot.id} className="border-b border-stone-100">
-                      <td className="py-3">{slot.date}</td><td className="py-3">{slot.startsAt} ~ {slot.endsAt}</td><td className="py-3">{slot.capacity}명</td>
+                      <td className="py-3">{slot.date}</td><td className="py-3">{slot.startsAt} ~ {slot.endsAt}</td><td className="py-3">{slot.capacity}명</td><td className="py-3 break-words">{slot.cast?.trim() || '-'}</td>
                     </tr>)}</tbody>
                   </table>
                 </div>}
@@ -671,6 +692,16 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
             </div>
           </form>
         </>
+      )}
+      {shortPeriodOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setShortPeriodOpen(false)}>
+          <div role="alertdialog" aria-modal="true" aria-labelledby="short-period-text"
+            className="w-full max-w-sm space-y-5 rounded-2xl bg-white p-5" onClick={e => e.stopPropagation()}>
+            <p id="short-period-text" className="text-sm font-semibold leading-6 text-stone-900">{SHORT_PERIOD_MESSAGE}</p>
+            <button type="button" autoFocus onClick={() => setShortPeriodOpen(false)}
+              className="w-full cursor-pointer rounded-lg bg-stone-900 py-2.5 text-sm font-bold text-white hover:bg-stone-800">확인</button>
+          </div>
+        </div>
       )}
     </div>
   );

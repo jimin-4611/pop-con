@@ -25,11 +25,24 @@ public class TicketingListingService {
         this.bookingEnabled = environment.acceptsProfiles(Profiles.of("cluster"));
     }
 
-    public record Listing(OffsetDateTime serverNow, List<Event> events) {}
+    /** entries: [P] 일반예매 페이지에만 싣는 인원 예약(입장권) 행사. 티켓팅 페이지는 빈 목록 */
+    public record Listing(OffsetDateTime serverNow, List<Event> events, List<EntryItem> entries) {}
+
+    /** [P] 인원 예약(입장권) 행사. 상세는 행사 상세(eventId)에서 회차를 골라 예매한다 */
+    public record EntryItem(long eventId, String title, String category, String venue, String address,
+                            String imageUrl, Integer minPrice, Integer maxPrice, OffsetDateTime opensAt,
+                            OffsetDateTime closesAt, int maxPerMember, LocalDate startDate, LocalDate endDate) {
+        static EntryItem from(TicketingListingMapper.EntryListingRow r) {
+            return new EntryItem(r.eventId(), r.title(), r.category(), r.venue(), r.address(), r.imageUrl(),
+                    r.minPrice(), r.maxPrice(), offset(r.opensAt()), offset(r.closesAt()), r.maxPerMember(),
+                    r.startDate(), r.endDate());
+        }
+    }
 
     /** rounds: [P][T] 같은 행사의 회차들 (회차 고르기). 회차 없는 예전 공연은 빈 목록 */
+    /** useWaitingRoom: false면 일반예매 (대기실 없이 바로 좌석을 고른다) */
     public record Detail(OffsetDateTime serverNow, Event event, TicketingLayout layout, boolean bookingEnabled,
-                         List<Round> rounds) {}
+                         List<Round> rounds, boolean useWaitingRoom) {}
 
     /**
      * eventId: 판매 단위인 이 회차의 행사 (선점·대기열·추첨). headEventId: 행사 상세로 가는 대표(1회차) 행사.
@@ -58,10 +71,19 @@ public class TicketingListingService {
         return time == null ? null : time.atZone(Policy.ZONE).toOffsetDateTime();
     }
 
+    /** 티켓팅 페이지: 대기실을 쓰는 좌석 행사만 */
     public Listing list() {
         ZonedDateTime now = ZonedDateTime.now(Policy.ZONE);
-        var events = mapper.findOpenOrUpcoming(now.toLocalDateTime()).stream().map(Event::from).toList();
-        return new Listing(now.toOffsetDateTime(), events);
+        var events = mapper.findOpenOrUpcoming(now.toLocalDateTime(), true).stream().map(Event::from).toList();
+        return new Listing(now.toOffsetDateTime(), events, List.of());
+    }
+
+    /** [P] 일반예매 페이지: 대기실 없는 좌석 행사 + 인원 예약(입장권) 행사 */
+    public Listing listGeneral() {
+        ZonedDateTime now = ZonedDateTime.now(Policy.ZONE);
+        var seats = mapper.findOpenOrUpcoming(now.toLocalDateTime(), false).stream().map(Event::from).toList();
+        var entries = mapper.findEntryOpenOrUpcoming(now.toLocalDateTime()).stream().map(EntryItem::from).toList();
+        return new Listing(now.toOffsetDateTime(), seats, entries);
     }
 
     @Transactional(readOnly = true)
@@ -78,6 +100,8 @@ public class TicketingListingService {
                         offset(r.opensAt()), offset(r.closesAt()), r.closesAt().isAfter(now),
                         r.available(), r.holding()))
                 .toList();
-        return new Detail(OffsetDateTime.now(Policy.ZONE), Event.from(row), layout, bookingEnabled, rounds);
+        Boolean useWaitingRoom = mapper.findUseWaitingRoom(id);
+        return new Detail(OffsetDateTime.now(Policy.ZONE), Event.from(row), layout, bookingEnabled, rounds,
+                useWaitingRoom == null || useWaitingRoom);
     }
 }

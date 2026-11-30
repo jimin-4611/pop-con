@@ -4,7 +4,8 @@ import {
   ArrowLeft, MapPin, Ticket, Users, Clock, Share2, Heart, ShieldCheck, Check, Sparkles, Navigation,
   Info, AlertCircle, ChevronRight, ChevronDown, ChevronUp, Bell, Copy, ExternalLink,
 } from 'lucide-react';
-import { EventDetailDto, badgeColors, fetchEventDetail } from '../api/events';
+import { COMING_SOON, FEATURES } from '../featureFlags';
+import { EventDetailDto, badgeColors, fetchEventDetail, formatBookingPeriod } from '../api/events';
 import { ScheduleBookingPanel, ScheduleTableRows, useEventScheduleData } from './EventSchedulePanel';
 import { formatScheduleTime } from '../api/entryTickets';
 import { EventReviewSection } from './EventReviewSection';
@@ -118,7 +119,9 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
     .join(' · ');
   const period = detail?.periodLabel ?? event.date;
   const price = detail ? detail.priceLabel : event.price;
-  const saleTypeLabel = detail?.saleTypeLabel ?? (event.bookingType === 'info' ? '외부 예매처 / 정보 안내' : '');
+  const bookingPeriod = formatBookingPeriod(detail?.bookingOpensAt ?? event.bookingOpensAt,
+    detail?.bookingClosesAt ?? event.bookingClosesAt);
+  const saleTypeLabel = detail?.saleTypeLabel ??(event.bookingType === 'info' ? '외부 예매처 / 정보 안내' : '');
 
   // 러닝타임(공연) 또는 운영 시간(그 외): 서버 값이 있을 때만
   const hours = detail?.operatingHours ?? [];
@@ -304,6 +307,13 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
           <span className="text-[10px] text-stone-500 block font-medium">예매 방식</span>
           <span className="font-bold text-stone-900 text-xs sm:text-sm mt-0.5 block">{saleTypeLabel || EMPTY}</span>
         </div>
+        {/* [P][T] 예매 시작·종료 (지정석은 회차 중 가장 이른 오픈 ~ 가장 늦은 마감). 예매가 없는 행사는 숨김 */}
+        {bookingPeriod && (
+          <div className="col-span-2 sm:col-span-4 p-2.5 rounded-xl bg-amber-50 border border-amber-200">
+            <span className="text-[10px] text-amber-800 block font-medium">예매 기간 (시작 ~ 종료)</span>
+            <span className="font-bold text-stone-900 text-xs sm:text-sm mt-0.5 block tabular-nums">{bookingPeriod}</span>
+          </div>
+        )}
       </div>
 
       {/* ================= 4단계: 상세소개 / 회차 / 오시는 길 탭 ================= */}
@@ -367,13 +377,15 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                 </div>
               )}
 
-              {/* 관람 유의사항 [C-10]: 행사별 유의사항 데이터가 없어 비워 둠 */}
+              {/* 관람 유의사항 [C-10]: 관계자가 등록 화면에서 입력한 행사 공지 */}
               <div className="p-3 rounded-xl bg-stone-100 text-xs text-stone-600 space-y-1.5 border border-stone-200/60">
                 <div className="flex items-center gap-1.5 font-bold text-stone-900 text-xs">
                   <AlertCircle className="w-3.5 h-3.5 text-stone-700" />
                   <span>관람 및 입장 필수 유의사항</span>
                 </div>
-                <EmptyBox />
+                {detail?.notice
+                  ? <p className="text-xs sm:text-sm text-stone-800 whitespace-pre-line leading-relaxed">{detail.notice}</p>
+                  : <EmptyBox />}
               </div>
             </div>
           )}
@@ -594,21 +606,21 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => onGroupBooking(event)}
-              disabled={event.bookingType !== 'seat'}
+              disabled={!FEATURES.groupBooking || event.bookingType !== 'seat'}
               className="py-2.5 px-3 rounded-xl bg-stone-100 hover:bg-stone-200 disabled:hover:bg-stone-100 disabled:text-stone-400 disabled:cursor-not-allowed text-stone-800 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-              title="선착순 지정석 회차에서만 쓸 수 있어요"
+              title={FEATURES.groupBooking ? '선착순 지정석 회차에서만 쓸 수 있어요' : `그룹 예매는 ${COMING_SOON}이에요`}
             >
               <Users className="w-3.5 h-3.5 flex-shrink-0" />
-              <span className="truncate">그룹 예매 (같이 고르기)</span>
+              <span className="truncate">그룹 예매 (같이 고르기){FEATURES.groupBooking ? '' : ` · ${COMING_SOON}`}</span>
             </button>
             <button
               onClick={() => onWaitlistApply(event)}
               disabled
               className="py-2.5 px-3 rounded-xl bg-stone-100 text-stone-400 text-xs font-bold flex items-center justify-center gap-1.5 cursor-not-allowed"
-              title="매진된 회차에서만 신청할 수 있어요"
+              title={FEATURES.waitlist ? '매진된 회차에서만 신청할 수 있어요' : `취소표 대기는 ${COMING_SOON}이에요`}
             >
               <Bell className="w-3.5 h-3.5 flex-shrink-0" />
-              <span className="truncate">취소표 대기 신청</span>
+              <span className="truncate">취소표 대기 신청{FEATURES.waitlist ? '' : ` · ${COMING_SOON}`}</span>
             </button>
           </div>
         </div>

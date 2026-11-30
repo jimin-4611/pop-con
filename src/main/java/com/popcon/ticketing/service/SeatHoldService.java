@@ -88,10 +88,15 @@ public class SeatHoldService {
         return SeatSuggestion.pick(near, exclude, requested.size(), row, column, ThreadLocalRandom.current());
     }
 
+    /**
+     * [T-18] 티켓팅은 대기실을 통과한 회원만 받는다. Redis 확인을 먼저 해서 입장한 회원은 DB를 더 읽지 않는다.
+     * 입장 기록이 없으면 일반예매(use_waiting_room = 0)인지 보고, 일반예매면 대기실 없이 통과시킨다.
+     */
     private void requireAdmission(long ticketingId, long memberId, long nowMillis) {
-        if (!waitingRoom.isAdmitted(ticketingId, memberId, nowMillis)) {
-            throw new BookingException(HttpStatus.FORBIDDEN, "입장 시간이 지났어요. 대기실에서 다시 입장해 주세요.");
-        }
+        if (waitingRoom.isAdmitted(ticketingId, memberId, nowMillis)) return;
+        BookingTicketing ticketing = mapper.findBookingTicketing(ticketingId);
+        if (ticketing != null && !ticketing.useWaitingRoom()) return;
+        throw new BookingException(HttpStatus.FORBIDDEN, "입장 시간이 지났어요. 대기실에서 다시 입장해 주세요.");
     }
 
     private BookingTicketing openTicketing(long ticketingId, LocalDateTime now) {

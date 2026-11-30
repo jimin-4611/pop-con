@@ -26,6 +26,9 @@ export interface EventSummaryDto {
   viewCount: number;
   wishCount: number;
   badge: string | null;
+  /** [P][T] 예매 시작·종료 'YYYY-MM-DDTHH:mm:ss' (한국 시간). 예매가 없는 행사는 null */
+  bookingOpensAt: string | null;
+  bookingClosesAt: string | null;
 }
 
 /** 서버 /api/events/{id} 상세 응답 (EventDetailResponse) */
@@ -42,6 +45,8 @@ export interface EventDetailDto extends Omit<EventSummaryDto, 'venueName' | 'ven
   operatingHours: { dayOfWeek: number; dayLabel: string; openTime: string | null; closeTime: string | null }[];
   links: { provider: string; url: string }[];
   tags: string[];
+  /** [P][C-10] 주최 측 행사 공지 (없으면 null) */
+  notice: string | null;
 }
 
 interface PageDto<T> {
@@ -243,7 +248,22 @@ export function toCultureEvent(dto: EventSummaryDto, ranking?: number): CultureE
     likes: compact(dto.wishCount),
     viewCount: compact(dto.viewCount),
     tags: dto.genreName ? [dto.genreName] : [],
+    bookingOpensAt: dto.bookingOpensAt ?? undefined,
+    bookingClosesAt: dto.bookingClosesAt ?? undefined,
   };
+}
+
+/** 예매 시작·종료를 '12.01(월) 10:00 ~ 12.04(목) 15:50'처럼. 없으면 null */
+export function formatBookingPeriod(opensAt?: string | null, closesAt?: string | null): string | null {
+  if (!opensAt || !closesAt) return null;
+  const fmt = (value: string) => {
+    const d = new Date(value.length === 16 ? `${value}:00` : value);
+    if (Number.isNaN(d.getTime())) return value.replace('T', ' ').slice(0, 16);
+    const day = '일월화수목금토'[d.getDay()];
+    const two = (n: number) => String(n).padStart(2, '0');
+    return `${two(d.getMonth() + 1)}.${two(d.getDate())}(${day}) ${two(d.getHours())}:${two(d.getMinutes())}`;
+  };
+  return `${fmt(opensAt)} ~ ${fmt(closesAt)}`;
 }
 
 export function toHeroBanner(ev: CultureEvent): HeroBannerItem {

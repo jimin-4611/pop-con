@@ -15,12 +15,23 @@ import { VerifyEmailResultDialog, EmailVerifyBanner } from './components/EmailVe
 import { ChunkBoundary, pageFallback } from './components/ChunkBoundary';
 import { lazyNamed } from './utils/lazyNamed';
 import { fetchAllEvents, toHeroBanner } from './api/events';
-import { fetchMe, fetchSocialPending, logout, SocialPending } from './api/auth';
+import { fetchMe, fetchSocialPending, logout, rememberLoginMember, takeLoginReturn, SocialPending, type LoginReturn } from './api/auth';
 import { fetchTicketing, type TicketingEvent } from './api/ticketing';
 import { fetchWishlist, removeWishlistEvent, saveWishlistEvent } from './api/wishlist';
 import { fetchPreferences } from './api/recommend';
 import { CultureEvent, CurrentUser, SpecScreenItem } from './types';
 import { X, ChevronDown, Loader2 } from 'lucide-react';
+import { COMING_SOON, FEATURES } from './featureFlags';
+
+/** 준비 중인 기능 화면 자리 */
+function ComingSoonNotice({ title }: { title: string }) {
+  return (
+    <section className="rounded-2xl border-2 border-stone-900 bg-white p-8 text-center">
+      <h1 className="text-lg font-black text-stone-900">{title}</h1>
+      <p className="mt-2 text-sm text-stone-600">{COMING_SOON}인 기능이에요. 조금만 기다려 주세요.</p>
+    </section>
+  );
+}
 import type { SectionId } from './components/PartnerConsole';
 import type { RegistrationMode } from './components/registrationModel';
 
@@ -149,11 +160,27 @@ export default function Home() {
   // 유저 요청: "티켓팅 예매 여기선 새로고침해도 그페이지에 머물게해줘"
   // 1) 새로고침 시에도 현재 보고 있던 행사 상세 및 티켓팅 예매 상태 유지 (URL 쿼리 & localStorage 동기화)
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
+  // 소셜 로그인으로 떠났다 돌아온 경우: 떠나기 전 화면과 그때 로그인해 있던 회원 (계정이 바뀌었는지 비교용)
+  const loginReturnRef = React.useRef<LoginReturn | null>(null);
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
 
     try {
+      // 소셜 로그인에서 돌아오면 로그인 전에 보던 화면 주소로 되돌린다. 돌아온 표시(social 등)는 아래에서 처리하도록 붙여 둔다
+      const returned = new URLSearchParams(window.location.search);
+      const socialFlags = ['social', 'socialPending', 'socialError'];
+      if (socialFlags.some(flag => returned.has(flag))) {
+        const back = takeLoginReturn();
+        if (back) {
+          loginReturnRef.current = back;
+          const url = new URL(back.path, window.location.origin);
+          socialFlags.forEach(flag => url.searchParams.delete(flag));
+          socialFlags.forEach(flag => { const v = returned.get(flag); if (v !== null) url.searchParams.set(flag, v); });
+          window.history.replaceState(null, '', url.pathname + url.search + window.location.hash);
+        }
+      }
+
       const params = new URLSearchParams(window.location.search);
       const eventParam = params.get('event');
       const bookingParam = params.get('booking');
@@ -211,7 +238,7 @@ export default function Home() {
         setEventSchedule(scheduleFromParam(String(savedEventId), params.get('schedule')));
       } else if (
         tabParam &&
-        ['explore', 'calendar', 'map', 'ticketing', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch', 'admin', 'partner', 'my-tickets', 'checkin', 'my', 'funding', 'my-fundings', 'my-stays'].includes(tabParam)
+        ['explore', 'calendar', 'map', 'ticketing', 'general-booking', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch', 'admin', 'partner', 'my-tickets', 'checkin', 'my', 'funding', 'my-fundings', 'my-stays'].includes(tabParam)
       ) {
         setActiveTab(tabParam);
         if (tabParam === 'ticketing' || tabParam === 'checkin') setTicketingId(params.get('ticketingId'));
@@ -253,7 +280,7 @@ export default function Home() {
       setBookingFlowEvent(null);
       if (!tb) {
         setActiveTab('explore');
-      } else if (['explore', 'calendar', 'map', 'ticketing', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'my-tickets', 'checkin', 'my', 'funding', 'my-fundings', 'my-stays'].includes(tb)) {
+      } else if (['explore', 'calendar', 'map', 'ticketing', 'general-booking', 'admin', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'my-tickets', 'checkin', 'my', 'funding', 'my-fundings', 'my-stays'].includes(tb)) {
         setActiveTab(tb);
       }
     };
@@ -358,6 +385,26 @@ export default function Home() {
       .catch(() => setCurrentUser(null));
   }, []);
   React.useEffect(() => refreshMe(), [refreshMe]);
+
+  // 로그인 뒤 화면 규칙: 로그인 안 된 상태에서 로그인하면 보던 화면 유지, 다른 계정으로 바뀌면 메인으로 (로그아웃은 onLogout에서 메인으로)
+  const goHome = () => handleTabChange('explore');
+  const goHomeRef = React.useRef(goHome);
+  goHomeRef.current = goHome;
+  React.useEffect(() => {
+    rememberLoginMember(currentUser?.memberId ?? null);
+    const back = loginReturnRef.current;
+    if (!currentUser || !back) return;
+    loginReturnRef.current = null;
+    if (back.prevMemberId !== null && back.prevMemberId !== currentUser.memberId) goHomeRef.current();
+  }, [currentUser]);
+  const logoutToHome = () => {
+    logout()
+      .catch(() => undefined)
+      .finally(() => {
+        setCurrentUser(null);
+        goHomeRef.current();
+      });
+  };
 
   // [R-02] 관심사를 한 번도 고르지 않은 회원에게 한 번 안내한다 ("나중에 할게요"는 이 브라우저에 기억)
   const onboardingMemberId = currentUser && !currentUser.suspended && !currentUser.profileRequired ? currentUser.memberId : undefined;
@@ -502,6 +549,15 @@ export default function Home() {
     setTicketingId(id);
     setActiveTab('checkin');
     window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  // [P] 일반예매 목록에서 좌석 행사를 열었는지 (상세의 '목록으로'가 일반예매로 돌아가게)
+  const ticketingFromGeneral = React.useRef(false);
+  // [P] 일반예매의 인원 예약 행사: 행사 상세에서 회차를 골라 예매한다
+  const openEventById = (eventId: number) => {
+    const found = events.find(ev => ev.id === eventId);
+    if (found) { setSelectedEvent(found); window.scrollTo({ top: 0, behavior: 'instant' }); }
+    else window.location.assign(`/popspot/index.html?event=${eventId}`);
   };
 
   const navigateTicketing = (id: string | null, group: string | null = null, replace = false, enter = false) => {
@@ -686,11 +742,7 @@ export default function Home() {
           setAuthModalTab(mode);
           setAuthModalOpen(true);
         }}
-        onLogout={() => {
-          logout()
-            .catch(() => undefined)
-            .finally(() => setCurrentUser(null));
-        }}
+        onLogout={logoutToHome}
         onOpenOrganizerStudio={() => handleTabChange('admin')}
         onOpenTicketPocket={() => {
           // [T-09][T-16] 내 예매·모바일 티켓
@@ -993,14 +1045,27 @@ export default function Home() {
           />
         )}
 
+        {/* [P] 일반예매: 티켓팅과 같은 모양의 목록. 좌석 지정은 티켓팅 상세(대기실 없음), 인원 예약은 행사 상세로 */}
+        {activeTab === 'general-booking' && !selectedEvent && (
+          <TicketingView kind="general" onOpen={id => { ticketingFromGeneral.current = true; setActiveTab('ticketing'); navigateTicketing(String(id)); }}
+            onOpenEntry={openEventById} wishlistEventIds={wishlist}
+            signedIn={Boolean(currentUser)} onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }} />
+        )}
+
         {activeTab === 'ticketing' && !selectedEvent && (ticketingId
           ? <TicketingDetailPage key={ticketingId} ticketingId={ticketingId} signedIn={Boolean(currentUser)}
-            onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }} onBack={() => navigateTicketing(null)}
+            onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }}
+            backLabel={ticketingFromGeneral.current ? '일반예매 목록' : '티켓팅 목록'}
+            onBack={() => {
+              if (ticketingFromGeneral.current) { ticketingFromGeneral.current = false; handleTabChange('general-booking'); }
+              else navigateTicketing(null);
+            }}
             onOpenCheckin={currentUser?.role === 'organizer' ? () => openCheckin(ticketingId) : undefined}
             initialGroup={ticketingGroup} onGroupChange={setTicketingGroup}
             onSelectRound={(id, replace) => navigateTicketing(String(id), null, replace, replace && ticketingEnter)}
             enterBooking={ticketingEnter} onEnterHandled={clearTicketingEnter} />
-          : <TicketingView onOpen={id => navigateTicketing(String(id))} />)}
+          : <TicketingView onOpen={id => { ticketingFromGeneral.current = false; navigateTicketing(String(id)); }} wishlistEventIds={wishlist}
+            signedIn={Boolean(currentUser)} onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }} />)}
 
         {/* [T-09][T-10][T-16][T-21] 내 티켓 */}
         {activeTab === 'my-tickets' && !selectedEvent && (currentUser
@@ -1025,7 +1090,10 @@ export default function Home() {
         )}
 
         {/* ================= VIEW 4: 모임 방 (GATHERINGS / 언제 볼래) ================= */}
-        {activeTab === 'gatherings' && (
+        {/* 준비 중인 기능은 주소(?tab=)로 직접 들어와도 안내만 보여 준다 (featureFlags.ts) */}
+        {activeTab === 'gatherings' && !FEATURES.gatherings && <ComingSoonNotice title="동행 모임" />}
+        {activeTab === 'waitlist' && !FEATURES.waitlist && <ComingSoonNotice title="취소표 대기 신청" />}
+        {activeTab === 'gatherings' && FEATURES.gatherings && (
           <GatheringsView
             events={events}
             onOpenEvent={(ev) => setSelectedEvent(ev)}
@@ -1071,7 +1139,7 @@ export default function Home() {
         )}
 
         {/* ================= VIEW 7: 취소표 대기 (WAITLIST) ================= */}
-        {activeTab === 'waitlist' && (
+        {activeTab === 'waitlist' && FEATURES.waitlist && (
           <WaitlistView
             signedIn={Boolean(currentUser)}
             onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }}
@@ -1273,11 +1341,7 @@ export default function Home() {
         <SocialProfileModal
           user={currentUser}
           onDone={(user) => setCurrentUser(user)}
-          onLogout={() => {
-            logout()
-              .catch(() => undefined)
-              .finally(() => setCurrentUser(null));
-          }}
+          onLogout={logoutToHome}
         />
         </ChunkBoundary>
       )}
@@ -1292,8 +1356,11 @@ export default function Home() {
         initialTab={authModalTab}
         initialError={authModalError}
         onLoginSuccess={(user) => {
+          // 다른 계정으로 바꿔 로그인하면 메인으로, 로그인 안 된 상태였거나 같은 계정이면 보던 화면 그대로
+          const switched = currentUser !== null && currentUser.memberId !== user.memberId;
           setCurrentUser(user);
           setAuthModalOpen(false);
+          if (switched) goHome();
         }}
       />
       </ChunkBoundary>}

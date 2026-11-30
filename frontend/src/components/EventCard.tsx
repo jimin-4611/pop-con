@@ -1,6 +1,8 @@
 import React from 'react';
 import { CultureEvent } from '../types';
 import { Heart, Users, MapPin, Ticket, Clock } from 'lucide-react';
+import { COMING_SOON, FEATURES } from '../featureFlags';
+import { formatBookingPeriod } from '../api/events';
 
 interface EventCardProps {
   event: CultureEvent;
@@ -22,6 +24,7 @@ export const EventCard: React.FC<EventCardProps> = ({
   walkingDistance,
   titleNode,
 }) => {
+  const bookingPeriod = formatBookingPeriod(event.bookingOpensAt, event.bookingClosesAt);
   return (
     <div
       onClick={() => onOpenDetail(event)}
@@ -117,6 +120,13 @@ export const EventCard: React.FC<EventCardProps> = ({
             </p>
           )}
 
+          {/* [P][T] 예매 시작·종료 (예매가 없는 행사는 숨김) */}
+          {bookingPeriod && (
+            <p className="text-[10px] sm:text-[11px] font-bold text-amber-800 line-clamp-1 tabular-nums" title={`예매 ${bookingPeriod}`}>
+              🎟 예매 {bookingPeriod}
+            </p>
+          )}
+
           <div className="flex items-center justify-between gap-1 pt-1 text-[10px] sm:text-[11px] text-stone-500 min-w-0">
             {event.spot && <span className="truncate min-w-0">📍 {event.spot}</span>}
             {event.waitingCount !== undefined && event.waitingCount > 0 && (
@@ -146,13 +156,14 @@ export const EventCard: React.FC<EventCardProps> = ({
           <button
             onClick={(e) => {
               e.stopPropagation();
-              onBookGroup(e);
+              if (FEATURES.groupBooking) onBookGroup(e);
             }}
-            title="친구와 함께 좌석을 고르고 각자 결제"
-            className="flex-shrink-0 py-2 px-2 sm:px-2.5 rounded-lg bg-white hover:bg-stone-100 text-stone-800 border border-stone-900 text-[11px] sm:text-xs font-bold flex items-center gap-1 transition-all active:translate-x-0.5 active:translate-y-0.5"
+            disabled={!FEATURES.groupBooking}
+            title={FEATURES.groupBooking ? '친구와 함께 좌석을 고르고 각자 결제' : `동행(그룹 예매)은 ${COMING_SOON}이에요`}
+            className="flex-shrink-0 py-2 px-2 sm:px-2.5 rounded-lg bg-white hover:bg-stone-100 disabled:hover:bg-white disabled:text-stone-400 disabled:border-stone-300 disabled:cursor-not-allowed text-stone-800 border border-stone-900 text-[11px] sm:text-xs font-bold flex items-center gap-1 transition-all active:translate-x-0.5 active:translate-y-0.5"
           >
-            <Users className="w-3.5 h-3.5 text-purple-600" />
-            <span>동행</span>
+            <Users className={`w-3.5 h-3.5 ${FEATURES.groupBooking ? 'text-purple-600' : 'text-stone-400'}`} />
+            <span>{FEATURES.groupBooking ? '동행' : `동행 · ${COMING_SOON}`}</span>
           </button>
         )}
       </div>

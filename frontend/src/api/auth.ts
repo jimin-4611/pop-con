@@ -27,7 +27,60 @@ export function fetchSocialProviders(): Promise<SocialProvider[]> {
  *  - 가입하려는데 이미 가입된 계정, 로그인하려는데 가입 안 된 계정이면 ?socialPending=1 로 돌아와 사용자에게 묻는다
  */
 export function startSocialLogin(provider: SocialProvider, mode: 'signup' | 'login'): void {
+  rememberLoginReturn();
   window.location.href = `/oauth2/authorization/${provider}?mode=${mode}`;
+}
+
+// ===== 로그인 뒤 화면: 로그인 전에 보던 화면을 유지하고, 다른 계정으로 바뀌었으면 메인으로 =====
+
+const LOGIN_RETURN_KEY = 'popcon_login_return';
+/** 지금 로그인한 회원 ID. 소셜 로그인으로 페이지를 떠났다 돌아왔을 때 계정이 바뀌었는지 비교한다 */
+const LOGIN_MEMBER_KEY = 'popcon_login_member';
+
+export interface LoginReturn {
+  /** 로그인 전에 보던 화면 주소 (경로 + 쿼리) */
+  path: string;
+  /** 로그인 전에 이미 로그인해 있던 회원 ID. 로그인 안 된 상태였으면 null */
+  prevMemberId: number | null;
+}
+
+/** 지금 로그인한 회원을 기억한다 (로그아웃이면 null) */
+export function rememberLoginMember(memberId: number | null): void {
+  try {
+    if (memberId === null) sessionStorage.removeItem(LOGIN_MEMBER_KEY);
+    else sessionStorage.setItem(LOGIN_MEMBER_KEY, String(memberId));
+  } catch {
+    // 저장소를 못 쓰면 소셜 로그인 뒤에 메인으로 돌아간다 (예전 동작)
+  }
+}
+
+/** 소셜 로그인으로 떠나기 전에 지금 화면과 회원을 적어 둔다 */
+function rememberLoginReturn(): void {
+  try {
+    const prev = Number(sessionStorage.getItem(LOGIN_MEMBER_KEY));
+    const value: LoginReturn = {
+      path: window.location.pathname + window.location.search,
+      prevMemberId: Number.isFinite(prev) && prev > 0 ? prev : null,
+    };
+    sessionStorage.setItem(LOGIN_RETURN_KEY, JSON.stringify(value));
+  } catch {
+    // 저장소를 못 쓰면 메인으로 돌아간다
+  }
+}
+
+/** 소셜 로그인에서 돌아왔을 때 한 번 꺼낸다 (꺼내면 지운다) */
+export function takeLoginReturn(): LoginReturn | null {
+  try {
+    const raw = sessionStorage.getItem(LOGIN_RETURN_KEY);
+    sessionStorage.removeItem(LOGIN_RETURN_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<LoginReturn>;
+    // 같은 사이트 안의 경로만 되살린다
+    if (typeof value.path !== 'string' || !value.path.startsWith('/') || value.path.startsWith('//')) return null;
+    return { path: value.path, prevMemberId: typeof value.prevMemberId === 'number' ? value.prevMemberId : null };
+  } catch {
+    return null;
+  }
 }
 
 export interface SocialPending {

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [P][C-05][C-10] 행사 공지·태그·회차 출연진 -->
+<mapper namespace="com.popcon.event.mapper.EventExtrasMapper">
+
+    <update id="updateNotice">
+        UPDATE event SET notice = #{notice} WHERE event_id = #{eventId}
+    </update>
+
+    <delete id="deleteTags">
+        DELETE FROM event_tag WHERE event_id = #{eventId}
+    </delete>
+
+    <insert id="insertTags">
+        INSERT INTO event_tag (event_id, tag) VALUES
+        <foreach collection="tags" item="tag" separator=",">(#{eventId}, #{tag})</foreach>
+    </insert>
+
+    <update id="updateScheduleCast">
+        UPDATE event_schedule SET cast_info = #{cast}
+         WHERE event_id = #{eventId} AND round_no = #{roundNo}
+    </update>
+
+    <select id="findScheduleCasts" resultType="com.popcon.event.mapper.EventExtrasMapper$ScheduleCast">
+        SELECT round_no, cast_info
+          FROM event_schedule
+         WHERE event_id = #{eventId} AND cast_info IS NOT NULL
+    </select>
+
+    <select id="findNotice" resultType="string">
+        SELECT notice FROM event WHERE event_id = #{eventId}
+    </select>
+
+    <select id="findTags" resultType="string">
+        SELECT tag FROM event_tag WHERE event_id = #{eventId} ORDER BY tag
+    </select>
+</mapper>

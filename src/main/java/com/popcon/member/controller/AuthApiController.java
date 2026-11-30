@@ -140,10 +140,58 @@ public class AuthApiController {
         if (member == null || "WITHDRAWN".equals(member.getStatus())) {
             return ResponseEntity.noContent().build();
         }
-        if (member.isEmailVerified()) {
+        if (!refreshSessionIfChanged(loginMember, member, request, response) && member.isEmailVerified()) {
             saveVerifiedSession(loginMember, request, response);
         }
         return ResponseEntity.ok(meOf(member));
+    }
+
+    /**
+     * [A-02][A-03] 세션 권한·정지 상태를 DB 기준으로 맞춘다 (새로고침하면 반영).
+     * 관계자 승인(ROLE_USER → ROLE_PARTNER)이나 정지·정지 해제가 로그인 중에 일어나도 다시 로그인하지 않아도 된다.
+     * 바뀐 게 없으면 아무것도 하지 않고 false.
+     * <ul>
+     *   <li>폼 로그인은 UsernamePasswordAuthenticationToken, 소셜 로그인은 OAuth2AuthenticationToken(같은 서비스)으로 다시 만든다</li>
+     *   <li>DB에서 다시 만든 회원 객체에는 비밀번호 해시가 들어 있으므로 세션에 넣기 전에 지운다</li>
+     *   <li>권한이 바뀌면 세션 ID를 새로 발급한다 (세션 고정 공격 방지)</li>
+     * </ul>
+     */
+    private boolean refreshSessionIfChanged(LoginMember current, Member member,
+                                            HttpServletRequest request, HttpServletResponse response) {
+        boolean roleChanged = current.getAuthorities().stream()
+                .noneMatch(authority -> member.getRole().equals(authority.getAuthority()));
+        boolean suspensionChanged = current.isSuspended() != "SUSPENDED".equals(member.getStatus());
+        if (!roleChanged && !suspensionChanged) {
+            return false;
+        }
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || authentication.getPrincipal() != current) {
+            return false;
+        }
+
+        LoginMember fresh;
+        Authentication refreshed;
+        if (authentication instanceof OAuth2AuthenticationToken social) {
+            fresh = new LoginMember(member, String.valueOf(current.getAttributes().get("provider")));
+            fresh.eraseCredentials();
+            refreshed = new OAuth2AuthenticationToken(fresh, fresh.getAuthorities(),
+                    social.getAuthorizedClientRegistrationId());
+        } else {
+            fresh = new LoginMember(member, true);
+            fresh.eraseCredentials();
+            refreshed = UsernamePasswordAuthenticationToken.authenticated(fresh, null, fresh.getAuthorities());
+        }
+        ((org.springframework.security.authentication.AbstractAuthenticationToken) refreshed)
+                .setDetails(authentication.getDetails());
+
+        if (roleChanged && request.getSession(false) != null) {
+            request.changeSessionId();
+        }
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(refreshed);
+        SecurityContextHolder.setContext(context);
+        securityContextRepository.saveContext(context, request, response);
+        return true;
     }
 
     /** [M-02] 로그인. 5회 연속 실패 시 10분 잠금 (Policy) */
@@ -277,6 +325,8 @@ public class AuthApiController {
         // 세션 고정 공격 방지 후 폼 로그인과 같은 LoginMember로 로그인 상태를 저장한다
         request.changeSessionId();
         LoginMember principal = new LoginMember(member, profile.provider());
+        // 기존 계정에 연결한 경우 DB의 비밀번호 해시가 들어 있다. 세션(Redis)에 남기지 않는다
+        principal.eraseCredentials();
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(new OAuth2AuthenticationToken(principal, principal.getAuthorities(),
                 profile.provider().toLowerCase(java.util.Locale.ROOT)));

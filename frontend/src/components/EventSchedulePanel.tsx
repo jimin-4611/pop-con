@@ -94,7 +94,7 @@ export const ScheduleTableRows: React.FC<{ data: EventScheduleData }> = ({ data 
           <td className="p-1.5 whitespace-nowrap">
             {s.roundNo}회 · {s.startsAt.slice(11, 16)}~{s.endsAt.slice(11, 16)}
           </td>
-          <td className="p-1.5 text-stone-500">-</td>
+          <td className={`p-1.5 break-words ${s.cast ? 'text-stone-800' : 'text-stone-500'}`}>{s.cast || '-'}</td>
           <td className={`p-1.5 font-bold whitespace-nowrap ${s.bookable ? 'text-emerald-700' : 'text-stone-400'}`}>
             {statusLabel(s)}
           </td>

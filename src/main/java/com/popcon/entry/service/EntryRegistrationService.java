@@ -8,16 +8,20 @@ import com.popcon.entry.dto.EntryRegistrationRequest;
 import com.popcon.entry.dto.EntryRegistrationRequest.Slot;
 import com.popcon.entry.mapper.EntryRegistrationMapper;
 import com.popcon.event.domain.Category;
+import com.popcon.event.service.EventExtrasWriter;
 import com.popcon.upload.domain.ImageUrls;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -36,8 +40,12 @@ public class EntryRegistrationService {
 
     private final EntryRegistrationMapper mapper;
 
-    public EntryRegistrationService(EntryRegistrationMapper mapper) {
+    /** [P][C-05][C-10] 행사 공지·태그·회차 출연진 */
+    private final EventExtrasWriter extras;
+
+    public EntryRegistrationService(EntryRegistrationMapper mapper, EventExtrasWriter extras) {
         this.mapper = mapper;
+        this.extras = extras;
     }
 
     @Transactional
@@ -62,6 +70,16 @@ public class EntryRegistrationService {
         }
         List<Slot> slots = validSlots(request);
         String poster = validPoster(request.posterUrl());
+        String notice;
+        List<String> tags;
+        List<String> casts = new ArrayList<>();
+        try {
+            notice = EventExtrasWriter.validNotice(request.notice());
+            tags = EventExtrasWriter.validTags(request.tags());
+            for (Slot slot : slots) casts.add(EventExtrasWriter.validCast(slot.cast()));
+        } catch (IllegalArgumentException e) {
+            throw new EntryException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
 
         NewVenue venue = new NewVenue(request.venue().trim(), request.address().trim(), memberId);
         mapper.insertVenue(venue);
@@ -81,6 +99,12 @@ public class EntryRegistrationService {
                     request.price(), slot.capacity(), request.maxPerMember(), 0);
             round++;
         }
+        extras.saveEventExtras(event.getEventId(), notice, tags);
+        Map<Integer, String> castByRound = new HashMap<>();
+        for (int i = 0; i < casts.size(); i++) {
+            if (casts.get(i) != null) castByRound.put(i + 1, casts.get(i));
+        }
+        extras.saveCasts(event.getEventId(), castByRound);
         // 승인 전(PENDING)이라 검색 색인 대상이 아니다. 승인할 때 색인한다 (EntryReviewService)
         return new Result(event.getEventId(), slots.size());
     }

@@ -11,9 +11,21 @@ import java.util.List;
 @Mapper
 public interface TicketingBookingMapper {
 
+    /** useWaitingRoom: false면 일반예매 (대기실 입장 확인 없이 바로 좌석을 고른다) */
     record BookingTicketing(long ticketingId, long eventId, long layoutId, LocalDateTime opensAt,
                             LocalDateTime closesAt, int maxPerMember, Long ownerMemberId,
-                            LocalDateTime showStartsAt) {}
+                            LocalDateTime showStartsAt, boolean useWaitingRoom) {
+        @org.apache.ibatis.annotations.AutomapConstructor
+        public BookingTicketing {
+        }
+
+        /** 대기실 사용(티켓팅)으로 만든다 */
+        public BookingTicketing(long ticketingId, long eventId, long layoutId, LocalDateTime opensAt,
+                                LocalDateTime closesAt, int maxPerMember, Long ownerMemberId,
+                                LocalDateTime showStartsAt) {
+            this(ticketingId, eventId, layoutId, opensAt, closesAt, maxPerMember, ownerMemberId, showStartsAt, true);
+        }
+    }
 
     record LockedSeat(long seatId, String status, Long holdMemberId, LocalDateTime holdExpiresAt, int price) {}
 

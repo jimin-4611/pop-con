@@ -2,6 +2,7 @@ package com.popcon.event.dto;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * 행사 카드 JSON (React 목록·검색·캘린더용).
@@ -29,7 +30,10 @@ public record EventSummaryResponse(
         String sigunguName,
         long viewCount,
         int wishCount,
-        String badge
+        String badge,
+        /** [P][T] 예매 시작·종료 (예매가 없는 행사는 null) */
+        LocalDateTime bookingOpensAt,
+        LocalDateTime bookingClosesAt
 ) {
     public static EventSummaryResponse from(EventCard c) {
         return new EventSummaryResponse(
@@ -54,7 +58,9 @@ public record EventSummaryResponse(
                 blankToNull(c.getSigunguName()),
                 c.getViewCount(),
                 c.getWishCount(),
-                blankToNull(c.getBadge()));
+                blankToNull(c.getBadge()),
+                c.getBookingOpensAt(),
+                c.getBookingClosesAt());
     }
 
     /** 최저가도 원문 가격도 없으면 null (화면에서 가격 숨김) */

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.popcon.common.constant.Policy;
 import com.popcon.search.service.EventIndexChangedEvent;
+import com.popcon.event.service.EventExtrasWriter;
 import com.popcon.ticketing.domain.RegistrationEvent;
 import com.popcon.ticketing.domain.RegistrationLayout;
 import com.popcon.ticketing.domain.RegistrationVenue;
@@ -40,9 +41,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -68,12 +71,15 @@ public class TicketingRegistrationService {
     private final TicketingRegistrationRepository repository;
     private final TicketingEditMapper editMapper;
     private final ApplicationEventPublisher events;
+    /** [P][C-05][C-10] 행사 공지·태그·회차 출연진 */
+    private final EventExtrasWriter extras;
 
     public TicketingRegistrationService(TicketingRegistrationRepository repository, TicketingEditMapper editMapper,
-                                        ApplicationEventPublisher events) {
+                                        ApplicationEventPublisher events, EventExtrasWriter extras) {
         this.repository = repository;
         this.editMapper = editMapper;
         this.events = events;
+        this.extras = extras;
     }
 
     /** eventId·ticketingId: 대표(1회차). 회차 없이 등록한 예전 요청은 roundCount 1 */
@@ -116,7 +122,8 @@ public class TicketingRegistrationService {
 
     /** 등록·수정이 같이 쓰는 검증 결과 */
     private record Prepared(String title, String normalizedTitle, String posterUrl, String editorDraft,
-                            int minPrice, int maxPrice, List<PlannedRound> rounds) {}
+                            int minPrice, int maxPrice, List<PlannedRound> rounds,
+                            String notice, List<String> tags, Map<Integer, String> casts) {}
 
     @Transactional
     public RegistrationResult register(long memberId, TicketingRegistrationRequest request) {
@@ -152,6 +159,10 @@ public class TicketingRegistrationService {
                 addRound(event.id(), layout.id(), i + 1, rounds.get(i), request);
             }
         }
+        extras.saveEventExtras(event.id(), prepared.notice(), prepared.tags());
+        extras.saveCasts(event.id(), prepared.casts());
+        // [T-18][P] 일반예매(false)면 대기실 없이 판다. 회차를 다 만든 뒤 묶음 전체에 적용한다
+        if (Boolean.FALSE.equals(request.useWaitingRoom())) editMapper.setWaitingRoom(event.id(), false);
         return new RegistrationResult(event.id(), ticketing.ticketingId, Math.max(1, rounds.size()));
     }
 
@@ -199,6 +210,7 @@ public class TicketingRegistrationService {
         EditRejection block = editBlock(target.status(), hasGroupSaleTrace(target, rounds));
         List<Seat> seats = editMapper.findSeats(target.layoutId());
         List<Facility> facilities = editMapper.findFacilities(target.layoutId());
+        Map<Integer, String> casts = extras.casts(target.eventId());
         return new EditView(target.ticketingId(), target.eventId(), target.status(), target.rejectReason(),
                 target.title(), target.category(), target.description(), target.posterUrl(),
                 target.venue(), target.address(), target.startDate(), target.endDate(),
@@ -207,7 +219,9 @@ public class TicketingRegistrationService {
                 new CurrentLayout(target.gridColumns(), target.gridRows(), seats.size(), seats, facilities),
                 block == null, block == null ? null : block.message,
                 rounds.stream().map(r -> new RoundView(r.roundNo(), r.ticketingId(), r.startsAt().toLocalDate(),
-                        r.startsAt().toLocalTime(), r.endsAt().toLocalTime())).toList());
+                        r.startsAt().toLocalTime(), r.endsAt().toLocalTime(), casts.get(r.roundNo()))).toList(),
+                extras.notice(target.eventId()), extras.tags(target.eventId()),
+                !Boolean.FALSE.equals(editMapper.findWaitingRoom(target.ticketingId())));
     }
 
     /** [P][T] 회차 묶음의 판매 흔적. 한 회차라도 흔적이 있으면 묶음 전체를 고칠 수 없다 */
@@ -282,6 +296,12 @@ public class TicketingRegistrationService {
         } else {
             updateRounds(target, current, planned, request);
         }
+        extras.saveEventExtras(target.eventId(), prepared.notice(), prepared.tags());
+        extras.saveCasts(target.eventId(), prepared.casts());
+        // [T-18][P] 값이 오면 바꾸고(새로 만든 회차 포함), 없으면 그대로 둔다. 새 회차는 DB 기본값(대기실 사용)으로 들어가므로 다시 맞춘다
+        Boolean waitingRoom = request.useWaitingRoom() != null ? request.useWaitingRoom()
+                : editMapper.findWaitingRoom(target.ticketingId());
+        if (waitingRoom != null) editMapper.setWaitingRoom(target.eventId(), waitingRoom);
         events.publishEvent(new EventIndexChangedEvent(target.eventId())); // [S] 커밋 후 다시 색인 (PENDING이면 검색에서 빠진다)
         return new UpdateResult(target.eventId(), target.ticketingId(), update.version() + 1, "PENDING");
     }
@@ -380,8 +400,10 @@ public class TicketingRegistrationService {
             throw new IllegalArgumentException("행사명에 글자나 숫자를 입력해 주세요.");
         }
         var prices = request.seats().stream().mapToInt(Seat::price).summaryStatistics();
+        List<PlannedRound> rounds = validRounds(request);
         return new Prepared(title, normalized, poster, editorDraft(request.editorDraft()),
-                prices.getMin(), prices.getMax(), validRounds(request));
+                prices.getMin(), prices.getMax(), rounds, EventExtrasWriter.validNotice(request.notice()),
+                EventExtrasWriter.validTags(request.tags()), castsByRoundNo(request, rounds));
     }
 
     private static final String ROUNDS_REQUIRED = "공연 회차를 1개 이상 추가하세요.";
@@ -417,6 +439,24 @@ public class TicketingRegistrationService {
         }
         rounds.sort(Comparator.comparing(PlannedRound::startsAt));
         return List.copyOf(rounds);
+    }
+
+    /** [P] 회차 출연진을 정렬된 회차 번호(1부터)에 맞춘다. 출연진이 없는 회차는 빠진다 */
+    static Map<Integer, String> castsByRoundNo(TicketingRegistrationRequest request, List<PlannedRound> rounds) {
+        if (request.rounds() == null) return Map.of();
+        Map<LocalDateTime, String> byStart = new HashMap<>();
+        for (Round round : request.rounds()) {
+            String cast = EventExtrasWriter.validCast(round.cast());
+            if (cast != null) {
+                byStart.put(LocalDateTime.of(round.date(), round.startsAt().withSecond(0).withNano(0)), cast);
+            }
+        }
+        Map<Integer, String> casts = new HashMap<>();
+        for (int i = 0; i < rounds.size(); i++) {
+            String cast = byStart.get(rounds.get(i).startsAt());
+            if (cast != null) casts.put(i + 1, cast);
+        }
+        return casts;
     }
 
     private static String posterSource(String posterUrl) {

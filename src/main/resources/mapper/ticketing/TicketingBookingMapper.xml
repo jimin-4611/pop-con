@@ -6,7 +6,8 @@
     <select id="findBookingTicketing" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$BookingTicketing">
         SELECT t.ticketing_id, t.event_id, t.seat_layout_id, t.booking_opens_at, t.booking_closes_at,
                t.max_per_member, e.owner_member_id,
-               COALESCE(t.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at
+               COALESCE(t.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at,
+               t.use_waiting_room
           FROM ticketing t
           JOIN event e ON e.event_id = t.event_id
          WHERE t.ticketing_id = #{ticketingId}

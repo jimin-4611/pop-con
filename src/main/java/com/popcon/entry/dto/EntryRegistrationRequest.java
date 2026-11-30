@@ -1,5 +1,6 @@
 package com.popcon.entry.dto;
 
+import com.popcon.common.constant.Policy;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -31,11 +32,29 @@ public record EntryRegistrationRequest(
         @NotNull LocalDateTime bookingClosesAt,
         @NotNull @Min(1) @Max(4) Integer maxPerMember,
         @NotNull @PositiveOrZero @Max(10_000_000) Integer price,
-        @NotEmpty @Size(max = 200) List<@NotNull @Valid Slot> slots) {
+        @NotEmpty @Size(max = 200) List<@NotNull @Valid Slot> slots,
+        /** [P][C-10] 행사 공지 (없으면 null) */
+        @Size(max = Policy.EVENT_NOTICE_MAX_LENGTH) String notice,
+        /** [P][C-05] 소개 태그 (없으면 null). 개수·길이는 EventExtrasWriter가 검사한다 */
+        List<String> tags) {
 
+    /** 공지·태그 없이 받던 요청 */
+    public EntryRegistrationRequest(String title, String category, String description, String posterUrl,
+                                    String venue, String address, LocalDate startDate, LocalDate endDate,
+                                    LocalDateTime bookingOpensAt, LocalDateTime bookingClosesAt,
+                                    Integer maxPerMember, Integer price, List<Slot> slots) {
+        this(title, category, description, posterUrl, venue, address, startDate, endDate, bookingOpensAt,
+                bookingClosesAt, maxPerMember, price, slots, null, null);
+    }
+
+    /** cast: 이 회차(방문 시간대) 출연진 (없으면 null) */
     public record Slot(@NotNull LocalDate date,
                        @NotNull LocalTime startsAt,
                        @NotNull LocalTime endsAt,
-                       @NotNull @Min(1) @Max(100_000) Integer capacity) {
+                       @NotNull @Min(1) @Max(100_000) Integer capacity,
+                       @Size(max = Policy.SCHEDULE_CAST_MAX_LENGTH) String cast) {
+        public Slot(LocalDate date, LocalTime startsAt, LocalTime endsAt, Integer capacity) {
+            this(date, startsAt, endsAt, capacity, null);
+        }
     }
 }

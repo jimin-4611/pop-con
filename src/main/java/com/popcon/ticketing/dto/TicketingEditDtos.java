@@ -29,8 +29,12 @@ public final class TicketingEditDtos {
                            String venue, String address, LocalDate startDate, LocalDate endDate,
                            LocalDateTime bookingOpensAt, LocalDateTime bookingClosesAt, int maxPerMember,
                            int version, String editorDraft, CurrentLayout layout,
-                           boolean editable, String blockedReason, List<RoundView> rounds) {}
+                           boolean editable, String blockedReason, List<RoundView> rounds,
+                           String notice, List<String> tags,
+                           /** [T-18][P] false면 일반예매 (대기실 없음) */
+                           boolean useWaitingRoom) {}
 
     /** [P][T] 등록된 회차. 회차 없이 등록한 예전 단일 공연은 회차가 없다 */
-    public record RoundView(int roundNo, long ticketingId, LocalDate date, LocalTime startsAt, LocalTime endsAt) {}
+    public record RoundView(int roundNo, long ticketingId, LocalDate date, LocalTime startsAt, LocalTime endsAt,
+                            String cast) {}
 }

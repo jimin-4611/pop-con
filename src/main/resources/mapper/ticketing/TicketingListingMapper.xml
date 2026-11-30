@@ -34,9 +34,26 @@
             <include refid="ticketingTail"/>
                AND e.status = 'APPROVED'
                AND e.parent_event_id IS NULL
+               <!-- [T-18][P] 티켓팅 페이지는 대기실 행사(1), 일반예매 페이지는 대기실 없는 좌석 행사(0) -->
+               AND t.use_waiting_room = #{useWaitingRoom}
         ) heads
          WHERE heads.closes_at &gt; #{now}
          ORDER BY heads.opens_at, heads.id
+    </select>
+
+    <!-- [P] 일반예매 페이지의 인원 예약(입장권) 행사: 판매 중이거나 오픈 예정 (마감 전). 컬럼 순서 = EntryListingRow 생성자 순서 -->
+    <select id="findEntryOpenOrUpcoming" resultType="com.popcon.ticketing.mapper.TicketingListingMapper$EntryListingRow">
+        SELECT e.event_id, e.title, e.category, v.name AS venue, v.address, e.poster_url AS image_url,
+               e.min_price, e.max_price, e.booking_opens_at AS opens_at, e.booking_closes_at AS closes_at,
+               e.max_per_member, e.start_date, e.end_date
+          FROM event e
+          LEFT JOIN venue v ON v.venue_id = e.venue_id
+         WHERE e.status = 'APPROVED'
+           AND e.sale_type = 'ENTRY'
+           AND e.parent_event_id IS NULL
+           AND e.booking_opens_at IS NOT NULL
+           AND e.booking_closes_at &gt; #{now}
+         ORDER BY e.booking_opens_at, e.event_id
     </select>
 
     <!-- 회차 행사의 티켓팅도 연다 (회차 고르기는 회차마다 티켓팅 ID가 다르다) -->
@@ -63,6 +80,10 @@
          GROUP BY s.schedule_id, s.ticketing_id, s.round_no, s.starts_at, s.ends_at,
                   t.booking_opens_at, t.booking_closes_at
          ORDER BY s.round_no
+    </select>
+
+    <select id="findUseWaitingRoom" resultType="java.lang.Boolean">
+        SELECT use_waiting_room FROM ticketing WHERE ticketing_id = #{ticketingId}
     </select>
 
     <select id="findLayoutSize" resultType="com.popcon.ticketing.dto.TicketingLayout$Size">

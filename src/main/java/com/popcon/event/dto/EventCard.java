@@ -4,6 +4,7 @@ import com.popcon.event.domain.Category;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /** 행사 목록 카드 한 장 (event + venue + region 조인 결과) */
 public class EventCard {
@@ -30,6 +31,9 @@ public class EventCard {
 
     /** 서비스에서 서버 날짜 기준으로 채운다 */
     private String badge;
+    /** [P][T] 예매 시작·종료 (예매가 없는 행사는 null) */
+    private LocalDateTime bookingOpensAt;
+    private LocalDateTime bookingClosesAt;
 
     public String getPriceLabel() {
         return EventFormats.price(minPrice, maxPrice, priceText);
@@ -84,6 +88,10 @@ public class EventCard {
     public void setViewCount(long viewCount) { this.viewCount = viewCount; }
     public int getWishCount() { return wishCount; }
     public void setWishCount(int wishCount) { this.wishCount = wishCount; }
+    public LocalDateTime getBookingOpensAt() { return bookingOpensAt; }
+    public void setBookingOpensAt(LocalDateTime bookingOpensAt) { this.bookingOpensAt = bookingOpensAt; }
+    public LocalDateTime getBookingClosesAt() { return bookingClosesAt; }
+    public void setBookingClosesAt(LocalDateTime bookingClosesAt) { this.bookingClosesAt = bookingClosesAt; }
     public String getBadge() { return badge; }
     public void setBadge(String badge) { this.badge = badge; }
 }

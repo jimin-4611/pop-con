@@ -90,6 +90,16 @@ public final class Policy {
      *  TODO(확인 필요): 기능설계서에 회차 수 상한이 없다. 팀 확인 후 확정 */
     public static final int SEAT_MAX_ROUNDS = 30;
 
+    /**
+     * [P][C-05] 관계자 등록: 행사 공지 최대 글자 수, 태그 개수·태그당 글자 수(event_tag.tag VARCHAR(30)),
+     * 회차 출연진 글자 수(event_schedule.cast_info VARCHAR(500)).
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int EVENT_NOTICE_MAX_LENGTH = 2000;
+    public static final int EVENT_MAX_TAGS = 10;
+    public static final int EVENT_TAG_MAX_LENGTH = 30;
+    public static final int SCHEDULE_CAST_MAX_LENGTH = 500;
+
     /** [T-10] 취소 가능 기한: 공연 시작 이 시간 전까지. 수수료 규칙보다 우선하고, 이후는 양도만 */
     public static final int CANCEL_DEADLINE_HOURS = 24;
 

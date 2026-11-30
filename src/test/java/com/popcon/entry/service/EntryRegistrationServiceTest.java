@@ -39,7 +39,7 @@ class EntryRegistrationServiceTest {
     @BeforeEach
     void setUp() {
         mapper = mock(EntryRegistrationMapper.class);
-        service = new EntryRegistrationService(mapper);
+        service = new EntryRegistrationService(mapper, new com.popcon.event.service.EventExtrasWriter(org.mockito.Mockito.mock(com.popcon.event.mapper.EventExtrasMapper.class)));
         when(mapper.isActiveOrganizer(5L)).thenReturn(true);
         doAnswer(inv -> { inv.<NewVenue>getArgument(0).setVenueId(3L); return 1; }).when(mapper).insertVenue(any());
         doAnswer(inv -> { inv.<NewEntryEvent>getArgument(0).setEventId(10L); return 1; }).when(mapper).insertEvent(any());

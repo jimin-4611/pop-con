@@ -25,6 +25,12 @@ export interface TicketingInput extends LayoutPayload {
   editorDraft: string | null;
   /** [P][T] 공연 회차 (1~30개). 서버가 날짜·시작 순으로 1회차부터 번호를 매긴다 */
   rounds: TicketingRoundInput[];
+  /** [P][C-10] 행사 공지 (없으면 null) */
+  notice: string | null;
+  /** [P][C-05] 소개 태그 */
+  tags: string[];
+  /** [T-18][P] true = 티켓팅(대기실), false = 일반예매(대기실 없이 바로 좌석 선택) */
+  useWaitingRoom: boolean;
 }
 
 /** 날짜 'YYYY-MM-DD', 시각 'HH:mm' (같은 날 시작 < 종료) */
@@ -32,6 +38,8 @@ export interface TicketingRoundInput {
   date: string;
   startsAt: string;
   endsAt: string;
+  /** [P] 이 회차 출연진 (없으면 null) */
+  cast?: string | null;
 }
 
 /** 회차 수 상한 (서버 Policy.SEAT_MAX_ROUNDS) */
@@ -68,6 +76,10 @@ export interface TicketingEditView {
   rounds: (TicketingRoundInput & { roundNo: number; ticketingId: number })[];
   editable: boolean;
   blockedReason: string | null;
+  notice: string | null;
+  tags: string[];
+  /** [T-18][P] false면 일반예매로 등록한 좌석 행사 */
+  useWaitingRoom: boolean;
 }
 
 export function fetchTicketingForEdit(ticketingId: number, signal?: AbortSignal) {

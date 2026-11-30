@@ -145,6 +145,8 @@ services:
       - ./docker/team-dev/mysql/02-demo.sql:/docker-entrypoint-initdb.d/02-demo.sql:ro
       - ./docker/team-dev/mysql/03-ticketing-after-sale.sql:/docker-entrypoint-initdb.d/03-ticketing-after-sale.sql:ro
       - ./docker/team-dev/mysql/04-extension-schema.sql:/docker-entrypoint-initdb.d/04-extension-schema.sql:ro
+      - ./docker/team-dev/mysql/05-event-extras.sql:/docker-entrypoint-initdb.d/05-event-extras.sql:ro
+      - ./docker/team-dev/mysql/06-booking-mode.sql:/docker-entrypoint-initdb.d/06-booking-mode.sql:ro
       - ./docker/loadtest/mysql/04-loadtest-seed.sql:/docker-entrypoint-initdb.d/04-loadtest-seed.sql:ro
       - ./docker/loadtest/mysql/06-trial-seed.sql:/docker-entrypoint-initdb.d/06-trial-seed.sql:ro
     healthcheck:

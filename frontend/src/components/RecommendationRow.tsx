@@ -3,6 +3,10 @@ import { Sparkles, Compass, Loader2, SlidersHorizontal, Trophy } from 'lucide-re
 import { CultureEvent } from '../types';
 import { Recommendations, fetchRecommendations } from '../api/recommend';
 
+/** 추천 카드 포스터 해상도 (CSS px, 3:4). 카드 너비 w-48(192px)에 맞춘다 */
+const POSTER_WIDTH = 192;
+const POSTER_HEIGHT = 256;
+
 interface RecommendationRowProps {
   /** 회원이 바뀌면 다시 받는다 */
   memberId: number;
@@ -94,9 +98,12 @@ export const RecommendationRow: React.FC<RecommendationRowProps> = ({
                 onClick={() => onOpenEvent(event)}
                 className="w-full h-full text-left bg-white border-2 border-stone-900 rounded-2xl overflow-hidden cursor-pointer hover:-translate-y-0.5 transition-transform flex flex-col"
               >
-                <div className="aspect-[4/3] w-full bg-stone-100 border-b-2 border-stone-900 relative flex items-center justify-center">
+                {/* 포스터 칸 크기 고정 (3:4). 포스터 비율이 달라도 자르지 않고 가운데 두고, 남는 여백은 검은색 */}
+                <div className="aspect-[3/4] w-full flex-shrink-0 overflow-hidden bg-black border-b-2 border-stone-900 relative flex items-center justify-center">
                   {event.imageUrl ? (
-                    <img src={event.imageUrl} alt={event.title} loading="lazy" className="w-full h-full object-cover" />
+                    <img src={event.imageUrl} alt={event.title} loading="lazy" decoding="async"
+                      width={POSTER_WIDTH} height={POSTER_HEIGHT}
+                      className="absolute inset-0 w-full h-full object-contain" />
                   ) : (
                     <span className="text-stone-400 font-black text-xs">{event.categoryName}</span>
                   )}
@@ -114,7 +121,8 @@ export const RecommendationRow: React.FC<RecommendationRowProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="p-2.5 space-y-1 flex-1">
+                {/* 정보 칸 높이 고정: 제목이 1줄이든 2줄이든 카드 아래 흰 칸 크기가 같다 */}
+                <div className="p-2.5 space-y-1 h-[5.75rem] flex-shrink-0 overflow-hidden">
                   <p className="text-[10px] font-bold text-stone-500 truncate">
                     {[event.categoryName, event.location].filter(Boolean).join(' · ')}
                   </p>

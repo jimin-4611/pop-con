@@ -11,14 +11,20 @@ import java.time.LocalDateTime;
  */
 public record EventScheduleRow(Long scheduleId, Integer roundNo, LocalDateTime startsAt, LocalDateTime endsAt,
                                String status, Long ticketingId, Integer capacity, Integer remaining,
-                               LocalDateTime saleClosesAt) {
+                               LocalDateTime saleClosesAt, String castInfo) {
 
     @AutomapConstructor
     public EventScheduleRow {
     }
 
     public EventScheduleRow(Long scheduleId, Integer roundNo, LocalDateTime startsAt, LocalDateTime endsAt,
+                            String status, Long ticketingId, Integer capacity, Integer remaining,
+                            LocalDateTime saleClosesAt) {
+        this(scheduleId, roundNo, startsAt, endsAt, status, ticketingId, capacity, remaining, saleClosesAt, null);
+    }
+
+    public EventScheduleRow(Long scheduleId, Integer roundNo, LocalDateTime startsAt, LocalDateTime endsAt,
                             String status, Long ticketingId, Integer capacity, Integer remaining) {
-        this(scheduleId, roundNo, startsAt, endsAt, status, ticketingId, capacity, remaining, null);
+        this(scheduleId, roundNo, startsAt, endsAt, status, ticketingId, capacity, remaining, null, null);
     }
 }

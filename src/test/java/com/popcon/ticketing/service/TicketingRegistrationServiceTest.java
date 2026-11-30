@@ -57,7 +57,7 @@ class TicketingRegistrationServiceTest {
         repository = mock(TicketingRegistrationRepository.class);
         mapper = mock(TicketingEditMapper.class);
         events = mock(ApplicationEventPublisher.class);
-        service = new TicketingRegistrationService(repository, mapper, events);
+        service = new TicketingRegistrationService(repository, mapper, events, new com.popcon.event.service.EventExtrasWriter(org.mockito.Mockito.mock(com.popcon.event.mapper.EventExtrasMapper.class)));
         when(repository.isActiveOrganizer(OWNER)).thenReturn(true);
         when(repository.isActiveOrganizer(OTHER)).thenReturn(true);
         when(mapper.updateVenue(VENUE, OWNER, "새 공연장", "서울시 새 주소")).thenReturn(1);

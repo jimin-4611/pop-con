@@ -7,7 +7,12 @@ export interface TimeSlot {
   date: string;
   startsAt: string;
   endsAt: string;
+  /** [P] 이 회차 출연진 (비워도 된다) */
+  cast?: string;
 }
+
+/** 회차 출연진 최대 글자 수 (서버 Policy.SCHEDULE_CAST_MAX_LENGTH) */
+export const CAST_MAX_LENGTH = 500;
 
 export interface ReservationSlot extends TimeSlot {
   capacity: string;
@@ -112,6 +117,12 @@ export function ReservationSlotsEditor<T extends TimeSlot>({
                 <Trash2 size={18} />
               </button>}
             </div>
+            <label className="mt-3 block space-y-1 text-xs font-bold">
+              <span>출연진 <span className="font-normal text-stone-500">(선택)</span></span>
+              <input type="text" maxLength={CAST_MAX_LENGTH} value={slot.cast ?? ''} placeholder="예: 홍길동, 김철수"
+                onChange={event => update(slot.id, 'cast', event.target.value)}
+                className="block w-full rounded-lg border border-stone-300 p-2 text-sm" />
+            </label>
             {problem && <p className="mt-3 text-xs text-stone-500">{problem}</p>}
           </fieldset>
         );

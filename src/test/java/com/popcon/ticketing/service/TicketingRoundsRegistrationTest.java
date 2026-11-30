@@ -63,7 +63,7 @@ class TicketingRoundsRegistrationTest {
     void setUp() {
         repository = mock(TicketingRegistrationRepository.class);
         mapper = mock(TicketingEditMapper.class);
-        service = new TicketingRegistrationService(repository, mapper, mock(ApplicationEventPublisher.class));
+        service = new TicketingRegistrationService(repository, mapper, mock(ApplicationEventPublisher.class), new com.popcon.event.service.EventExtrasWriter(mock(com.popcon.event.mapper.EventExtrasMapper.class)));
         when(repository.isActiveOrganizer(OWNER)).thenReturn(true);
         doAnswer(invocation -> {
             Object entity = invocation.getArgument(0);

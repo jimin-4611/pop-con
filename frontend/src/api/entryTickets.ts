@@ -16,6 +16,8 @@ export interface EventScheduleItem {
   capacity: number | null;
   remaining: number | null;
   bookable: boolean;
+  /** [P] 이 회차 출연진 (없으면 null) */
+  cast: string | null;
 }
 
 export interface EventSchedules {
@@ -129,7 +131,11 @@ export interface EntryRegistrationInput {
   bookingClosesAt: string;
   maxPerMember: number;
   price: number;
-  slots: { date: string; startsAt: string; endsAt: string; capacity: number }[];
+  slots: { date: string; startsAt: string; endsAt: string; capacity: number; cast: string | null }[];
+  /** [P][C-10] 행사 공지 (없으면 null) */
+  notice: string | null;
+  /** [P][C-05] 소개 태그 */
+  tags: string[];
 }
 
 export function registerEntryEvent(input: EntryRegistrationInput): Promise<{ eventId: number; scheduleCount: number }> {

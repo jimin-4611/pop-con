@@ -7,6 +7,7 @@ import com.popcon.event.domain.Venue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static com.popcon.event.dto.EventSummaryResponse.blankToNull;
@@ -43,7 +44,12 @@ public record EventDetailResponse(
         String regionLabel,
         List<OperatingHour> operatingHours,
         List<Link> links,
-        List<String> tags
+        List<String> tags,
+        /** [P][C-10] 주최 측 행사 공지. 없으면 null */
+        String notice,
+        /** [P][T] 예매 시작·종료 (예매가 없는 행사는 null) */
+        LocalDateTime bookingOpensAt,
+        LocalDateTime bookingClosesAt
 ) {
     public record VenueInfo(String name, String address, BigDecimal lat, BigDecimal lng) {
     }
@@ -87,7 +93,10 @@ public record EventDetailResponse(
                 v.getOperatingHours().stream().map(EventDetailResponse::hour).toList(),
                 v.getLinks().stream().filter(EventLink::isSafeUrl)
                         .map(l -> new Link(l.getProvider(), l.getUrl())).toList(),
-                v.getTags());
+                v.getTags(),
+                blankToNull(e.getNotice()),
+                e.getBookingOpensAt(),
+                e.getBookingClosesAt());
     }
 
     private static OperatingHour hour(EventOperatingHour h) {

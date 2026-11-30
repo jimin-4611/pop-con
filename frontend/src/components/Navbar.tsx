@@ -24,10 +24,11 @@ import {
   HandCoins,
   BedDouble
 } from 'lucide-react';
+import { COMING_SOON, FEATURES } from '../featureFlags';
 import { PopcornLogo } from './PopcornLogo';
 import { NotificationBell } from './NotificationBell';
 
-export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch' | 'admin' | 'partner' | 'my-tickets' | 'checkin'
+export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'general-booking' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch' | 'admin' | 'partner' | 'my-tickets' | 'checkin'
   // [M-05] 내 정보
   | 'my'
   // [F] 펀딩 목록·상세, 내 펀딩 후원
@@ -36,7 +37,7 @@ export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'event-r
   | 'my-stays';
 
 // [N-01] 알림 링크(/popspot/?tab=...)로 옮겨 갈 수 있는 탭
-const NOTIFICATION_TABS: readonly MainNavTab[] = ['explore', 'calendar', 'map', 'ticketing', 'gatherings', 'ticketbook', 'taste', 'waitlist', 'wishlist', 'partner', 'my-tickets', 'admin', 'funding', 'my-fundings', 'my-stays'];
+const NOTIFICATION_TABS: readonly MainNavTab[] = ['explore', 'calendar', 'map', 'ticketing', 'general-booking', 'gatherings', 'ticketbook', 'taste', 'waitlist', 'wishlist', 'partner', 'my-tickets', 'admin', 'funding', 'my-fundings', 'my-stays'];
 
 interface NavbarProps {
   activeTab: MainNavTab;
@@ -549,18 +550,38 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </span>
                   </button>
                 </li>
+                {/* [P] 일반예매: 대기실 없이 바로 예매하는 행사 (좌석 지정 · 인원 예약) */}
                 <li>
                   <button
-                    onClick={() => handleNavigate('waitlist')}
+                    onClick={() => handleNavigate('general-booking')}
                     className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
-                      activeTab === 'waitlist'
+                      activeTab === 'general-booking'
                         ? 'bg-stone-900 text-white font-bold'
                         : 'hover:bg-stone-100 text-stone-800'
                     }`}
                   >
                     <span className="font-bold flex items-center justify-between">
+                      일반예매
+                      <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                    </span>
+                    <span className={`text-[11px] ${activeTab === 'general-booking' ? 'text-stone-300' : 'text-stone-500'}`}>
+                      대기실 없이 바로 예매 · 좌석 지정 · 인원 예약
+                    </span>
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => FEATURES.waitlist && handleNavigate('waitlist')}
+                    disabled={!FEATURES.waitlist}
+                    className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                      activeTab === 'waitlist'
+                        ? 'bg-stone-900 text-white font-bold'
+                        : 'hover:bg-stone-100 disabled:hover:bg-transparent text-stone-800'
+                    }`}
+                  >
+                    <span className="font-bold flex items-center justify-between">
                       취소표 대기 신청
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 font-bold border border-amber-300">우선권</span>
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 font-bold border border-amber-300">{FEATURES.waitlist ? '우선권' : COMING_SOON}</span>
                     </span>
                     <span className={`text-[11px] ${activeTab === 'waitlist' ? 'text-stone-300' : 'text-stone-500'}`}>
                       매진 회차 실시간 취소표 알림
@@ -579,16 +600,19 @@ export const Navbar: React.FC<NavbarProps> = ({
               <ul className="space-y-1.5 text-xs">
                 <li>
                   <button
-                    onClick={() => handleNavigate('gatherings')}
-                    className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
+                    onClick={() => FEATURES.gatherings && handleNavigate('gatherings')}
+                    disabled={!FEATURES.gatherings}
+                    className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
                       activeTab === 'gatherings'
                         ? 'bg-stone-900 text-white font-bold'
-                        : 'hover:bg-stone-100 text-stone-800'
+                        : 'hover:bg-stone-100 disabled:hover:bg-transparent text-stone-800'
                     }`}
                   >
                     <span className="font-bold flex items-center justify-between">
                       동행 모임 (언제 볼래?)
-                      <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                      {FEATURES.gatherings
+                        ? <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                        : <span className="text-[10px] px-1.5 rounded bg-stone-100 text-stone-600 font-bold border border-stone-300">{COMING_SOON}</span>}
                     </span>
                     <span className={`text-[11px] ${activeTab === 'gatherings' ? 'text-stone-300' : 'text-stone-500'}`}>
                       친구 초대 · 날짜 투표 · 연석 분할 결제

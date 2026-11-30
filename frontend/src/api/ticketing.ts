@@ -48,14 +48,38 @@ export interface TicketingLayout {
   facilities: { id: number; type: string; name: string; x: number; y: number; width: number; height: number }[];
 }
 
-export function fetchTicketing(signal: AbortSignal) {
-  return apiFetch<{ serverNow: string; events: TicketingEvent[] }>('/api/ticketing', { signal });
+/** [P] 일반예매 페이지의 인원 예약(입장권) 행사. 예매는 행사 상세(eventId)에서 회차를 골라 한다 */
+export interface GeneralEntryEvent {
+  eventId: number;
+  title: string;
+  category: string;
+  venue: string | null;
+  address: string | null;
+  imageUrl: string | null;
+  minPrice: number | null;
+  maxPrice: number | null;
+  opensAt: string;
+  closesAt: string;
+  maxPerMember: number;
+  startDate: string;
+  endDate: string;
+}
+
+/**
+ * kind: 'ticketing' = 티켓팅 페이지(대기실 행사), 'general' = 일반예매 페이지(대기실 없는 좌석 행사 + 인원 예약).
+ * entries는 일반예매에서만 채워진다.
+ */
+export function fetchTicketing(signal: AbortSignal, kind: 'ticketing' | 'general' = 'ticketing') {
+  return apiFetch<{ serverNow: string; events: TicketingEvent[]; entries: GeneralEntryEvent[] }>(
+    kind === 'general' ? '/api/ticketing?kind=general' : '/api/ticketing', { signal });
 }
 
 export function fetchTicketingDetail(id: string, signal: AbortSignal) {
   const params = new URLSearchParams({ id });
   return apiFetch<{
     serverNow: string; event: TicketingEvent; layout: TicketingLayout | null; bookingEnabled: boolean;
+    /** [T-18][P] false면 일반예매 (대기실 없이 바로 좌석 선택) */
+    useWaitingRoom: boolean;
     /** 회차가 없는 예전 티켓팅은 [] */
     rounds: TicketingRound[];
   }>(`/api/ticketing?${params}`, { signal });

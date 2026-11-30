@@ -37,6 +37,16 @@ services:
       # [S] 자연어 검색 (비우면 일반 키워드 검색으로 동작)
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
+      # [M-09] 소셜 로그인 (값은 각자 .env에만. 아이디·시크릿이 둘 다 있는 서비스만 켜지고, 비우면 그 버튼은 "준비 중")
+      # 각 개발자 콘솔의 Redirect URI: {APP_BASE_URL}/login/oauth2/code/{kakao|naver|google}
+      KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+      KAKAO_SCOPE: ${KAKAO_SCOPE:-profile_nickname,account_email}
+      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}
+      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SOCIAL_FORCE_LOGIN: ${SOCIAL_FORCE_LOGIN:-true}
       # [T-07] 결제 서버 연결
       <<: [*rabbitmq-client, *internal-token, *payment-skip]
       POPCON_PAYMENT_BASE_URL: http://payment:8081
@@ -50,7 +60,9 @@ services:
     volumes:
       - uploads-data:/app/uploads
     ports:
-      - "127.0.0.1:8080:8080"
+      # 기본은 이 PC에서만 접속. 같은 와이파이의 다른 PC에서 들어오게 하려면 .env에 POPCON_BIND_ADDRESS=0.0.0.0
+      # (그때 APP_BASE_URL도 http://<이 PC IP>:8080 으로 바꾸고, 방화벽에서 8080을 허용한다)
+      - "${POPCON_BIND_ADDRESS:-127.0.0.1}:8080:8080"
     depends_on:
       redis:
         condition: service_healthy

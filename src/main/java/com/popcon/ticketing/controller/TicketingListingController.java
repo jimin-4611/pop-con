@@ -16,8 +16,9 @@ public class TicketingListingController {
     }
 
     @GetMapping(value = "/api/ticketing", params = "!id")
-    public TicketingListingService.Listing list() {
-        return service.list();
+    /** kind=general: [P] 일반예매 페이지 (대기실 없는 좌석 행사 + 인원 예약). 없으면 티켓팅 페이지 (대기실 행사) */
+    public TicketingListingService.Listing list(@RequestParam(name = "kind", required = false) String kind) {
+        return "general".equals(kind) ? service.listGeneral() : service.list();
     }
 
     @GetMapping(value = "/api/ticketing", params = "id")

@@ -58,6 +58,9 @@ export interface CultureEvent {
   isTicketingImminent?: boolean;
   ticketingTime?: string;
   openCountdownSeconds?: number;
+  /** [P][T] 예매 시작·종료 (한국 시간 'YYYY-MM-DDTHH:mm:ss'). 예매가 없는 행사는 없음 */
+  bookingOpensAt?: string;
+  bookingClosesAt?: string;
 }
 
 /** 홈 상단 회전 배너 한 장 (인기 행사로 만든다) */
