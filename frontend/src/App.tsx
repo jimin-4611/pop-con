@@ -11,7 +11,6 @@ import { PaymentReturnDialog } from './components/PaymentReturnDialog';
 import { WishlistView } from './components/WishlistView';
 import { GatheringsView } from './components/GatheringsView';
 import { RecommendationRow } from './components/RecommendationRow';
-import { PopcornConfetti, PopcornConfettiRef } from './components/PopcornConfetti';
 import { VerifyEmailResultDialog, EmailVerifyBanner } from './components/EmailVerification';
 import { ChunkBoundary, pageFallback } from './components/ChunkBoundary';
 import { lazyNamed } from './utils/lazyNamed';
@@ -68,11 +67,6 @@ function useOpenedOnce(open: boolean) {
 }
 
 export default function Home() {
-  const confettiRef = React.useRef<PopcornConfettiRef>(null);
-  const triggerConfetti = () => {
-    confettiRef.current?.trigger();
-  };
-
   // Global Tab Navigation
   const [activeTab, setActiveTab] = useState<MainNavTab>('explore');
   const [ticketingId, setTicketingId] = useState<string | null>(null);
@@ -1278,10 +1272,7 @@ export default function Home() {
         <ChunkBoundary variant="overlay">
         <SocialProfileModal
           user={currentUser}
-          onDone={(user) => {
-            setCurrentUser(user);
-            triggerConfetti();
-          }}
+          onDone={(user) => setCurrentUser(user)}
           onLogout={() => {
             logout()
               .catch(() => undefined)
@@ -1303,13 +1294,9 @@ export default function Home() {
         onLoginSuccess={(user) => {
           setCurrentUser(user);
           setAuthModalOpen(false);
-          triggerConfetti();
         }}
       />
       </ChunkBoundary>}
-
-      {/* Confetti Cannon */}
-      <PopcornConfetti ref={confettiRef} />
 
       {/* Footer */}
       <footer className="mt-auto border-t border-stone-200 bg-white py-6 px-4 text-center text-xs text-stone-500 space-y-1">
