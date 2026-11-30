@@ -25,7 +25,7 @@ import static org.mockito.Mockito.when;
 class PaymentServiceTest {
     private static final LocalDateTime CREATED = LocalDateTime.of(2026, 11, 27, 10, 15, 0);
     private static final PaymentRow PAYMENT =
-            new PaymentRow(1, PaymentWriter.RESERVATION, 12, 3, 30000, "UNKNOWN", "tgen_pk1", CREATED);
+            new PaymentRow(1, "RESERVATION", 12, 3, 30000, "UNKNOWN", "tgen_pk1", CREATED);
     private static final String KEY = "popcon-R12-20261127101500";
 
     private PaymentWriter writer;
@@ -45,14 +45,14 @@ class PaymentServiceTest {
     @Test
     void 주문_키는_종류_ID_생성시각으로_만든다() {
         assertThat(PaymentWriter.orderKey(PAYMENT)).isEqualTo(KEY);
-        assertThat(PaymentWriter.orderKey(PaymentWriter.TRANSFER, 5, CREATED)).isEqualTo("popcon-T5-20261127101500");
+        assertThat(PaymentWriter.orderKey(OrderType.TRANSFER, 5, CREATED)).isEqualTo("popcon-T5-20261127101500");
     }
 
     @Test
     void 결제창_인증_없이는_토스_승인을_시작하지_않는다() {
-        assertThatThrownBy(() -> service.pay(PaymentWriter.RESERVATION, 12, 3, null, KEY, 30000))
+        assertThatThrownBy(() -> service.pay(OrderType.RESERVATION, 12, 3, null, KEY, 30000))
                 .isInstanceOf(PaymentException.class);
-        verify(writer, never()).begin(anyString(), any(Long.class), any(Long.class), any(), any(), any());
+        verify(writer, never()).begin(any(OrderType.class), any(Long.class), any(Long.class), any(), any(), any());
     }
 
     @Test

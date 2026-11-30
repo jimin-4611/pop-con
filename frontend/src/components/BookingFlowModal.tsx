@@ -140,7 +140,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
 
               <div className="space-y-2">
                 <span className="px-3 py-1 rounded-full bg-stone-100 text-stone-700 text-xs font-bold border border-stone-300">
-                  예매 오픈 대기실 [T-18]
+                  예매 오픈 대기실
                 </span>
                 <h3 className="text-2xl font-black text-stone-900">
                   대기 순서: <strong>{queueNumber}</strong>번째
@@ -171,7 +171,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
             <div className="space-y-4">
               <div className="flex items-center justify-between pb-2 border-b border-stone-200">
                 <span className="font-black text-xs sm:text-sm text-stone-900">
-                  좌석배치도 선택 [T-06]
+                  좌석배치도 선택
                 </span>
                 <span className="text-xs font-bold text-stone-500">
                   최대 2석 선택 가능
@@ -263,7 +263,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
                 onClick={() => setStep('pay')}
                 className="w-full py-3 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white text-xs font-black flex items-center justify-center gap-2 transition-all"
               >
-                <span>결제 단계로 이동 [T-07]</span>
+                <span>결제 단계로 이동</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -274,7 +274,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
             <div className="space-y-4">
               <div className="pb-2 border-b border-stone-200">
                 <span className="font-black text-xs sm:text-sm text-stone-900">
-                  결제 수단 선택 [T-07]
+                  결제 수단 선택
                 </span>
               </div>
 
@@ -367,7 +367,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
 
               <div className="space-y-1">
                 <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-300">
-                  예매 완료 [T-08]
+                  예매 완료
                 </span>
                 <h3 className="text-xl font-black text-stone-900">
                   예매가 성공적으로 완료되었습니다!
@@ -401,7 +401,7 @@ export const BookingFlowModal: React.FC<BookingFlowModalProps> = ({
                   className="px-6 py-3 rounded-xl bg-stone-900 text-white text-xs font-black hover:bg-stone-800 flex items-center gap-2"
                 >
                   <Ticket className="w-4 h-4" />
-                  <span>모바일 티켓 열기 [T-16]</span>
+                  <span>모바일 티켓 열기</span>
                 </button>
 
                 <button

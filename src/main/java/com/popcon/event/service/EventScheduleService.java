@@ -32,7 +32,8 @@ public class EventScheduleService {
     public record Schedules(Long ticketingId, List<Schedule> schedules) {
     }
 
-    public record Bookable(long eventId, String title, long ticketingId, Long scheduleId, LocalDateTime startsAt) {
+    public record Bookable(long eventId, String title, long ticketingId, Long scheduleId, LocalDateTime startsAt,
+                           Integer roundNo) {
     }
 
     private final EventMapper eventMapper;
@@ -70,13 +71,15 @@ public class EventScheduleService {
         List<BookableTicketingRow> rows =
                 scheduleMapper.findBookableOn(date, date.atStartOfDay(), date.plusDays(1).atStartOfDay(), now);
         return rows.stream()
-                .map(r -> new Bookable(r.eventId(), r.title(), r.ticketingId(), r.scheduleId(), r.startsAt()))
+                .map(r -> new Bookable(r.eventId(), r.title(), r.ticketingId(), r.scheduleId(), r.startsAt(),
+                        r.roundNo()))
                 .toList();
     }
 
     static Schedule toSchedule(EventScheduleRow row, Long eventTicketingId, LocalDateTime now) {
         Long ticketingId = row.ticketingId() != null ? row.ticketingId() : eventTicketingId;
-        boolean open = "SCHEDULED".equals(row.status()) && row.startsAt() != null && row.startsAt().isAfter(now);
+        boolean open = "SCHEDULED".equals(row.status()) && row.startsAt() != null && row.startsAt().isAfter(now)
+                && (row.saleClosesAt() == null || row.saleClosesAt().isAfter(now));
         boolean available = row.remaining() != null ? row.remaining() > 0 : ticketingId != null;
         return new Schedule(row.scheduleId(), row.roundNo() == null ? 0 : row.roundNo(),
                 row.startsAt() == null ? null : row.startsAt().toLocalDate(), row.startsAt(), row.endsAt(),

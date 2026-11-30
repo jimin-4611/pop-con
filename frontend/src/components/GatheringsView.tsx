@@ -95,7 +95,7 @@ export const GatheringsView: React.FC<GatheringsViewProps> = ({ events, onOpenEv
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="font-black text-base text-stone-900">
-                내 가능 시간대 체크 [M-06]
+                내 가능 시간대 체크
               </h3>
               <p className="text-xs text-stone-500">
                 가능한 시간대를 클릭하세요. 진한 색일수록 모든 멤버가 가능한 시간대입니다.

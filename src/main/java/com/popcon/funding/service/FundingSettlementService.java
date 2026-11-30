@@ -61,11 +61,12 @@ public class FundingSettlementService {
             refunder.refundBuses(funding, cancelledBuses, now, "버스 운행이 취소됐어요",
                     quoted + " 버스가 최소 인원을 채우지 못해 운행하지 않아요.");
         }
-        for (long memberId : pledgeMapper.findPledgedMemberIds(fundingId)) {
-            notifications.notifyAfterCommit(memberId, NotificationType.FUNDING, "후원한 펀딩이 목표를 달성했어요",
-                    quoted + " 펀딩이 " + FundingLinks.won(funding.pledgedAmount()) + "을 모아 성공적으로 마감됐어요.",
-                    FundingLinks.detail(fundingId));
-        }
+        // 후원자 수만큼 알림이 나가므로 한 묶음으로 저장한다 (커밋 뒤 한 트랜잭션, 여러 행 INSERT)
+        String succeeded = quoted + " 펀딩이 " + FundingLinks.won(funding.pledgedAmount()) + "을 모아 성공적으로 마감됐어요.";
+        notifications.notifyAllAfterCommit(pledgeMapper.findPledgedMemberIds(fundingId).stream()
+                .map(memberId -> new NotificationService.Notice(memberId, NotificationType.FUNDING,
+                        "후원한 펀딩이 목표를 달성했어요", succeeded, FundingLinks.detail(fundingId)))
+                .toList());
         notifications.notifyAfterCommit(funding.creatorMemberId(), NotificationType.FUNDING, "펀딩이 성공했어요",
                 quoted + " 펀딩이 목표를 달성했어요. 모인 금액 " + FundingLinks.won(funding.pledgedAmount()) + ".",
                 FundingLinks.partner());

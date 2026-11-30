@@ -1,41 +1,20 @@
-import React, { lazy, useState, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Navbar, MainNavTab } from './components/Navbar';
 import { TicketingView } from './components/TicketingView';
-import { TicketingDetailPage } from './components/TicketingDetailPage';
 import { CategoryPills } from './components/CategoryPills';
 import { Pagination } from './components/Pagination';
 import { CategoryRemote } from './components/CategoryRemote';
 import { HeroBanner } from './components/HeroBanner';
 import { EventCard } from './components/EventCard';
-import { SearchView } from './components/SearchView';
-import { AiChatSearchView } from './components/AiChatSearchView';
-import { PartnerConsole } from './components/PartnerConsole';
-import { BookingSuccessModal } from './components/BookingSuccessModal';
-import { BookingFlowModal } from './components/BookingFlowModal';
-import { MyTicketsPage } from './components/MyTicketsPage';
-import { MyStaysPage } from './components/MyStaysPage';
-import { TicketCheckinPage } from './components/TicketCheckinPage';
-import { MobileTicketModal } from './components/MobileTicketModal';
-import { CultureRecipe } from './components/CultureRecipe';
-import { MyInfoPage } from './components/MyInfoPage';
 import { PasswordResetDialog } from './components/AccountRecovery';
-import { AuthModal } from './components/AuthModal';
 import { PaymentReturnDialog } from './components/PaymentReturnDialog';
-import { SocialProfileModal } from './components/SocialProfileModal';
-import { SocialPendingDialog } from './components/SocialPendingDialog';
-import { NearbyView } from './components/NearbyView';
 import { WishlistView } from './components/WishlistView';
-import { CalendarView } from './components/CalendarView';
 import { GatheringsView } from './components/GatheringsView';
-import { WaitlistView } from './components/WaitlistView';
-import { TasteWorldcupModal } from './components/TasteWorldcupModal';
 import { RecommendationRow } from './components/RecommendationRow';
-import { PreferencePicker } from './components/PreferencePicker';
-import { SpecNavDrawer } from './components/SpecNavDrawer';
 import { PopcornConfetti, PopcornConfettiRef } from './components/PopcornConfetti';
 import { VerifyEmailResultDialog, EmailVerifyBanner } from './components/EmailVerification';
-import { FundingView } from './components/FundingView';
-import { MyFundingPledgesPage } from './components/MyFundingPledgesPage';
+import { ChunkBoundary, pageFallback } from './components/ChunkBoundary';
+import { lazyNamed } from './utils/lazyNamed';
 import { fetchAllEvents, toHeroBanner } from './api/events';
 import { fetchMe, fetchSocialPending, logout, SocialPending } from './api/auth';
 import { fetchTicketing, type TicketingEvent } from './api/ticketing';
@@ -43,13 +22,50 @@ import { fetchWishlist, removeWishlistEvent, saveWishlistEvent } from './api/wis
 import { fetchPreferences } from './api/recommend';
 import { CultureEvent, CurrentUser, SpecScreenItem } from './types';
 import { X, ChevronDown, Loader2 } from 'lucide-react';
+import type { SectionId } from './components/PartnerConsole';
+import type { RegistrationMode } from './components/registrationModel';
 
-const AdminConsole = lazy(() => import('./components/AdminConsole').then((module) => ({ default: module.AdminConsole })));
-const EventRegistrationPage = lazy(() => import('./components/EventRegistrationPage').then((module) => ({ default: module.EventRegistrationPage })));
+// 첫 화면(둘러보기)에 없는 화면·창은 열 때 받는다
+const AdminConsole = lazyNamed(() => import('./components/AdminConsole'), 'AdminConsole');
+const EventRegistrationPage = lazyNamed(() => import('./components/EventRegistrationPage'), 'EventRegistrationPage');
+const EventDetailPage = lazyNamed(() => import('./components/EventDetailPage'), 'EventDetailPage');
+const TicketingDetailPage = lazyNamed(() => import('./components/TicketingDetailPage'), 'TicketingDetailPage');
+const TicketCheckinPage = lazyNamed(() => import('./components/TicketCheckinPage'), 'TicketCheckinPage');
+const PartnerConsole = lazyNamed(() => import('./components/PartnerConsole'), 'PartnerConsole');
 
-const EventDetailPage = lazy(() => import('./components/EventDetailPage').then((module) => ({ default: module.EventDetailPage })));
+const partnerSections: readonly SectionId[] = ['profile', 'events', 'my-events', 'fundings', 'lottery', 'seller', 'stay'];
+const partnerSectionFrom = (value: string | null) =>
+  partnerSections.find(section => section === value) ?? null;
+const registrationModeFrom = (value: string | null): RegistrationMode | null =>
+  value === 'ticketing' || value === 'general' ? value : null;
+const scheduleFromParam = (eventId: string, value: string | null) =>
+  value && /^\d+$/.test(value) ? { eventId, scheduleId: Number(value) } : null;
+const FundingView = lazyNamed(() => import('./components/FundingView'), 'FundingView');
+const MyFundingPledgesPage = lazyNamed(() => import('./components/MyFundingPledgesPage'), 'MyFundingPledgesPage');
+const NearbyView = lazyNamed(() => import('./components/NearbyView'), 'NearbyView');
+const AiChatSearchView = lazyNamed(() => import('./components/AiChatSearchView'), 'AiChatSearchView');
+const SearchView = lazyNamed(() => import('./components/SearchView'), 'SearchView');
+const MyTicketsPage = lazyNamed(() => import('./components/MyTicketsPage'), 'MyTicketsPage');
+const MyStaysPage = lazyNamed(() => import('./components/MyStaysPage'), 'MyStaysPage');
+const MyInfoPage = lazyNamed(() => import('./components/MyInfoPage'), 'MyInfoPage');
+const CultureRecipe = lazyNamed(() => import('./components/CultureRecipe'), 'CultureRecipe');
+const WaitlistView = lazyNamed(() => import('./components/WaitlistView'), 'WaitlistView');
+const CalendarView = lazyNamed(() => import('./components/CalendarView'), 'CalendarView');
+const AuthModal = lazyNamed(() => import('./components/AuthModal'), 'AuthModal');
+const BookingFlowModal = lazyNamed(() => import('./components/BookingFlowModal'), 'BookingFlowModal');
+const MobileTicketModal = lazyNamed(() => import('./components/MobileTicketModal'), 'MobileTicketModal');
+const TasteWorldcupModal = lazyNamed(() => import('./components/TasteWorldcupModal'), 'TasteWorldcupModal');
+const PreferencePicker = lazyNamed(() => import('./components/PreferencePicker'), 'PreferencePicker');
+const SpecNavDrawer = lazyNamed(() => import('./components/SpecNavDrawer'), 'SpecNavDrawer');
+const SocialProfileModal = lazyNamed(() => import('./components/SocialProfileModal'), 'SocialProfileModal');
+const SocialPendingDialog = lazyNamed(() => import('./components/SocialPendingDialog'), 'SocialPendingDialog');
 
-const SeatStudio = lazy(() => import('./components/SeatStudio').then((module) => ({ default: module.SeatStudio })));
+/** 처음 열릴 때까지는 그리지 않고(조각도 받지 않음), 한 번 열린 뒤에는 예전처럼 계속 붙여 둔다 (닫았다 열어도 입력 상태 유지) */
+function useOpenedOnce(open: boolean) {
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
+  return opened || open;
+}
 
 export default function Home() {
   const confettiRef = React.useRef<PopcornConfettiRef>(null);
@@ -62,6 +78,17 @@ export default function Home() {
   const [ticketingId, setTicketingId] = useState<string | null>(null);
   // [T-20] 티켓팅 상세의 그룹 예매 화면 ('open' 또는 초대 코드, 주소의 group=)
   const [ticketingGroup, setTicketingGroup] = useState<string | null>(null);
+  // [P-03] 등록한 티켓팅 수정 (행사등록 화면, URL edit=)
+  const [editTicketingId, setEditTicketingId] = useState<string | null>(null);
+  // [T-18] 행사 상세의 예매 버튼으로 들어와 대기실 입장을 바로 요청할 티켓팅 (URL enter=1, 처리하면 지운다)
+  const [ticketingEnter, setTicketingEnter] = useState(false);
+  const clearTicketingEnter = React.useCallback(() => setTicketingEnter(false), []);
+  // [T-05] 행사 상세에서 마지막으로 고른 회차 (URL schedule=). 다른 행사로 가면 쓰지 않는다
+  const [eventSchedule, setEventSchedule] = useState<{ eventId: string; scheduleId: number } | null>(null);
+  // [P] 관계자 센터에서 고른 예매 방식 (URL mode=), 관계자 센터 첫 메뉴 (URL section=)
+  const [registrationMode, setRegistrationMode] = useState<RegistrationMode | null>(null);
+  const [registrationKey, setRegistrationKey] = useState(0);
+  const [partnerSection, setPartnerSection] = useState<SectionId | null>(null);
   const [groupNotice, setGroupNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -119,6 +146,11 @@ export default function Home() {
   const [preferenceOpen, setPreferenceOpen] = useState<'onboarding' | 'settings' | null>(null);
   const [recommendRefresh, setRecommendRefresh] = useState(0);
   const [specDrawerOpen, setSpecDrawerOpen] = useState<boolean>(false);
+  const mobileTicketMounted = useOpenedOnce(mobileTicketOpen);
+  const tasteWorldcupMounted = useOpenedOnce(tasteWorldcupOpen);
+  const preferenceMounted = useOpenedOnce(preferenceOpen !== null);
+  const specDrawerMounted = useOpenedOnce(specDrawerOpen);
+  const authModalMounted = useOpenedOnce(authModalOpen);
 
   // 유저 요청: "티켓팅 예매 여기선 새로고침해도 그페이지에 머물게해줘"
   // 1) 새로고침 시에도 현재 보고 있던 행사 상세 및 티켓팅 예매 상태 유지 (URL 쿼리 & localStorage 동기화)
@@ -133,12 +165,12 @@ export default function Home() {
       const bookingParam = params.get('booking');
       const tabParam = params.get('tab') as MainNavTab | null;
 
-      // URL 파라미터 우선, 없을 시 localStorage에서 복원
-      const savedEventId = eventParam || (tabParam !== 'ticketing' && localStorage.getItem('popcon_last_event_id'));
+      // URL 파라미터 우선. tab이 있는 링크(알림·결제 복귀 등)는 그 화면을 열어야 하므로 마지막 행사는 tab이 없을 때만 복원한다
+      const savedEventId = eventParam || (!tabParam && localStorage.getItem('popcon_last_event_id'));
       const savedBooking =
         bookingParam === '1' ||
         bookingParam === 'true' ||
-        localStorage.getItem('popcon_booking_flow') === 'true';
+        (!tabParam && localStorage.getItem('popcon_booking_flow') === 'true');
 
       const catParam = params.get('category');
       if (catParam) {
@@ -182,6 +214,7 @@ export default function Home() {
 
       if (savedEventId) {
         pendingEventRef.current = { id: String(savedEventId), booking: savedBooking };
+        setEventSchedule(scheduleFromParam(String(savedEventId), params.get('schedule')));
       } else if (
         tabParam &&
         ['explore', 'calendar', 'map', 'ticketing', 'event-registration', 'gatherings', 'ticketbook', 'waitlist', 'wishlist', 'taste', 'search', 'aisearch', 'admin', 'partner', 'my-tickets', 'checkin', 'my', 'funding', 'my-fundings', 'my-stays'].includes(tabParam)
@@ -189,6 +222,10 @@ export default function Home() {
         setActiveTab(tabParam);
         if (tabParam === 'ticketing' || tabParam === 'checkin') setTicketingId(params.get('ticketingId'));
         if (tabParam === 'ticketing' && params.get('ticketingId')) setTicketingGroup(params.get('group'));
+        if (tabParam === 'ticketing' && params.get('ticketingId')) setTicketingEnter(params.get('enter') === '1');
+        if (tabParam === 'event-registration') setEditTicketingId(params.get('edit'));
+        if (tabParam === 'event-registration') setRegistrationMode(registrationModeFrom(params.get('mode')));
+        if (tabParam === 'partner') setPartnerSection(partnerSectionFrom(params.get('section')));
       }
     } catch (e) {
       console.error('URL 또는 상태 복원 중 오류:', e);
@@ -204,10 +241,15 @@ export default function Home() {
       const tb = p.get('tab') as MainNavTab | null;
       setTicketingId(tb === 'ticketing' || tb === 'checkin' ? p.get('ticketingId') : null);
       setTicketingGroup(tb === 'ticketing' && p.get('ticketingId') ? p.get('group') : null);
+      setEditTicketingId(tb === 'event-registration' ? p.get('edit') : null);
+      setTicketingEnter(tb === 'ticketing' && Boolean(p.get('ticketingId')) && p.get('enter') === '1');
+      setRegistrationMode(tb === 'event-registration' ? registrationModeFrom(p.get('mode')) : null);
+      setPartnerSection(tb === 'partner' ? partnerSectionFrom(p.get('section')) : null);
 
       if (evId) {
         const ev = eventsRef.current.find((e) => String(e.id) === String(evId));
         if (ev) {
+          setEventSchedule(scheduleFromParam(String(evId), p.get('schedule')));
           setSelectedEvent(ev);
           setBookingFlowEvent(isBk ? ev : null);
           return;
@@ -247,6 +289,9 @@ export default function Home() {
       if (selectedEvent) {
         params.set('event', String(selectedEvent.id));
         localStorage.setItem('popcon_last_event_id', String(selectedEvent.id));
+        if (eventSchedule && eventSchedule.eventId === String(selectedEvent.id)) {
+          params.set('schedule', String(eventSchedule.scheduleId));
+        }
 
         if (bookingFlowEvent) {
           params.set('booking', '1');
@@ -267,6 +312,18 @@ export default function Home() {
         if (activeTab === 'ticketing' && ticketingId && ticketingGroup) {
           params.set('group', ticketingGroup);
         }
+        if (activeTab === 'ticketing' && ticketingId && ticketingEnter) {
+          params.set('enter', '1');
+        }
+        if (activeTab === 'event-registration' && editTicketingId) {
+          params.set('edit', editTicketingId);
+        }
+        if (activeTab === 'event-registration' && !editTicketingId && registrationMode) {
+          params.set('mode', registrationMode);
+        }
+        if (activeTab === 'partner' && partnerSection) {
+          params.set('section', partnerSection);
+        }
         // [F] 펀딩 상세(fundingId)는 FundingView가 URL에 두므로 지우지 않는다
         const fundingParam = new URLSearchParams(window.location.search).get('fundingId');
         if (activeTab === 'funding' && fundingParam) params.set('fundingId', fundingParam);
@@ -282,7 +339,8 @@ export default function Home() {
     } catch (e) {
       console.error('URL 동기화 중 오류:', e);
     }
-  }, [selectedEvent, bookingFlowEvent, activeTab, ticketingId, ticketingGroup, isHydrated]);
+  }, [selectedEvent, bookingFlowEvent, activeTab, ticketingId, ticketingGroup, ticketingEnter, editTicketingId,
+    eventSchedule, registrationMode, partnerSection, isHydrated]);
 
   // Left Wing Remote Control (유저 요청: 저 영역은 내리면 왼쪽에 리모콘처럼 붙게해보자)
   const [isRemoteVisible, setIsRemoteVisible] = useState<boolean>(false);
@@ -394,7 +452,7 @@ export default function Home() {
   }
 
   const handleTabChange = (tab: MainNavTab) => {
-    if (tab !== activeTab || selectedEvent || ticketingId) {
+    if (tab !== activeTab || selectedEvent || ticketingId || editTicketingId) {
       const url = new URL(window.location.href);
       url.search = '';
       if (tab !== 'explore') url.searchParams.set('tab', tab);
@@ -403,7 +461,39 @@ export default function Home() {
     setSelectedEvent(null);
     setTicketingId(null);
     setTicketingGroup(null);
+    setTicketingEnter(false);
+    setEditTicketingId(null);
+    setRegistrationMode(null);
+    setPartnerSection(null);
     setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  // [P] 관계자 센터에서 예매 방식을 고르면 행사등록 화면이 그 방식의 첫 단계로 열린다
+  const openRegistration = (mode?: RegistrationMode) => {
+    handleTabChange('event-registration');
+    setRegistrationMode(mode ?? null);
+    setRegistrationKey(key => key + 1);
+  };
+
+  // [P] 등록을 마친 뒤 "내 행사 보기"
+  const openMyEvents = () => {
+    handleTabChange('partner');
+    setPartnerSection('my-events');
+  };
+
+  // [P-03] 내 행사 → 등록한 티켓팅 수정
+  const openTicketingEdit = (id: number) => {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.searchParams.set('tab', 'event-registration');
+    url.searchParams.set('edit', String(id));
+    window.history.pushState(null, '', url);
+    setSelectedEvent(null);
+    setTicketingId(null);
+    setTicketingGroup(null);
+    setEditTicketingId(String(id));
+    setActiveTab('event-registration');
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
@@ -420,15 +510,18 @@ export default function Home() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
-  const navigateTicketing = (id: string | null, group: string | null = null) => {
+  const navigateTicketing = (id: string | null, group: string | null = null, replace = false, enter = false) => {
     const url = new URL(window.location.href);
     url.search = '';
     url.searchParams.set('tab', 'ticketing');
     if (id) url.searchParams.set('ticketingId', id);
     if (id && group) url.searchParams.set('group', group);
-    window.history.pushState(null, '', url);
+    if (id && enter) url.searchParams.set('enter', '1');
+    if (replace) window.history.replaceState(null, '', url);
+    else window.history.pushState(null, '', url);
     setTicketingId(id);
     setTicketingGroup(id ? group : null);
+    setTicketingEnter(Boolean(id) && enter);
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
@@ -437,7 +530,7 @@ export default function Home() {
     let ticketing: TicketingEvent | undefined;
     try {
       const { events: list } = await fetchTicketing(new AbortController().signal);
-      ticketing = list.find((t) => String(t.eventId) === String(ev.id));
+      ticketing = list.find((t) => String(t.headEventId) === String(ev.id));
     } catch {
       ticketing = undefined;
     }
@@ -463,22 +556,31 @@ export default function Home() {
   };
 
   // [T-05] 행사 상세의 예매 버튼: 이 행사에 연결된 티켓팅(판매 중·오픈 예정)이 있으면 새 티켓팅 페이지로 보낸다.
-  // 연결된 티켓팅이 없으면 기존 예매 창을 연다
-  const openTicketingFor = async (ev: CultureEvent) => {
-    let ticketing: TicketingEvent | undefined;
-    try {
-      const { events: list } = await fetchTicketing(new AbortController().signal);
-      ticketing = list.find((t) => String(t.eventId) === String(ev.id));
-    } catch {
-      ticketing = undefined;
+  // 회차를 골랐으면(ticketingId) 그 회차 티켓팅을 바로 연다. 연결된 티켓팅이 없으면 기존 예매 창을 연다
+  const openTicketingFor = async (ev: CultureEvent, ticketingId?: number, options: { scheduleId?: number; enter?: boolean } = {}) => {
+    // [T-05] 고른 회차를 지금 방문 기록(행사 상세)에 남겨 뒤로 가기로 돌아와도 그 회차가 선택돼 있게 한다
+    if (options.scheduleId !== undefined) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('schedule', String(options.scheduleId));
+      window.history.replaceState(window.history.state, '', url);
+      setEventSchedule({ eventId: String(ev.id), scheduleId: options.scheduleId });
     }
-    if (!ticketing) {
+    let id = ticketingId;
+    if (id === undefined) {
+      try {
+        const { events: list } = await fetchTicketing(new AbortController().signal);
+        id = list.find((t) => String(t.headEventId) === String(ev.id))?.id;
+      } catch {
+        id = undefined;
+      }
+    }
+    if (id === undefined) {
       setBookingFlowEvent(ev);
       return;
     }
     setSelectedEvent(null);
     setActiveTab('ticketing');
-    navigateTicketing(String(ticketing.id));
+    navigateTicketing(String(id), null, false, options.enter ?? false);
   };
 
   // Search-filtered base events
@@ -649,10 +751,17 @@ export default function Home() {
 
       {/* Main Container (전체 여백을 살짝 더 넓혀 시원하게 배치) */}
       <main className={`w-full mx-auto flex-1 ${activeTab === 'event-registration' ? 'max-w-5xl' : 'max-w-5xl px-5 sm:px-8 lg:px-10 py-7 sm:py-9'}`}>
-        
+        {/* 나눠 받는 화면의 로딩·오류는 이 안에서만 보인다 (상단 메뉴는 그대로) */}
+        <ChunkBoundary fallback={pageFallback} resetKey={`${activeTab}|${selectedEvent?.id ?? ''}|${ticketingId ?? ''}`}>
+
         {/* Dedicated Event Detail Page (C-05, C-10, T-05: 모달이 아닌 독립 상세 페이지) */}
         {activeTab === 'event-registration' ? (
-          <EventRegistrationPage />
+          <EventRegistrationPage key={editTicketingId ?? `new-${registrationKey}`}
+            editTicketingId={editTicketingId && /^\d+$/.test(editTicketingId) ? Number(editTicketingId) : undefined}
+            initialMode={registrationMode ?? undefined}
+            onOpenMyEvents={openMyEvents}
+            onRestart={() => openRegistration(registrationMode ?? undefined)}
+            onBack={() => handleTabChange('partner')} />
         ) : selectedEvent ? (
           <EventDetailPage
             event={selectedEvent}
@@ -660,7 +769,10 @@ export default function Home() {
               setSelectedEvent(null);
               window.scrollTo({ top: 0, behavior: 'instant' });
             }}
-            onBookTickets={(ev) => void openTicketingFor(ev)}
+            onBookTickets={(ev, ticketingId, options) => void openTicketingFor(ev, ticketingId, options)}
+            scheduleId={eventSchedule?.eventId === String(selectedEvent.id) ? eventSchedule.scheduleId : null}
+            onScheduleChange={(scheduleId) => setEventSchedule(scheduleId === null ? null
+              : { eventId: String(selectedEvent.id), scheduleId })}
             onGroupBooking={(ev) => void openGroupBookingFor(ev)}
             onWaitlistApply={(ev) => {
               setSelectedEvent(null);
@@ -891,7 +1003,9 @@ export default function Home() {
           ? <TicketingDetailPage key={ticketingId} ticketingId={ticketingId} signedIn={Boolean(currentUser)}
             onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }} onBack={() => navigateTicketing(null)}
             onOpenCheckin={currentUser?.role === 'organizer' ? () => openCheckin(ticketingId) : undefined}
-            initialGroup={ticketingGroup} onGroupChange={setTicketingGroup} />
+            initialGroup={ticketingGroup} onGroupChange={setTicketingGroup}
+            onSelectRound={(id, replace) => navigateTicketing(String(id), null, replace, replace && ticketingEnter)}
+            enterBooking={ticketingEnter} onEnterHandled={clearTicketingEnter} />
           : <TicketingView onOpen={id => navigateTicketing(String(id))} />)}
 
         {/* [T-09][T-10][T-16][T-21] 내 티켓 */}
@@ -1008,7 +1122,9 @@ export default function Home() {
         {activeTab === 'admin' && <AdminConsole isAdmin={currentUser?.role === 'admin'} />}
 
         {/* ================= VIEW 12: 관계자 센터 ([M-08] 파트 1) ================= */}
-        {activeTab === 'partner' && <PartnerConsole user={currentUser} onOpenRegistration={() => handleTabChange('event-registration')}
+        {activeTab === 'partner' && <PartnerConsole key={partnerSection ?? 'events'} user={currentUser} onOpenRegistration={openRegistration}
+          initialSection={partnerSection ?? undefined}
+          onEditTicketing={openTicketingEdit}
           onOpenEvent={(id) => {
             // [P] 내 행사 → 상세 (공개 목록에 있는 행사만)
             const found = events.find((e) => e.id === id);
@@ -1047,11 +1163,14 @@ export default function Home() {
           </>
         )}
 
+        </ChunkBoundary>
       </main>
 
       {/* ================= FULL INTERACTIVE MODALS ================= */}
 
       {/* 1. End-User Booking Flow: Queue (T-18) -> Seats (T-06) -> Pay (T-07) -> Complete (T-08) */}
+      {/* 닫혀 있을 때도 붙어 있어야 새로고침 뒤 단계 정리(sessionStorage)가 예전과 같다. 조각만 늦게 받는다 */}
+      <ChunkBoundary variant="overlay">
       <BookingFlowModal
         isOpen={Boolean(bookingFlowEvent)}
         onClose={() => setBookingFlowEvent(null)}
@@ -1062,6 +1181,7 @@ export default function Home() {
           setMobileTicketOpen(true);
         }}
       />
+      </ChunkBoundary>
 
       {/* 3. [T-20] 그룹 예매는 티켓팅 상세의 그룹 예매 화면(TicketingGroupBooking)에서 한다. 연결된 티켓팅이 없으면 안내만 */}
       {groupNotice && (
@@ -1075,13 +1195,18 @@ export default function Home() {
       )}
 
       {/* 4. Mobile Ticket Modal with 30s rotating QR (T-16, T-21) */}
-      <MobileTicketModal
-        isOpen={mobileTicketOpen}
-        onClose={() => setMobileTicketOpen(false)}
-        event={mobileTicketEvent}
-      />
+      {mobileTicketMounted && (
+        <ChunkBoundary variant="overlay">
+          <MobileTicketModal
+            isOpen={mobileTicketOpen}
+            onClose={() => setMobileTicketOpen(false)}
+            event={mobileTicketEvent}
+          />
+        </ChunkBoundary>
+      )}
 
       {/* 6. Taste Worldcup Modal (R-08) */}
+      {tasteWorldcupMounted && <ChunkBoundary variant="overlay">
       <TasteWorldcupModal
         isOpen={tasteWorldcupOpen}
         onClose={() => {
@@ -1099,9 +1224,11 @@ export default function Home() {
           setAuthModalOpen(true);
         }}
       />
+      </ChunkBoundary>}
 
       {/* [R-02] 관심사 고르기 (가입 직후 안내 / 내 메뉴) */}
-      {currentUser && (
+      {currentUser && preferenceMounted && (
+        <ChunkBoundary variant="overlay">
         <PreferencePicker
           isOpen={preferenceOpen !== null}
           onboarding={preferenceOpen === 'onboarding'}
@@ -1111,14 +1238,19 @@ export default function Home() {
             setRecommendRefresh((n) => n + 1);
           }}
         />
+        </ChunkBoundary>
       )}
 
       {/* 7. Specification Screen Navigator Drawer (All 75 screens in v1.6 spec) */}
-      <SpecNavDrawer
-        isOpen={specDrawerOpen}
-        onClose={() => setSpecDrawerOpen(false)}
-        onNavigateToScreen={handleSpecScreenNavigate}
-      />
+      {specDrawerMounted && (
+        <ChunkBoundary variant="overlay">
+          <SpecNavDrawer
+            isOpen={specDrawerOpen}
+            onClose={() => setSpecDrawerOpen(false)}
+            onNavigateToScreen={handleSpecScreenNavigate}
+          />
+        </ChunkBoundary>
+      )}
 
       {/* [T-07][T-21] 토스 결제창에서 돌아왔을 때 승인·결과 표시 */}
       <PaymentReturnDialog />
@@ -1129,6 +1261,7 @@ export default function Home() {
       {/* 8. Auth Modal (회원가입 & 로그인) */}
       {/* [M-09] 소셜 가입·로그인 구분 확인 */}
       {socialPending && (
+        <ChunkBoundary variant="overlay">
         <SocialPendingDialog
           pending={socialPending}
           onConfirmed={(user) => {
@@ -1137,10 +1270,12 @@ export default function Home() {
           }}
           onClose={() => setSocialPending(null)}
         />
+        </ChunkBoundary>
       )}
 
       {/* [M-09] 소셜 가입 직후: 약관·휴대폰 등 추가 정보를 받을 때까지 이 창을 띄운다 */}
       {currentUser?.profileRequired && (
+        <ChunkBoundary variant="overlay">
         <SocialProfileModal
           user={currentUser}
           onDone={(user) => {
@@ -1153,8 +1288,10 @@ export default function Home() {
               .finally(() => setCurrentUser(null));
           }}
         />
+        </ChunkBoundary>
       )}
 
+      {authModalMounted && <ChunkBoundary variant="overlay">
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => {
@@ -1169,6 +1306,7 @@ export default function Home() {
           triggerConfetti();
         }}
       />
+      </ChunkBoundary>}
 
       {/* Confetti Cannon */}
       <PopcornConfetti ref={confettiRef} />

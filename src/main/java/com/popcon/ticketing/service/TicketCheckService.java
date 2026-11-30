@@ -46,7 +46,7 @@ public class TicketCheckService {
             payload = TicketQrCodec.payload(ticketId, ticket.qrSecret(), now);
         }
         return new TicketQr(ticketId, view.status(), view.eventTitle(), view.venue(), view.seatName(),
-                view.showStartsAt(), view.usedAt(), payload, TicketQrCodec.windowEndsAt(now), now);
+                view.showStartsAt(), view.usedAt(), payload, TicketQrCodec.windowEndsAt(now), now, view.roundNo());
     }
 
     public CheckinSummary summary(long ticketingId, long partnerId) {

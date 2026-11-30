@@ -25,6 +25,10 @@
         SELECT member_id FROM member WHERE member_id = #{memberId} FOR UPDATE
     </select>
 
+    <select id="findBookingMember" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$BookingMember">
+        SELECT member_id, status, email_verified FROM member WHERE member_id = #{memberId}
+    </select>
+
     <select id="countActiveSeats" resultType="int">
         SELECT COUNT(*)
           FROM reservation_item ri
@@ -44,6 +48,9 @@
            AND tt.status IN ('PENDING', 'PAYING')
     </select>
 
+    <!-- [T-06] 선점용 좌석 잠금. 다른 요청이 잡고 있으면 기다리지 않고 바로 실패한다 (MySQL 3572 ER_LOCK_NOWAIT).
+         인기 좌석에 몰린 요청이 잠금 대기로 DB 커넥션을 붙잡아 다른 요청까지 느려지는 것을 막는다.
+         기다려 봐야 앞사람이 가져갈 좌석이라 결과는 같다. 잠금 순서(seat_id 오름차순)는 그대로 -->
     <select id="lockSeats" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$LockedSeat">
         SELECT seat_id, status, hold_member_id, hold_expires_at, price
           FROM layout_seat
@@ -51,7 +58,43 @@
            AND seat_id IN
            <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
          ORDER BY seat_id
-           FOR UPDATE
+           FOR UPDATE NOWAIT
+    </select>
+
+    <!-- [T-08] 승인됐지만 예매를 확정할 수 없는 결제(만료·취소된 예매)의 전액 환불 요청 (ORDER_VOID).
+         한 번도 확정되지 않은 예매만(발급된 티켓 없음), 결제당 한 번만 (같은 승인 메시지가 다시 와도 한 건) -->
+    <insert id="insertVoidRefund">
+        INSERT INTO payment_refund (payment_id, reason, amount, fee, reservation_id)
+        SELECT p.payment_id, 'ORDER_VOID', p.amount, 0, p.order_id
+          FROM payment p
+         WHERE p.order_type = 'RESERVATION'
+           AND p.order_id = #{reservationId}
+           AND p.status = 'APPROVED'
+           AND NOT EXISTS (SELECT 1 FROM payment_refund r WHERE r.payment_id = p.payment_id)
+           AND NOT EXISTS (SELECT 1 FROM ticket t
+                             JOIN reservation_item ri ON ri.reservation_item_id = t.reservation_item_id
+                            WHERE ri.reservation_id = p.order_id)
+    </insert>
+
+    <!-- [T-06] 선점 실패 뒤 대체 좌석 추천용 (잠금 없음): 요청한 좌석들의 위치·가격 -->
+    <select id="findSeatPositions" resultType="com.popcon.ticketing.domain.SeatPosition">
+        SELECT seat_id, grid_column, grid_row, price
+          FROM layout_seat
+         WHERE layout_id = #{layoutId}
+           AND seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <!-- [T-06] 같은 가격의 빈 좌석 중 기준 위치에서 가까운 순 (줄 차이를 칸 차이보다 크게 본다). 회차 단위 한 번 조회 -->
+    <select id="findAvailableSeatsNear" resultType="com.popcon.ticketing.domain.SeatPosition">
+        SELECT seat_id, grid_column, grid_row, price
+          FROM layout_seat
+         WHERE layout_id = #{layoutId}
+           AND status = 'AVAILABLE'
+           AND price IN
+           <foreach collection="prices" item="p" open="(" separator="," close=")">#{p}</foreach>
+         ORDER BY ABS(grid_row - #{row}) * 1000 + ABS(grid_column - #{column}), seat_id
+         LIMIT #{limit}
     </select>
 
     <insert id="insertReservation" useGeneratedKeys="true" keyProperty="reservationId" keyColumn="reservation_id">

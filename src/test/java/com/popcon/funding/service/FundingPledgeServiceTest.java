@@ -11,6 +11,9 @@ import com.popcon.funding.mapper.FundingPledgeMapper.PledgeRow;
 import com.popcon.funding.mapper.FundingPledgeMapper.RewardRow;
 import com.popcon.notification.domain.NotificationType;
 import com.popcon.notification.service.NotificationService;
+import com.popcon.orderpayment.domain.OrderPaymentType;
+import com.popcon.orderpayment.service.OrderPaymentLedger;
+import com.popcon.orderpayment.service.OrderPaymentLedger.RefundReason;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -20,6 +23,7 @@ import org.springframework.http.HttpStatus;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -35,7 +39,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** [F] 후원 선점·결제 확정·취소·만료 단위 테스트 */
+/** [F] 후원 선점·결제 결과 반영·결제 건너뛰기·취소(환불)·만료 단위 테스트 */
 class FundingPledgeServiceTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 1, 12, 0);
@@ -50,6 +54,7 @@ class FundingPledgeServiceTest {
     private FundingPledgeMapper pledgeMapper;
     private FundingMemberGuard guard;
     private NotificationService notifications;
+    private OrderPaymentLedger payments;
     private FundingPledgeService service;
 
     @BeforeEach
@@ -58,17 +63,14 @@ class FundingPledgeServiceTest {
         pledgeMapper = mock(FundingPledgeMapper.class);
         guard = mock(FundingMemberGuard.class);
         notifications = mock(NotificationService.class);
-        service = service(true);
+        payments = mock(OrderPaymentLedger.class);
+        Clock clock = Clock.fixed(NOW.toInstant(ZoneOffset.ofHours(9)), Policy.ZONE);
+        service = new FundingPledgeService(fundingMapper, pledgeMapper, guard, notifications, payments, clock);
         // insert가 AUTO_INCREMENT 키를 채워 주는 것처럼
         doAnswer(invocation -> {
             invocation.<NewPledge>getArgument(0).pledgeId = PLEDGE;
             return 1;
         }).when(pledgeMapper).insertPledge(any());
-    }
-
-    private FundingPledgeService service(boolean testPayment) {
-        Clock clock = Clock.fixed(NOW.toInstant(ZoneOffset.ofHours(9)), Policy.ZONE);
-        return new FundingPledgeService(fundingMapper, pledgeMapper, guard, notifications, clock, testPayment);
     }
 
     private static FundingRow funding(String type, String status, LocalDateTime startsAt, LocalDateTime endsAt) {
@@ -196,17 +198,86 @@ class FundingPledgeServiceTest {
                 .hasMessageContaining("탑승할 버스");
     }
 
-    // ---------- 결제 확정 ----------
+    // ---------- 결제 결과 반영 (결제 서버 메시지) ----------
+
+    private void givenLocked(PledgeRow row) {
+        when(pledgeMapper.findPledgeById(PLEDGE)).thenReturn(row);
+        when(fundingMapper.lockById(FUNDING)).thenReturn(open("GOODS"));
+        when(pledgeMapper.lockPledge(PLEDGE)).thenReturn(row);
+    }
 
     @Test
-    void 결제_확정은_펀딩을_먼저_잠그고_모인_금액을_더한_뒤_후원을_확정하고_커밋_후_알린다() {
+    void 결제_승인은_펀딩_후원_순서로_잠그고_후원_금액을_한_번_더한_뒤_확정하고_커밋_후_알린다() {
+        givenLocked(pledge("PENDING", null, NOW.minusMinutes(1)));
+        when(fundingMapper.addPledged(FUNDING, 30000, NOW)).thenReturn(1);
+        when(pledgeMapper.markPledged(PLEDGE, NOW)).thenReturn(1);
+
+        service.applyPaymentResult(PLEDGE, true);
+
+        InOrder order = inOrder(fundingMapper, pledgeMapper);
+        order.verify(fundingMapper).lockById(FUNDING);
+        order.verify(pledgeMapper).lockPledge(PLEDGE);
+        order.verify(fundingMapper).addPledged(FUNDING, 30000, NOW);
+        order.verify(pledgeMapper).markPledged(PLEDGE, NOW);
+        verify(notifications).notifyAfterCommit(eq(MEMBER), eq(NotificationType.FUNDING), anyString(),
+                anyString(), eq("/popspot/index.html?tab=my-fundings"));
+        verify(payments, never()).requestRefund(any(), any(), any());
+    }
+
+    @Test
+    void 같은_승인_메시지가_다시_와도_금액을_두_번_더하지_않는다() {
+        givenLocked(pledge("PLEDGED", null, null));
+
+        service.applyPaymentResult(PLEDGE, true);
+
+        verify(fundingMapper, never()).addPledged(anyLong(), anyInt(), any());
+        verify(pledgeMapper, never()).markPledged(anyLong(), any());
+        verify(notifications, never()).notifyAfterCommit(anyLong(), any(), any(), any(), any());
+    }
+
+    @Test
+    void 결제_거절은_후원을_닫고_리워드와_버스_좌석을_돌려준다() {
+        givenLocked(pledge("PENDING", BUS, NOW.plusMinutes(3)));
+        when(pledgeMapper.cancelPledge(PLEDGE, MEMBER, "PENDING", NOW)).thenReturn(1);
+
+        service.applyPaymentResult(PLEDGE, false);
+
+        verify(pledgeMapper).releaseRewardQty(REWARD, 2);
+        verify(pledgeMapper).releaseBusSeats(BUS, 2);
+        verify(fundingMapper, never()).addPledged(anyLong(), anyInt(), any());
+
+        // 같은 거절 메시지가 다시 오면 이미 닫힌 후원이라 수량을 또 돌려주지 않는다
+        givenLocked(pledge("CANCELLED", BUS, null));
+        service.applyPaymentResult(PLEDGE, false);
+        verify(pledgeMapper).releaseRewardQty(REWARD, 2);
+    }
+
+    @Test
+    void 승인됐는데_그새_모집이_끝났으면_후원을_닫고_수량을_돌려주며_환불을_남긴다() {
+        givenLocked(pledge("PENDING", null, NOW.plusMinutes(3)));
+        when(fundingMapper.addPledged(FUNDING, 30000, NOW)).thenReturn(0);
+        when(pledgeMapper.cancelPledge(PLEDGE, MEMBER, "PENDING", NOW)).thenReturn(1);
+        when(payments.requestRefund(OrderPaymentType.FUNDING, List.of(PLEDGE), RefundReason.ORDER_VOID)).thenReturn(1);
+
+        service.applyPaymentResult(PLEDGE, true);
+
+        verify(pledgeMapper, never()).markPledged(anyLong(), any());
+        verify(pledgeMapper).releaseRewardQty(REWARD, 2);
+        verify(payments).requestRefund(OrderPaymentType.FUNDING, List.of(PLEDGE), RefundReason.ORDER_VOID);
+        verify(notifications).notifyAfterCommit(eq(MEMBER), eq(NotificationType.FUNDING), anyString(), anyString(), any());
+    }
+
+    // ---------- 결제 서버가 없는 환경의 결제 건너뛰기 ----------
+
+    @Test
+    void 결제_건너뛰기는_펀딩을_먼저_잠그고_모인_금액을_더한_뒤_후원을_확정하고_커밋_후_알린다() {
         PledgeRow pending = pledge("PENDING", null, NOW.plusMinutes(5));
         when(pledgeMapper.findPledge(PLEDGE, MEMBER)).thenReturn(pending);
         when(fundingMapper.lockById(FUNDING)).thenReturn(open("GOODS"));
         when(fundingMapper.addPledged(FUNDING, 30000, NOW)).thenReturn(1);
         when(pledgeMapper.confirmPledge(PLEDGE, MEMBER, NOW)).thenReturn(1);
 
-        service.confirmTestPayment(MEMBER, PLEDGE);
+        service.confirmWithoutPayment(MEMBER, PLEDGE);
 
         InOrder order = inOrder(fundingMapper, pledgeMapper);
         order.verify(fundingMapper).lockById(FUNDING);
@@ -217,13 +288,13 @@ class FundingPledgeServiceTest {
     }
 
     @Test
-    void 이미_확정된_후원을_다시_결제하면_금액을_두_번_더하지_않는다() {
+    void 이미_확정된_후원을_다시_건너뛰기해도_금액을_두_번_더하지_않는다() {
         when(pledgeMapper.findPledge(PLEDGE, MEMBER))
                 .thenReturn(pledge("PENDING", null, NOW.plusMinutes(5)))
                 .thenReturn(pledge("PLEDGED", null, null));
         when(fundingMapper.lockById(FUNDING)).thenReturn(open("GOODS"));
 
-        service.confirmTestPayment(MEMBER, PLEDGE);
+        service.confirmWithoutPayment(MEMBER, PLEDGE);
 
         verify(fundingMapper, never()).addPledged(anyLong(), anyInt(), any());
         verify(pledgeMapper, never()).confirmPledge(anyLong(), anyLong(), any());
@@ -234,29 +305,22 @@ class FundingPledgeServiceTest {
     void 선점_시간이_지났거나_모집이_끝났으면_확정하지_않는다() {
         when(fundingMapper.lockById(FUNDING)).thenReturn(open("GOODS"));
         when(pledgeMapper.findPledge(PLEDGE, MEMBER)).thenReturn(pledge("PENDING", null, NOW));
-        assertThatThrownBy(() -> service.confirmTestPayment(MEMBER, PLEDGE)).hasMessageContaining("결제 시간이 지났어요");
+        assertThatThrownBy(() -> service.confirmWithoutPayment(MEMBER, PLEDGE)).hasMessageContaining("결제 시간이 지났어요");
         verify(fundingMapper, never()).addPledged(anyLong(), anyInt(), any());
 
         when(pledgeMapper.findPledge(PLEDGE, MEMBER)).thenReturn(pledge("PENDING", null, NOW.plusMinutes(1)));
         when(fundingMapper.addPledged(FUNDING, 30000, NOW)).thenReturn(0);
-        assertThatThrownBy(() -> service.confirmTestPayment(MEMBER, PLEDGE)).hasMessageContaining("모집이 끝난");
+        assertThatThrownBy(() -> service.confirmWithoutPayment(MEMBER, PLEDGE)).hasMessageContaining("모집이 끝난");
         verify(pledgeMapper, never()).confirmPledge(anyLong(), anyLong(), any());
-    }
-
-    @Test
-    void 테스트_결제가_꺼져_있으면_403() {
-        assertThatThrownBy(() -> service(false).confirmTestPayment(MEMBER, PLEDGE))
-                .isInstanceOfSatisfying(FundingException.class,
-                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
-        verify(pledgeMapper, never()).findPledge(anyLong(), anyLong());
     }
 
     // ---------- 취소·만료 ----------
 
     @Test
-    void 결제한_후원_취소는_모인_금액을_빼고_리워드와_버스_좌석을_돌려준다() {
+    void 결제한_후원_취소는_모인_금액을_빼고_리워드와_버스_좌석을_돌려주고_환불을_남긴다() {
         PledgeRow pledged = pledge("PLEDGED", BUS, null);
         when(pledgeMapper.findPledge(PLEDGE, MEMBER)).thenReturn(pledged);
+        when(pledgeMapper.lockPledge(PLEDGE)).thenReturn(pledged);
         when(fundingMapper.lockById(FUNDING)).thenReturn(open("BUS"));
         when(fundingMapper.subtractPledged(FUNDING, 30000, NOW)).thenReturn(1);
         when(pledgeMapper.cancelPledge(PLEDGE, MEMBER, "PLEDGED", NOW)).thenReturn(1);
@@ -269,12 +333,27 @@ class FundingPledgeServiceTest {
         order.verify(pledgeMapper).cancelPledge(PLEDGE, MEMBER, "PLEDGED", NOW);
         order.verify(pledgeMapper).releaseRewardQty(REWARD, 2);
         order.verify(pledgeMapper).releaseBusSeats(BUS, 2);
+        verify(payments).requestRefund(OrderPaymentType.FUNDING, List.of(PLEDGE), RefundReason.CANCEL);
         verify(notifications).notifyAfterCommit(eq(MEMBER), eq(NotificationType.FUNDING), anyString(), anyString(), any());
+    }
+
+    @Test
+    void 결제가_진행_중인_결제_대기_후원은_취소하지_않는다() {
+        PledgeRow pending = pledge("PENDING", null, NOW.plusMinutes(3));
+        when(pledgeMapper.findPledge(PLEDGE, MEMBER)).thenReturn(pending);
+        when(pledgeMapper.lockPledge(PLEDGE)).thenReturn(pending);
+        when(fundingMapper.lockById(FUNDING)).thenReturn(open("GOODS"));
+        when(payments.isPaymentActive(OrderPaymentType.FUNDING, PLEDGE)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.cancel(MEMBER, PLEDGE)).hasMessageContaining("결제를 처리하고 있어요");
+        verify(pledgeMapper, never()).cancelPledge(anyLong(), anyLong(), any(), any());
+        verify(pledgeMapper, never()).releaseRewardQty(anyLong(), anyInt());
     }
 
     @Test
     void 결제_전_후원_취소는_수량만_돌려준다() {
         when(pledgeMapper.findPledge(PLEDGE, MEMBER)).thenReturn(pledge("PENDING", null, NOW.plusMinutes(3)));
+        when(pledgeMapper.lockPledge(PLEDGE)).thenReturn(pledge("PENDING", null, NOW.plusMinutes(3)));
         when(fundingMapper.lockById(FUNDING)).thenReturn(open("GOODS"));
         when(pledgeMapper.cancelPledge(PLEDGE, MEMBER, "PENDING", NOW)).thenReturn(1);
 
@@ -283,12 +362,14 @@ class FundingPledgeServiceTest {
         verify(fundingMapper, never()).subtractPledged(anyLong(), anyInt(), any());
         verify(pledgeMapper).releaseRewardQty(REWARD, 2);
         verify(pledgeMapper, never()).releaseBusSeats(anyLong(), anyInt());
+        verify(payments, never()).requestRefund(any(), any(), any());
         verify(notifications, never()).notifyAfterCommit(anyLong(), any(), any(), any(), any());
     }
 
     @Test
     void 마감_뒤에는_결제한_후원을_취소할_수_없다() {
         when(pledgeMapper.findPledge(PLEDGE, MEMBER)).thenReturn(pledge("PLEDGED", null, null));
+        when(pledgeMapper.lockPledge(PLEDGE)).thenReturn(pledge("PLEDGED", null, null));
         when(fundingMapper.lockById(FUNDING)).thenReturn(open("GOODS"));
         when(fundingMapper.subtractPledged(FUNDING, 30000, NOW)).thenReturn(0);
 
@@ -300,6 +381,7 @@ class FundingPledgeServiceTest {
     @Test
     void 이미_끝난_후원은_취소할_수_없다() {
         when(pledgeMapper.findPledge(PLEDGE, MEMBER)).thenReturn(pledge("REFUNDED", null, null));
+        when(pledgeMapper.lockPledge(PLEDGE)).thenReturn(pledge("REFUNDED", null, null));
         when(fundingMapper.lockById(FUNDING)).thenReturn(open("GOODS"));
 
         assertThatThrownBy(() -> service.cancel(MEMBER, PLEDGE)).hasMessageContaining("이미 취소됐거나");
@@ -308,15 +390,34 @@ class FundingPledgeServiceTest {
 
     @Test
     void 만료는_상태를_바꾼_경우에만_수량을_돌려준다() {
+        when(pledgeMapper.lockPledge(PLEDGE)).thenReturn(pledge("PENDING", BUS, NOW.minusMinutes(1)));
         when(pledgeMapper.expirePledge(PLEDGE, NOW)).thenReturn(1);
-        when(pledgeMapper.findPledgeById(PLEDGE)).thenReturn(pledge("EXPIRED", BUS, null));
 
         assertThat(service.expire(PLEDGE, NOW)).isTrue();
         verify(pledgeMapper).releaseRewardQty(REWARD, 2);
         verify(pledgeMapper).releaseBusSeats(BUS, 2);
 
+        when(pledgeMapper.lockPledge(PLEDGE + 1)).thenReturn(pledge("PLEDGED", null, null));
         when(pledgeMapper.expirePledge(PLEDGE + 1, NOW)).thenReturn(0);
         assertThat(service.expire(PLEDGE + 1, NOW)).isFalse();
-        verify(pledgeMapper, never()).findPledgeById(PLEDGE + 1);
+        verify(pledgeMapper).releaseRewardQty(anyLong(), anyInt());
+    }
+
+    @Test
+    void 결제가_진행_중이거나_승인된_후원은_만료하지_않는다() {
+        when(pledgeMapper.lockPledge(PLEDGE)).thenReturn(pledge("PENDING", null, NOW.minusMinutes(1)));
+        when(payments.isPaymentActive(OrderPaymentType.FUNDING, PLEDGE)).thenReturn(true);
+
+        assertThat(service.expire(PLEDGE, NOW)).isFalse();
+        verify(pledgeMapper, never()).expirePledge(anyLong(), any());
+        verify(pledgeMapper, never()).releaseRewardQty(anyLong(), anyInt());
+    }
+
+    @Test
+    void 결제_화면_상태는_본인_후원만_보여_주고_금액은_후원에_저장된_값이다() {
+        when(pledgeMapper.findPledge(PLEDGE, MEMBER)).thenReturn(pledge("PENDING", null, NOW.plusMinutes(3)));
+
+        assertThat(service.findOrder(MEMBER, PLEDGE).amount()).isEqualTo(30000);
+        assertThat(service.findOrder(MEMBER + 1, PLEDGE)).isNull();
     }
 }

@@ -1,17 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Clock, Loader2, Minus, Plus, Ticket, Timer } from 'lucide-react';
 import { ApiError } from '../api/http';
 import {
   EntryHold, EntryTicketType, EntryTickets, EventSchedules, confirmEntryHold, fetchEntryTickets, fetchEventSchedules,
   formatScheduleTime, holdEntryTicket, releaseEntryHold,
 } from '../api/entryTickets';
+import { fetchOrderPayment, type OrderPaymentStatus } from '../api/orderPayment';
+import { fetchTicketingDetail, type TicketingRound } from '../api/ticketing';
+import { OrderPaymentPanel } from './OrderPaymentPanel';
 
 /**
  * [P][C-05] 행사 상세의 회차 표시와 입장권(ENTRY) 예매.
  * - useEventScheduleData: 회차(/schedules)와 입장권 권종(/entry-tickets)을 한 번에 읽는다
  * - ScheduleTableRows: "회차·프로그램 안내" 탭 표의 줄
- * - ScheduleBookingPanel: "1. 관람 일자 선택 / 2. 회차 및 시간대 선택" 칸 + 입장권 선점·확정
- * 지정석 행사는 회차를 고른 뒤 기존 예매 버튼(티켓팅 페이지)으로 간다.
+ * - ScheduleBookingPanel: "1. 관람 일자 선택 / 2. 회차 및 시간대 선택" 칸 + 입장권 선점·결제(무료는 바로 확정)
+ * 지정석 행사는 모든 회차를 날짜별로 한 번에 보여 주고, 회차를 누르면 그 회차 예매(대기실 입장)로 바로 간다.
  */
 
 export interface EventScheduleData {
@@ -104,17 +107,126 @@ export const ScheduleTableRows: React.FC<{ data: EventScheduleData }> = ({ data 
 interface BookingPanelProps {
   data: EventScheduleData;
   isEntry: boolean;
-  /** 지정석: 연결된 티켓팅 예매 페이지로 */
-  onBookSeat: () => void;
+  /** 고른 회차 (주소의 schedule=, 뒤로 가기로 돌아와도 유지) */
+  scheduleId: number | null;
+  onScheduleChange: (scheduleId: number | null) => void;
+  /** 지정석: 그 회차의 티켓팅으로. enter면 예매하기를 다시 누르지 않고 대기실 입장을 요청한다 (매진이면 대기 신청 화면) */
+  onBookSeat: (ticketingId: number, scheduleId: number, enter: boolean) => void;
 }
 
-export const ScheduleBookingPanel: React.FC<BookingPanelProps> = ({ data, isEntry, onBookSeat }) => {
+export const ScheduleBookingPanel: React.FC<BookingPanelProps> = ({ data, isEntry, scheduleId, onScheduleChange, onBookSeat }) => {
+  if (!isEntry) {
+    return <SeatRoundList data={data} scheduleId={scheduleId} onScheduleChange={onScheduleChange} onBookSeat={onBookSeat} />;
+  }
+  return <EntryScheduleSelect data={data} scheduleId={scheduleId} onScheduleChange={onScheduleChange} />;
+};
+
+/** [P][T] 지정석 회차의 남은 좌석 (티켓팅 상세의 회차 목록: 공통 규칙 3의 선점 중 좌석 포함) */
+function useSeatRounds(ticketingId: number | null) {
+  const [rounds, setRounds] = useState<ReadonlyMap<number, TicketingRound>>(new Map());
+  useEffect(() => {
+    if (ticketingId === null) return;
+    const controller = new AbortController();
+    fetchTicketingDetail(String(ticketingId), controller.signal)
+      .then(detail => setRounds(new Map(detail.rounds.map(round => [round.ticketingId, round]))))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [ticketingId]);
+  return rounds;
+}
+
+function seatRoundLabel(round: TicketingRound | undefined, fallback: string) {
+  if (!round) return fallback;
+  if (!round.open) return '판매 종료';
+  if (round.available > 0) return `잔여 ${round.available}석`;
+  return round.holding > 0 ? `결제 진행 중 ${round.holding}석` : '매진';
+}
+
+function SeatRoundList({ data, scheduleId, onScheduleChange, onBookSeat }: Omit<BookingPanelProps, 'isEntry'>) {
+  const schedules = data.schedules?.schedules ?? [];
+  const rounds = useSeatRounds(data.schedules?.ticketingId ?? null);
+  const byDate = useMemo(() => {
+    const groups = new Map<string, typeof schedules>();
+    for (const s of schedules) {
+      const day = s.startsAt.slice(0, 10);
+      groups.set(day, [...(groups.get(day) ?? []), s]);
+    }
+    return [...groups.entries()];
+  }, [schedules]);
+
+  if (data.loading) return <p className="text-[11.5px] text-stone-400 font-medium">회차를 불러오는 중…</p>;
+  if (schedules.length === 0) {
+    return <p className="text-[11.5px] text-stone-400 font-medium">{data.error ?? '등록된 회차가 없어요.'}</p>;
+  }
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-xs font-bold text-stone-600">
+        <span>회차 선택</span>
+        <span className="text-stone-400">전체 {schedules.length}개 회차</span>
+      </div>
+      <div className="max-h-96 space-y-2.5 overflow-y-auto rounded-xl bg-stone-100 px-3 py-2.5">
+        {byDate.map(([day, list]) => (
+          <section key={day} aria-label={`${formatScheduleTime(`${day}T`).trim()} 회차`}>
+            <h3 className="mb-1.5 text-[11px] font-black text-stone-700">{formatScheduleTime(`${day}T`).trim()}</h3>
+            <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              {list.map((s) => {
+                const round = s.ticketingId !== null ? rounds.get(s.ticketingId) : undefined;
+                const label = seatRoundLabel(round, statusLabel(s));
+                const soldOut = round !== undefined && round.open && round.available === 0;
+                const ticketingId = s.ticketingId;
+                const disabled = !s.bookable || ticketingId === null;
+                const chosen = scheduleId === s.scheduleId;
+                return (
+                  <li key={s.scheduleId}>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      aria-current={chosen ? 'true' : undefined}
+                      aria-label={`${s.roundNo}회 ${formatScheduleTime(s.startsAt)} ${label}, ${soldOut ? '대기 신청 보기' : '예매하기'}`}
+                      onClick={() => {
+                        if (ticketingId === null) return;
+                        onScheduleChange(s.scheduleId);
+                        onBookSeat(ticketingId, s.scheduleId, !soldOut);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-all cursor-pointer disabled:cursor-not-allowed ${
+                        chosen
+                          ? 'border-stone-900 bg-amber-50 ring-2 ring-stone-900'
+                          : disabled
+                            ? 'border-stone-200 bg-white/60 text-stone-400'
+                            : 'border-stone-300 bg-white text-stone-800 hover:border-stone-900'
+                      }`}
+                    >
+                      <span className="min-w-0">
+                        <span className="block font-black">
+                          {s.roundNo}회 · {s.startsAt.slice(11, 16)}~{s.endsAt.slice(11, 16)}
+                        </span>
+                        <span className={`text-[10.5px] ${disabled ? '' : soldOut ? 'text-rose-700' : 'text-emerald-700'}`}>{label}</span>
+                      </span>
+                      {!disabled && (
+                        <span className="flex flex-shrink-0 items-center gap-1 rounded-md border-2 border-stone-900 bg-amber-400 px-2 py-1 text-[11px] font-black text-stone-950">
+                          <Ticket className="h-3 w-3" aria-hidden="true" />
+                          {soldOut ? '대기 신청' : '예매'}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function EntryScheduleSelect({ data, scheduleId, onScheduleChange }: Omit<BookingPanelProps, 'isEntry' | 'onBookSeat'>) {
   const schedules = data.schedules?.schedules ?? [];
   const dates = useMemo(() => [...new Set(schedules.map((s) => s.startsAt.slice(0, 10)))], [schedules]);
+  const selected = schedules.find((s) => s.scheduleId === scheduleId) ?? null;
   const [date, setDate] = useState<string | null>(null);
-  const [scheduleId, setScheduleId] = useState<number | null>(null);
 
-  // 처음 열면 예매할 수 있는 가장 빠른 날짜를 고른다
+  // 처음 열면 고른 회차의 날짜, 없으면 예매할 수 있는 가장 빠른 날짜를 고른다
   useEffect(() => {
     if (dates.length === 0) {
       setDate(null);
@@ -122,13 +234,12 @@ export const ScheduleBookingPanel: React.FC<BookingPanelProps> = ({ data, isEntr
     }
     setDate((current) => {
       if (current && dates.includes(current)) return current;
-      const firstOpen = schedules.find((s) => s.bookable)?.startsAt.slice(0, 10);
+      const firstOpen = (selected ?? schedules.find((s) => s.bookable))?.startsAt.slice(0, 10);
       return firstOpen ?? dates[0];
     });
-  }, [dates, schedules]);
+  }, [dates, schedules, selected]);
 
   const daySchedules = schedules.filter((s) => date && s.startsAt.startsWith(date));
-  const selected = schedules.find((s) => s.scheduleId === scheduleId) ?? null;
   // 회차가 없는 입장권(기간권)은 회차 선택 없이 권종만
   const entryTypes = data.entry?.types ?? [];
   const typesForSelection = entryTypes.filter((t) => (selected ? t.scheduleId === selected.scheduleId : t.scheduleId === null));
@@ -152,7 +263,7 @@ export const ScheduleBookingPanel: React.FC<BookingPanelProps> = ({ data, isEntr
                     type="button"
                     onClick={() => {
                       setDate(d);
-                      setScheduleId(null);
+                      onScheduleChange(null);
                     }}
                     aria-pressed={date === d}
                     className={`flex-shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition-all ${
@@ -187,7 +298,7 @@ export const ScheduleBookingPanel: React.FC<BookingPanelProps> = ({ data, isEntr
                   type="button"
                   disabled={!s.bookable}
                   aria-pressed={scheduleId === s.scheduleId}
-                  onClick={() => setScheduleId(s.scheduleId)}
+                  onClick={() => onScheduleChange(s.scheduleId)}
                   className={`px-2.5 py-2 rounded-lg text-left border text-xs transition-all cursor-pointer disabled:cursor-not-allowed ${
                     scheduleId === s.scheduleId
                       ? 'bg-stone-900 text-white border-stone-900'
@@ -207,29 +318,15 @@ export const ScheduleBookingPanel: React.FC<BookingPanelProps> = ({ data, isEntr
         </div>
       </div>
 
-      {isEntry ? (
-        <EntryPurchase
-          key={selected?.scheduleId ?? 'none'}
-          types={typesForSelection}
-          needsSchedule={schedules.length > 0 && !selected}
-          paymentReady={data.entry?.paymentReady ?? false}
-          onChanged={data.reload}
-        />
-      ) : (
-        data.schedules?.ticketingId != null && selected && (
-          <button
-            type="button"
-            onClick={onBookSeat}
-            className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 border-2 border-stone-900 text-stone-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Ticket className="w-3.5 h-3.5" />
-            {selected.roundNo}회 ({formatScheduleTime(selected.startsAt)}) 좌석 고르기
-          </button>
-        )
-      )}
+      <EntryPurchase
+        key={selected?.scheduleId ?? 'none'}
+        types={typesForSelection}
+        needsSchedule={schedules.length > 0 && !selected}
+        onChanged={data.reload}
+      />
     </>
   );
-};
+}
 
 /** 서버 만료 시각까지 남은 초 (공통 규칙 1: 서버가 준 만료 시각 기준) */
 function useSecondsLeft(expiresAt: string | null): number {
@@ -243,10 +340,16 @@ function useSecondsLeft(expiresAt: string | null): number {
   return Math.max(0, Math.floor((new Date(expiresAt).getTime() - now) / 1000));
 }
 
-function EntryPurchase({ types, needsSchedule, paymentReady, onChanged }: {
+/** 결제 결과(OrderPaymentStatus.displayStatus)별 안내. 확정은 확정 화면으로 바뀐다 */
+const ENTRY_RESULT_TEXT: Record<string, string> = {
+  FAILED: '결제가 승인되지 않아 선택한 입장권이 반환됐어요.',
+  EXPIRED: '선점 시간이 지났어요. 다시 선택해 주세요.',
+  CANCELLED: '입장권 선점이 취소됐어요. 결제한 금액은 자동으로 환불돼요.',
+};
+
+function EntryPurchase({ types, needsSchedule, onChanged }: {
   types: EntryTicketType[];
   needsSchedule: boolean;
-  paymentReady: boolean;
   onChanged: () => void;
 }) {
   const [typeId, setTypeId] = useState<number | null>(types[0]?.ticketTypeId ?? null);
@@ -258,13 +361,33 @@ function EntryPurchase({ types, needsSchedule, paymentReady, onChanged }: {
   const type = types.find((t) => t.ticketTypeId === typeId) ?? types[0] ?? null;
   const max = type ? Math.max(1, Math.min(type.maxPerMember, type.remaining)) : 1;
 
-  useEffect(() => {
-    if (hold?.status === 'HOLD' && secondsLeft === 0) {
-      setHold(null);
-      setMessage('선점 시간이 지났어요. 다시 선택해 주세요.');
-      onChanged();
+  const closeHold = useCallback((text: string) => {
+    setHold(null);
+    setMessage(text);
+    onChanged();
+  }, [onChanged]);
+
+  const settled = useCallback((status: OrderPaymentStatus) => {
+    if (status.displayStatus !== 'CONFIRMED') {
+      closeHold(ENTRY_RESULT_TEXT[status.displayStatus] ?? '');
+      return;
     }
-  }, [hold, secondsLeft, onChanged]);
+    setHold(previous => previous && { ...previous, status: 'CONFIRMED' });
+    onChanged();
+  }, [closeHold, onChanged]);
+
+  // 선점 시간이 끝나면 서버에 묻는다. 결제가 진행 중이면 선점은 풀리지 않고 결과를 기다린다
+  const holdId = hold?.status === 'HOLD' && secondsLeft === 0 ? hold.holdId : null;
+  useEffect(() => {
+    if (holdId === null) return;
+    let alive = true;
+    fetchOrderPayment('entry', holdId)
+      .then(status => {
+        if (alive && status.displayStatus !== 'CONFIRMING' && status.displayStatus !== 'HOLDING') settled(status);
+      })
+      .catch(() => { if (alive) closeHold(ENTRY_RESULT_TEXT.EXPIRED); });
+    return () => { alive = false; };
+  }, [holdId, settled, closeHold]);
 
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -303,8 +426,12 @@ function EntryPurchase({ types, needsSchedule, paymentReady, onChanged }: {
           {hold.typeName} · {hold.qty}매 · <strong>{won(hold.amount)}</strong>
           {hold.scheduleStartsAt && <span className="text-stone-500"> · {formatScheduleTime(hold.scheduleStartsAt)}</span>}
         </p>
+        {!done && hold.amount > 0 && (
+          <OrderPaymentPanel kind="entry" orderId={hold.holdId} amount={hold.amount} expired={secondsLeft === 0}
+            onSettled={settled} />
+        )}
         {!done && (
-          <div className="grid grid-cols-2 gap-2">
+          <div className={hold.amount === 0 ? 'grid grid-cols-2 gap-2' : ''}>
             <button
               type="button"
               disabled={busy}
@@ -313,27 +440,24 @@ function EntryPurchase({ types, needsSchedule, paymentReady, onChanged }: {
                 setHold(null);
                 onChanged();
               })}
-              className="py-2 rounded-lg bg-white border border-stone-300 text-xs font-bold text-stone-700 cursor-pointer disabled:opacity-50"
+              className="w-full py-2 rounded-lg bg-white border border-stone-300 text-xs font-bold text-stone-700 cursor-pointer disabled:opacity-50"
             >
               선택 취소
             </button>
-            <button
-              type="button"
-              disabled={busy || !hold.confirmable}
-              onClick={() => void run(async () => {
-                setHold(await confirmEntryHold(hold.holdId));
-                onChanged();
-              })}
-              className="py-2 rounded-lg bg-stone-900 text-white text-xs font-black cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {hold.amount === 0 ? '무료 예매 확정' : paymentReady ? '결제 건너뛰고 확정 (테스트)' : '결제 준비 중'}
-            </button>
+            {hold.amount === 0 && (
+              <button
+                type="button"
+                disabled={busy || !hold.confirmable}
+                onClick={() => void run(async () => {
+                  setHold(await confirmEntryHold(hold.holdId));
+                  onChanged();
+                })}
+                className="py-2 rounded-lg bg-stone-900 text-white text-xs font-black cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                무료 예매 확정
+              </button>
+            )}
           </div>
-        )}
-        {!done && !hold.confirmable && (
-          <p className="text-[11px] text-stone-500">
-            유료 입장권 결제는 준비 중이에요. 선점은 {Math.floor(secondsLeft / 60)}분 뒤 자동으로 풀려요.
-          </p>
         )}
         {message && <p role="status" className="text-[11px] font-bold text-rose-700">{message}</p>}
       </div>

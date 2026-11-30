@@ -15,8 +15,15 @@ import com.popcon.funding.mapper.FundingPledgeMapper.PledgeRow;
 import com.popcon.funding.mapper.FundingPledgeMapper.RewardRow;
 import com.popcon.notification.domain.NotificationType;
 import com.popcon.notification.service.NotificationService;
+import com.popcon.orderpayment.domain.OrderPaymentType;
+import com.popcon.orderpayment.dto.OrderPaymentDtos.OrderPhase;
+import com.popcon.orderpayment.dto.OrderPaymentDtos.OrderSnapshot;
+import com.popcon.orderpayment.service.OrderPaymentLedger;
+import com.popcon.orderpayment.service.OrderPaymentLedger.RefundReason;
+import com.popcon.orderpayment.service.PayableOrder;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -24,43 +31,52 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
- * [F] 후원: 선점(PENDING) → 결제 확정(PLEDGED) → (마감 전) 취소. 선점 만료는 스케줄러가 부른다.
+ * [F] 후원: 선점(PENDING) → 결제(결제 서버, payment.order_type = FUNDING) → 결제 확정(PLEDGED) → (마감 전) 취소.
+ * 선점 만료는 스케줄러가 부른다. 결제가 진행 중이거나 승인된 결제 대기 후원은 만료·취소하지 않는다.
  * <ul>
  *   <li>리워드 수량·버스 좌석은 조건부 UPDATE 한 번으로 잡는다 (AGENTS.md 4장 ②). 반환 0이면 부족.</li>
- *   <li>잠금 순서: funding → funding_pledge → funding_reward → funding_bus. 선점만 funding을 잠그지 않는다.</li>
+ *   <li>잠금 순서: funding → funding_pledge → funding_reward → funding_bus. 선점은 funding을, 만료는 funding을 잠그지 않는다.</li>
  *   <li>READ COMMITTED: 리워드 행 잠금을 기다린 뒤 1인 한도를 셀 때 앞 요청이 커밋한 후원이 보여야 하고,
  *       범위(갭) 잠금으로 정산과 교착이 나지 않게 하려고.</li>
- *   <li>금액은 서버가 리워드 가격 × 수량으로 다시 계산한다 (화면 금액을 믿지 않는다).</li>
+ *   <li>금액은 서버가 리워드 가격 × 수량으로 다시 계산한다 (화면 금액을 믿지 않는다). 결제 서버도 이 금액으로 승인한다.</li>
  * </ul>
- * TODO(확인 필요): 결제 서버(payment.order_type)에 FUNDING이 없어 결제는 테스트 확정 API(confirmTestPayment)로 대신한다.
- * 결제 서버 연동 뒤에는 결제 결과 메시지에서 confirm을 부르고, 이 API는 popcon.funding.test-payment=false로 끈다.
+ * 결제 확정은 결제 결과 메시지(applyPaymentResult), 결제한 후원의 취소 환불은 payment_refund(CANCEL)로 한다.
+ * 결제 서버가 없는 환경의 결제 건너뛰기(테스트)는 OrderPaymentService가 popcon.payment.allow-skip을 확인한 뒤
+ * confirmWithoutPayment를 부른다.
  */
 @Service
-public class FundingPledgeService {
+public class FundingPledgeService implements PayableOrder {
+    private static final Logger log = LoggerFactory.getLogger(FundingPledgeService.class);
+
     private final FundingMapper fundingMapper;
     private final FundingPledgeMapper pledgeMapper;
     private final FundingMemberGuard guard;
     private final NotificationService notifications;
+    private final OrderPaymentLedger payments;
     private final Clock clock;
-    private final boolean testPaymentEnabled;
 
     @Autowired
     public FundingPledgeService(FundingMapper fundingMapper, FundingPledgeMapper pledgeMapper, FundingMemberGuard guard,
-                                NotificationService notifications,
-                                @Value("${popcon.funding.test-payment:true}") boolean testPaymentEnabled) {
-        this(fundingMapper, pledgeMapper, guard, notifications, Clock.system(Policy.ZONE), testPaymentEnabled);
+                                NotificationService notifications, OrderPaymentLedger payments) {
+        this(fundingMapper, pledgeMapper, guard, notifications, payments, Clock.system(Policy.ZONE));
     }
 
     FundingPledgeService(FundingMapper fundingMapper, FundingPledgeMapper pledgeMapper, FundingMemberGuard guard,
-                         NotificationService notifications, Clock clock, boolean testPaymentEnabled) {
+                         NotificationService notifications, OrderPaymentLedger payments, Clock clock) {
         this.fundingMapper = fundingMapper;
         this.pledgeMapper = pledgeMapper;
         this.guard = guard;
         this.notifications = notifications;
+        this.payments = payments;
         this.clock = clock;
-        this.testPaymentEnabled = testPaymentEnabled;
+    }
+
+    @Override
+    public OrderPaymentType type() {
+        return OrderPaymentType.FUNDING;
     }
 
     /** 후원 선점. 리워드 수량(과 버스 좌석)을 잡고 PENDING 후원을 만든다 */
@@ -111,19 +127,84 @@ public class FundingPledgeService {
         return pledgeMapper.findView(pledge.pledgeId, memberId, now);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public OrderSnapshot findOrder(long memberId, long pledgeId) {
+        PledgeRow pledge = pledgeMapper.findPledge(pledgeId, memberId);
+        if (pledge == null) return null;
+        OrderPhase phase = switch (pledge.status()) {
+            case FundingCodes.PLEDGE_PENDING -> OrderPhase.PENDING;
+            case FundingCodes.PLEDGE_PLEDGED -> OrderPhase.PAID;
+            case FundingCodes.PLEDGE_EXPIRED -> OrderPhase.EXPIRED;
+            default -> OrderPhase.CANCELLED;
+        };
+        return new OrderSnapshot(phase, pledge.status(), pledge.amount(), pledge.holdExpiresAt());
+    }
+
     /**
-     * 테스트 결제 확정 (PG 테스트 모드 대용). 펀딩 행을 먼저 잠가서 버튼 연타·정산과 줄을 세운 뒤
-     * 다시 읽은 상태로 판단한다. 이미 확정된 후원이면 그대로 돌려준다.
+     * 결제 결과 반영. 펀딩 행 → 후원 행 순서로 잠근 뒤 판단한다 (취소·정산과 같은 순서).
+     * 승인: PENDING이면 모인 금액에 한 번 더하고 PLEDGED. 그새 모집이 끝났으면 후원을 닫고 수량을 돌려주며 환불을 남긴다.
+     * 거절: PENDING이면 CANCELLED로 닫고 수량을 돌려준다.
      */
+    @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public PledgeView confirmTestPayment(long memberId, long pledgeId) {
-        if (!testPaymentEnabled) throw FundingException.forbidden("이 환경에서는 테스트 결제를 쓸 수 없어요.");
+    public void applyPaymentResult(long pledgeId, boolean approved) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        PledgeRow first = pledgeMapper.findPledgeById(pledgeId);
+        if (first == null) {
+            log.error("[F] 결제 결과의 후원이 없음 pledgeId={}", pledgeId);
+            return;
+        }
+        FundingRow funding = fundingMapper.lockById(first.fundingId());
+        PledgeRow pledge = pledgeMapper.lockPledge(pledgeId);
+        boolean pending = FundingCodes.PLEDGE_PENDING.equals(pledge.status());
+        if (!approved) {
+            if (pending && pledgeMapper.cancelPledge(pledgeId, pledge.memberId(), pledge.status(), now) == 1) {
+                release(pledge);
+                log.info("[F] 결제 실패로 후원 선점 반환 pledgeId={}", pledgeId);
+            }
+            return;
+        }
+        if (FundingCodes.PLEDGE_PLEDGED.equals(pledge.status())) {
+            log.info("[F] 이미 확정된 후원, 중복 메시지 무시 pledgeId={}", pledgeId);
+            return;
+        }
+        if (pending && fundingMapper.addPledged(funding.fundingId(), pledge.amount(), now) == 1) {
+            if (pledgeMapper.markPledged(pledgeId, now) == 0) {
+                // 후원 행을 잠근 채 PENDING을 봤으므로 여기 오면 데이터 불일치다. 롤백 → 재시도 → DLQ
+                throw new IllegalStateException("[F] 결제 확정할 후원 상태가 바뀜 pledgeId=" + pledgeId);
+            }
+            notifications.notifyAfterCommit(pledge.memberId(), NotificationType.FUNDING, "후원이 완료됐어요",
+                    "'" + funding.title() + "' 펀딩에 " + FundingLinks.won(pledge.amount()) + "을 후원했어요.",
+                    FundingLinks.myPledges());
+            return;
+        }
+        // 승인은 됐는데 모집이 끝났거나(마감 정산) 후원이 이미 닫혔다 → 후원을 닫고 결제 금액을 돌려준다
+        if (pending && pledgeMapper.cancelPledge(pledgeId, pledge.memberId(), pledge.status(), now) == 1) {
+            release(pledge);
+        }
+        if (payments.requestRefund(OrderPaymentType.FUNDING, List.of(pledgeId), RefundReason.ORDER_VOID) > 0) {
+            log.warn("[F] 승인된 결제의 후원을 확정하지 못해 환불 요청 pledgeId={} status={}", pledgeId, pledge.status());
+            notifications.notifyAfterCommit(pledge.memberId(), NotificationType.FUNDING, "후원하지 못했어요",
+                    "'" + funding.title() + "' 펀딩 모집이 끝나 후원이 취소됐어요. 결제한 "
+                            + FundingLinks.won(pledge.amount()) + "은 환불돼요.",
+                    FundingLinks.myPledges());
+        }
+    }
+
+    /**
+     * 결제 서버가 없는 환경의 결제 건너뛰기(테스트). 펀딩 행을 먼저 잠가서 버튼 연타·정산과 줄을 세운 뒤
+     * 다시 읽은 상태로 판단한다. 이미 확정된 후원이면 그대로 둔다.
+     */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void confirmWithoutPayment(long memberId, long pledgeId) {
         LocalDateTime now = LocalDateTime.now(clock);
         PledgeRow first = pledgeMapper.findPledge(pledgeId, memberId);
         if (first == null) throw new FundingException(HttpStatus.NOT_FOUND, "후원을 찾을 수 없어요.");
         FundingRow funding = fundingMapper.lockById(first.fundingId());
         PledgeRow pledge = pledgeMapper.findPledge(pledgeId, memberId);
-        if (FundingCodes.PLEDGE_PLEDGED.equals(pledge.status())) return pledgeMapper.findView(pledgeId, memberId, now);
+        if (FundingCodes.PLEDGE_PLEDGED.equals(pledge.status())) return;
         if (!FundingCodes.PLEDGE_PENDING.equals(pledge.status())) {
             throw FundingException.conflict("결제할 수 없는 후원이에요. 다시 후원해 주세요.");
         }
@@ -137,12 +218,11 @@ public class FundingPledgeService {
         notifications.notifyAfterCommit(memberId, NotificationType.FUNDING, "후원이 완료됐어요",
                 "'" + funding.title() + "' 펀딩에 " + FundingLinks.won(pledge.amount()) + "을 후원했어요.",
                 FundingLinks.myPledges());
-        return pledgeMapper.findView(pledgeId, memberId, now);
     }
 
     /**
-     * 마감 전 취소. 결제 대기는 수량만 돌려주고, 결제 확정은 모인 금액에서도 뺀다.
-     * TODO(확인 필요): 실제 PG 환불(payment_refund)은 결제 서버 FUNDING 연동 뒤에 붙인다. 지금은 상태만 CANCELLED.
+     * 마감 전 취소. 결제 대기는 수량만 돌려주고, 결제 확정은 모인 금액에서도 빼고 환불(payment_refund CANCEL)을 남긴다.
+     * 결제가 진행 중인 결제 대기 후원은 취소하지 않는다 (돈이 나갔을 수 있다).
      * TODO(확인 필요): 취소 가능 기한(마감 n시간 전까지 등)이 설계서에 있으면 Policy에 넣는다. 지금은 마감 전까지.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -151,8 +231,11 @@ public class FundingPledgeService {
         PledgeRow first = pledgeMapper.findPledge(pledgeId, memberId);
         if (first == null) throw new FundingException(HttpStatus.NOT_FOUND, "후원을 찾을 수 없어요.");
         FundingRow funding = fundingMapper.lockById(first.fundingId());
-        PledgeRow pledge = pledgeMapper.findPledge(pledgeId, memberId);
+        PledgeRow pledge = pledgeMapper.lockPledge(pledgeId);
         String status = pledge.status();
+        if (FundingCodes.PLEDGE_PENDING.equals(status) && payments.isPaymentActive(OrderPaymentType.FUNDING, pledgeId)) {
+            throw FundingException.conflict("결제를 처리하고 있어요. 잠시 뒤 다시 확인해 주세요.");
+        }
         if (FundingCodes.PLEDGE_PLEDGED.equals(status)) {
             if (fundingMapper.subtractPledged(funding.fundingId(), pledge.amount(), now) == 0) {
                 throw FundingException.conflict("모집이 끝나 후원을 취소할 수 없어요.");
@@ -165,6 +248,7 @@ public class FundingPledgeService {
         }
         release(pledge);
         if (FundingCodes.PLEDGE_PLEDGED.equals(status)) {
+            payments.requestRefund(OrderPaymentType.FUNDING, List.of(pledgeId), RefundReason.CANCEL);
             notifications.notifyAfterCommit(memberId, NotificationType.FUNDING, "후원을 취소했어요",
                     "'" + funding.title() + "' 후원금 " + FundingLinks.won(pledge.amount()) + "은 환불돼요.",
                     FundingLinks.myPledges());
@@ -172,11 +256,13 @@ public class FundingPledgeService {
         return pledgeMapper.findView(pledgeId, memberId, now);
     }
 
-    /** 선점 만료 (스케줄러). 이미 확정·취소된 후원이면 false */
+    /** 선점 만료 (스케줄러). 이미 확정·취소됐거나 결제가 진행 중인 후원이면 false */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean expire(long pledgeId, LocalDateTime now) {
+        PledgeRow pledge = pledgeMapper.lockPledge(pledgeId);
+        if (pledge == null || payments.isPaymentActive(OrderPaymentType.FUNDING, pledgeId)) return false;
         if (pledgeMapper.expirePledge(pledgeId, now) == 0) return false;
-        release(pledgeMapper.findPledgeById(pledgeId));
+        release(pledge);
         return true;
     }
 
@@ -189,10 +275,6 @@ public class FundingPledgeService {
         PledgeView view = pledgeMapper.findView(pledgeId, memberId, LocalDateTime.now(clock));
         if (view == null) throw new FundingException(HttpStatus.NOT_FOUND, "후원을 찾을 수 없어요.");
         return view;
-    }
-
-    public boolean isTestPaymentEnabled() {
-        return testPaymentEnabled;
     }
 
     /** 리워드 → 버스 순서로 돌려준다 (잡을 때와 같은 순서) */

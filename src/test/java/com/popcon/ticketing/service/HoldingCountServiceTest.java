@@ -31,6 +31,7 @@ class HoldingCountServiceTest {
     @BeforeEach
     void setUp() {
         mapper = mock(TicketingBookingMapper.class);
+        when(mapper.findBookingMember(MEMBER)).thenReturn(new TicketingBookingMapper.BookingMember(MEMBER, "ACTIVE", true));
         contributors.clear();
     }
 

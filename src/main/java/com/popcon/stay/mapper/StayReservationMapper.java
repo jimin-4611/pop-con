@@ -21,7 +21,11 @@ import java.util.List;
 @Mapper
 public interface StayReservationMapper {
 
-    BookingMember findBookingMember(@Param("memberId") long memberId);
+    /** 회원 행을 잠그고(FOR UPDATE) 예약 가능 여부를 읽는다. 같은 회원의 동시 예약을 줄 세운다 */
+    BookingMember lockBookingMember(@Param("memberId") long memberId);
+
+    /** 아직 만료되지 않은 결제 대기(PENDING) 예약 수 */
+    int countPendingReservations(@Param("memberId") long memberId, @Param("now") LocalDateTime now);
 
     /** 공개 중이거나 끝나지 않은 행사인지 (행사 연결 확인) */
     int countVisibleEvent(@Param("eventId") long eventId);
@@ -43,6 +47,9 @@ public interface StayReservationMapper {
     int insertItems(@Param("stayReservationId") long stayReservationId, @Param("roomTypeId") long roomTypeId,
                     @Param("qty") int qty, @Param("nights") List<NightPrice> nights);
 
+    /** 본인 예약 (잠그지 않는다). 없거나 다른 회원의 예약이면 null */
+    StayReservation findReservation(@Param("stayReservationId") long stayReservationId, @Param("memberId") long memberId);
+
     /** 회원 범위로 예약 행을 잠근다 (FOR UPDATE). memberId가 null이면 회원 조건 없이 (만료 스케줄러) */
     StayReservation lockReservation(@Param("stayReservationId") long stayReservationId,
                                     @Param("memberId") Long memberId);
@@ -56,6 +63,7 @@ public interface StayReservationMapper {
     int close(@Param("stayReservationId") long stayReservationId, @Param("status") String status,
               @Param("now") LocalDateTime now);
 
+    /** 결제 시간이 지난 결제 대기 예약 (결제가 진행 중이거나 승인된 예약은 빼고) */
     List<Long> findExpiredIds(@Param("now") LocalDateTime now, @Param("limit") int limit);
 
     String findStayName(@Param("stayId") long stayId);

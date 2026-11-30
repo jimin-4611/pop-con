@@ -93,7 +93,7 @@
           FROM event e
          WHERE e.event_id IN
                <foreach collection="eventIds" item="id" open="(" separator="," close=")">#{id}</foreach>
-           AND (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/> OR e.status = 'ENDED')
+           AND <include refid="com.popcon.event.mapper.EventMapper.visibleOrEndedCondition"/>
     </select>
 
     <!-- 끝나지 않은 공개 행사 중 제목에 검색어가 들어간 것 -->
@@ -102,7 +102,8 @@
           FROM event e
          WHERE <include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/>
            AND e.end_date &gt;= #{today}
-           AND e.title LIKE CONCAT('%', #{keyword}, '%')
+           <bind name="keywordLike" value="@com.popcon.common.util.SqlLike@escape(keyword)"/>
+           AND e.title LIKE CONCAT('%', #{keywordLike}, '%') ESCAPE '!'
          ORDER BY e.start_date, e.event_id
          LIMIT #{limit}
     </select>

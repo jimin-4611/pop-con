@@ -18,9 +18,14 @@ import com.popcon.stay.dto.StayDtos.ReserveRequest;
 import com.popcon.stay.dto.StayDtos.ReviewRequest;
 import com.popcon.stay.mapper.StayMapper;
 import com.popcon.stay.mapper.StayReservationMapper;
+import com.popcon.orderpayment.domain.OrderPaymentType;
+import com.popcon.orderpayment.dto.OrderPaymentDtos.OrderPhase;
+import com.popcon.orderpayment.dto.OrderPaymentDtos.OrderSnapshot;
+import com.popcon.orderpayment.service.OrderPaymentLedger;
+import com.popcon.orderpayment.service.OrderPaymentLedger.RefundReason;
+import com.popcon.orderpayment.service.PayableOrder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -40,12 +45,14 @@ import java.util.List;
  *   <li>취소·만료는 예약 행을 먼저 잠그고(FOR UPDATE) 날짜 오름차순으로 재고를 돌려준다.</li>
  *   <li>알림은 NotificationService.notifyAfterCommit (커밋 후, 롤백되면 안 나감).</li>
  * </ul>
- * TODO(확인 필요): 결제. 결제 서버(payment-server)와 payment.order_type이 RESERVATION/TRANSFER만 받아서
- * 지금은 테스트 확정(confirmTestPayment)만 있다. order_type에 STAY가 생기면 PaymentServerClient.checkout("STAY", ...)으로 바꾼다.
- * TODO(확인 필요): 확정 예약 취소 시 환불 (결제가 붙은 뒤). 회원당 동시 결제 대기 예약 수 제한.
+ * 결제: 결제 서버(payment.order_type = STAY)가 예약 행을 잠그고 예약 상세 합계로 금액을 확인한 뒤 승인하고,
+ * 확정은 결제 결과 메시지(applyPaymentResult)로 한다. 결제가 진행 중이거나 승인된 결제 대기 예약은 만료·취소하지 않는다.
+ * 결제한 예약을 취소 기한 안에 취소하면 전액 환불 요청(payment_refund CANCEL)을 남긴다.
+ * 결제 서버가 없는 환경의 결제 건너뛰기(테스트)는 OrderPaymentService가 popcon.payment.allow-skip을 확인한 뒤 부른다.
+ * 회원당 동시 결제 대기 예약은 Policy.STAY_MAX_PENDING_PER_MEMBER건까지 (회원 행 잠금 → 재고 행 순서).
  */
 @Service
-public class StayBookingService {
+public class StayBookingService implements PayableOrder {
     private static final Logger log = LoggerFactory.getLogger(StayBookingService.class);
 
     static final String MY_LINK = "/popspot/?tab=my-stays";
@@ -54,22 +61,26 @@ public class StayBookingService {
     private final StayMapper stayMapper;
     private final StayReservationMapper mapper;
     private final NotificationService notifications;
+    private final OrderPaymentLedger payments;
 
-    /** 테스트 결제 확정을 허용할지. 실제 결제가 붙으면 운영에서는 false로 둔다 */
-    @Value("${popcon.stay.test-payment:true}")
-    boolean testPaymentEnabled = true;
-
-    public StayBookingService(StayMapper stayMapper, StayReservationMapper mapper, NotificationService notifications) {
+    public StayBookingService(StayMapper stayMapper, StayReservationMapper mapper, NotificationService notifications,
+                              OrderPaymentLedger payments) {
         this.stayMapper = stayMapper;
         this.mapper = mapper;
         this.notifications = notifications;
+        this.payments = payments;
+    }
+
+    @Override
+    public OrderPaymentType type() {
+        return OrderPaymentType.STAY;
     }
 
     @Transactional
     public ReservationResult reserve(long memberId, ReserveRequest request) {
         LocalDateTime now = now();
         LocalDate today = now.toLocalDate();
-        requireBookableMember(memberId);
+        requireBookableMember(memberId, now);
         if (request.stayId() == null || request.roomTypeId() == null) throw StayRules.bad("숙소와 객실을 골라 주세요.");
         Stay stay = stayMapper.findById(request.stayId());
         if (stay == null || !Stay.APPROVED.equals(stay.getStatus())) {
@@ -121,18 +132,66 @@ public class StayBookingService {
         return result(reservation, now);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public OrderSnapshot findOrder(long memberId, long stayReservationId) {
+        StayReservation reservation = mapper.findReservation(stayReservationId, memberId);
+        if (reservation == null) return null;
+        OrderPhase phase = switch (reservation.getStatus()) {
+            case StayReservation.PENDING -> OrderPhase.PENDING;
+            case StayReservation.CONFIRMED -> OrderPhase.PAID;
+            case StayReservation.EXPIRED -> OrderPhase.EXPIRED;
+            default -> OrderPhase.CANCELLED;
+        };
+        return new OrderSnapshot(phase, reservation.getStatus(), reservation.getTotalAmount(), reservation.getExpiresAt());
+    }
+
     /**
-     * 테스트 결제 확정. 결제 대기(PENDING)이고 결제 제한 시각 전이면 CONFIRMED.
-     * 이미 확정된 예약이면 그대로 돌려준다 (버튼 연타).
+     * 결제 결과 반영. 예약 행을 잠근 뒤 판단한다.
+     * 승인: PENDING이면 CONFIRMED (결제 중에는 만료하지 않으므로 결제 제한 시각은 보지 않는다).
+     * 거절: PENDING이면 재고를 날짜 오름차순으로 돌려주고 CANCELLED.
      */
+    @Override
     @Transactional
-    public ReservationResult confirmTestPayment(long memberId, long stayReservationId) {
-        if (!testPaymentEnabled) {
-            throw new StayException(HttpStatus.FORBIDDEN, "이 환경에서는 숙소 결제를 아직 쓸 수 없어요.");
+    public void applyPaymentResult(long stayReservationId, boolean approved) {
+        StayReservation reservation = mapper.lockReservation(stayReservationId, null);
+        if (reservation == null) {
+            log.error("[B-04] 결제 결과의 숙소 예약이 없음 stayReservationId={}", stayReservationId);
+            return;
         }
+        String status = reservation.getStatus();
+        if (!approved) {
+            if (StayReservation.PENDING.equals(status)) {
+                returnNights(stayReservationId);
+                mapper.close(stayReservationId, StayReservation.CANCELLED, now());
+                log.info("[B-04] 결제 실패로 숙소 예약 취소, 재고 반환 stayReservationId={}", stayReservationId);
+            }
+            return;
+        }
+        switch (status) {
+            case StayReservation.CONFIRMED ->
+                    log.info("[B-04] 이미 확정된 숙소 예약, 중복 메시지 무시 stayReservationId={}", stayReservationId);
+            case StayReservation.PENDING -> {
+                mapper.confirm(stayReservationId);
+                notifyConfirmed(reservation);
+            }
+            default -> {
+                // 결제 중에는 만료·취소하지 않으므로 여기 오면 데이터 불일치다. 돈은 돌려준다
+                if (payments.requestRefund(OrderPaymentType.STAY, List.of(stayReservationId), RefundReason.ORDER_VOID) > 0) {
+                    log.error("[B-04] 승인된 결제의 숙소 예약이 {} 상태. 환불 요청 stayReservationId={}", status,
+                            stayReservationId);
+                }
+            }
+        }
+    }
+
+    /** 결제 서버가 없는 환경의 결제 건너뛰기(테스트). 결제 대기이고 결제 제한 시각 전이면 CONFIRMED. 이미 확정이면 그대로 */
+    @Override
+    @Transactional
+    public void confirmWithoutPayment(long memberId, long stayReservationId) {
         LocalDateTime now = now();
         StayReservation reservation = lock(stayReservationId, memberId);
-        if (StayReservation.CONFIRMED.equals(reservation.getStatus())) return result(reservation, now);
+        if (StayReservation.CONFIRMED.equals(reservation.getStatus())) return;
         if (!StayReservation.PENDING.equals(reservation.getStatus())) {
             throw new StayException(HttpStatus.CONFLICT, "결제할 수 없는 예약이에요.");
         }
@@ -140,21 +199,25 @@ public class StayBookingService {
             throw new StayException(HttpStatus.CONFLICT, "결제 시간이 지났어요. 다시 예약해 주세요.");
         }
         mapper.confirm(stayReservationId);
-        reservation.setStatus(StayReservation.CONFIRMED);
-        reservation.setExpiresAt(null);
+        notifyConfirmed(reservation);
+    }
+
+    private void notifyConfirmed(StayReservation reservation) {
         String stayName = mapper.findStayName(reservation.getStayId());
         String period = period(reservation);
-        notifications.notifyAfterCommit(memberId, NotificationType.STAY, "숙소 예약이 확정됐어요",
+        notifications.notifyAfterCommit(reservation.getMemberId(), NotificationType.STAY, "숙소 예약이 확정됐어요",
                 stayName + " · " + period, MY_LINK);
         Long owner = mapper.findStayOwner(reservation.getStayId());
         if (owner != null) {
             notifications.notifyAfterCommit(owner, NotificationType.STAY, "새 숙소 예약이 들어왔어요",
                     stayName + " · " + period + " · " + reservation.getGuestCount() + "명", PARTNER_LINK);
         }
-        return result(reservation, now);
     }
 
-    /** 결제 대기 예약은 언제든, 확정 예약은 취소 기한까지 */
+    /**
+     * 결제 대기 예약은 언제든(결제가 진행 중이면 막는다), 확정 예약은 취소 기한까지.
+     * 결제한 확정 예약은 전액 환불 요청(payment_refund CANCEL)을 같은 트랜잭션에 남긴다.
+     */
     @Transactional
     public ReservationResult cancel(long memberId, long stayReservationId) {
         LocalDateTime now = now();
@@ -164,6 +227,9 @@ public class StayBookingService {
             throw new StayException(HttpStatus.CONFLICT, "이미 취소됐거나 만료된 예약이에요.");
         }
         boolean confirmed = StayReservation.CONFIRMED.equals(status);
+        if (!confirmed && payments.isPaymentActive(OrderPaymentType.STAY, stayReservationId)) {
+            throw new StayException(HttpStatus.CONFLICT, "결제를 처리하고 있어요. 잠시 뒤 다시 확인해 주세요.");
+        }
         if (confirmed && !StayRules.cancellable(reservation.getCheckInDate(), now.toLocalDate())) {
             throw new StayException(HttpStatus.CONFLICT,
                     "체크인 " + Policy.STAY_CANCEL_DEADLINE_DAYS + "일 전 날까지만 취소할 수 있어요.");
@@ -173,9 +239,11 @@ public class StayBookingService {
         reservation.setStatus(StayReservation.CANCELLED);
         reservation.setExpiresAt(null);
         if (confirmed) {
+            boolean refunded = payments.requestRefund(OrderPaymentType.STAY, List.of(stayReservationId),
+                    RefundReason.CANCEL) > 0;
             String stayName = mapper.findStayName(reservation.getStayId());
             notifications.notifyAfterCommit(memberId, NotificationType.STAY, "숙소 예약이 취소됐어요",
-                    stayName + " · " + period(reservation), MY_LINK);
+                    stayName + " · " + period(reservation) + (refunded ? " · 결제한 금액은 환불돼요." : ""), MY_LINK);
             Long owner = mapper.findStayOwner(reservation.getStayId());
             if (owner != null) {
                 notifications.notifyAfterCommit(owner, NotificationType.STAY, "숙소 예약이 취소됐어요",
@@ -185,12 +253,13 @@ public class StayBookingService {
         return result(reservation, now);
     }
 
-    /** [B-05] 결제 시간이 지난 결제 대기 예약을 만료시키고 재고를 돌려준다. 이미 처리됐으면 false */
+    /** [B-05] 결제 시간이 지난 결제 대기 예약을 만료시키고 재고를 돌려준다. 이미 처리됐거나 결제가 진행 중이면 false */
     @Transactional
     public boolean expire(long stayReservationId, LocalDateTime now) {
         StayReservation reservation = mapper.lockReservation(stayReservationId, null);
         if (reservation == null || !StayReservation.PENDING.equals(reservation.getStatus())
-                || reservation.getExpiresAt() == null || reservation.getExpiresAt().isAfter(now)) {
+                || reservation.getExpiresAt() == null || reservation.getExpiresAt().isAfter(now)
+                || payments.isPaymentActive(OrderPaymentType.STAY, stayReservationId)) {
             return false;
         }
         returnNights(stayReservationId);
@@ -233,7 +302,7 @@ public class StayBookingService {
         LocalDate today = now.toLocalDate();
         boolean pending = StayReservation.PENDING.equals(row.status());
         boolean confirmed = StayReservation.CONFIRMED.equals(row.status());
-        boolean payable = pending && testPaymentEnabled && row.expiresAt() != null && row.expiresAt().isAfter(now);
+        boolean payable = pending && row.expiresAt() != null && row.expiresAt().isAfter(now);
         boolean cancellable = (pending && row.expiresAt() != null && row.expiresAt().isAfter(now))
                 || (confirmed && StayRules.cancellable(row.checkInDate(), today));
         boolean reviewable = confirmed && !row.reviewed() && !today.isBefore(row.checkOutDate());
@@ -255,13 +324,18 @@ public class StayBookingService {
         }
     }
 
-    private void requireBookableMember(long memberId) {
-        BookingMember member = mapper.findBookingMember(memberId);
+    private void requireBookableMember(long memberId, LocalDateTime now) {
+        BookingMember member = mapper.lockBookingMember(memberId);
         if (member == null || !"ACTIVE".equals(member.status())) {
             throw new StayException(HttpStatus.FORBIDDEN, "지금은 숙소를 예약할 수 없는 계정이에요.");
         }
         if (!member.emailVerified()) {
             throw new StayException(HttpStatus.FORBIDDEN, "이메일 인증을 마치면 숙소를 예약할 수 있어요.");
+        }
+        // 한 계정이 결제하지 않는 예약을 반복해 재고를 모두 잡아 두지 못하게 (회원 행을 잠근 뒤 센다)
+        if (mapper.countPendingReservations(memberId, now) >= Policy.STAY_MAX_PENDING_PER_MEMBER) {
+            throw new StayException(HttpStatus.CONFLICT, "결제를 기다리는 숙소 예약이 " + Policy.STAY_MAX_PENDING_PER_MEMBER
+                    + "건 있어요. 먼저 결제하거나 취소해 주세요.");
         }
     }
 

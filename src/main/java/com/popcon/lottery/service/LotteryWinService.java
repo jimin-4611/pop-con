@@ -6,6 +6,7 @@ import com.popcon.lottery.mapper.LotteryMapper.EntryRow;
 import com.popcon.lottery.mapper.LotteryMapper.LotteryRow;
 import com.popcon.lottery.mapper.LotteryMapper.WinSeatRow;
 import com.popcon.notification.domain.NotificationType;
+import com.popcon.notification.service.EventLabel;
 import com.popcon.notification.service.NotificationService;
 import com.popcon.ticketing.dto.BookingDtos.HoldResponse;
 import com.popcon.ticketing.mapper.TicketingBookingMapper;
@@ -124,8 +125,10 @@ public class LotteryWinService {
             return true;
         }
         if (!end(entry, peek, true, now)) return false;
+        SaleTicketing ticketing = ticketingOf(entry);
         notifications.notifyAfterCommit(entry.memberId(), NotificationType.LOTTERY_RESULT, "당첨 결제 기한이 지났어요",
-                "결제 기한(" + Policy.LOTTERY_PAY_HOURS + "시간)이 지나 당첨이 취소되고 좌석이 반환됐어요.",
+                (ticketing == null ? "" : EventLabel.prefix(ticketing.title(), ticketing.roundNo()))
+                        + "결제 기한(" + Policy.LOTTERY_PAY_HOURS + "시간)이 지나 당첨이 취소되고 좌석이 반환됐어요.",
                 WaitlistLinks.MY_WAITLIST);
         log.info("[L-04] 당첨 결제 기한 초과 entryId={} memberId={}", entryId, entry.memberId());
         return true;

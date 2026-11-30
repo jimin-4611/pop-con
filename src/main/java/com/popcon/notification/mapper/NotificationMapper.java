@@ -14,6 +14,9 @@ public interface NotificationMapper {
 
     int insert(Notification notification);
 
+    /** 여러 행 INSERT. 만든 ID는 각 알림의 notificationId에 채운다 */
+    int insertAll(@Param("list") List<Notification> notifications);
+
     /** 최신순 한 페이지 */
     List<Notification> findByMember(@Param("memberId") long memberId, @Param("page") PageRequest page);
 

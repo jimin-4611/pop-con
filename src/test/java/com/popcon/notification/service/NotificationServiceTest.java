@@ -176,4 +176,44 @@ class NotificationServiceTest {
         assertThat(service.markRead(6L, 9L)).isFalse();
         verify(mapper, never()).markAllRead(anyLong(), any());
     }
+
+    /** 받는 사람이 많아도 회원마다 트랜잭션·INSERT를 열지 않는다: 커밋 뒤 트랜잭션 한 번, 여러 행 INSERT */
+    @Test
+    @SuppressWarnings("unchecked")
+    void 여러_회원_알림은_커밋_뒤_한_트랜잭션에서_묶어_저장한다() {
+        java.util.concurrent.atomic.AtomicLong ids = new java.util.concurrent.atomic.AtomicLong(100);
+        doAnswer(invocation -> {
+            List<Notification> rows = invocation.getArgument(0);
+            rows.forEach(n -> n.setNotificationId(ids.incrementAndGet()));
+            return rows.size();
+        }).when(mapper).insertAll(any());
+        List<NotificationService.Notice> notices = java.util.stream.LongStream.rangeClosed(1, 1200)
+                .mapToObj(member -> new NotificationService.Notice(member, NotificationType.LOTTERY_RESULT,
+                        "아쉽게도 당첨되지 않았어요", null, "/popspot/"))
+                .toList();
+
+        TransactionSynchronizationManager.initSynchronization();
+        service.notifyAllAfterCommit(notices);
+        verify(mapper, never()).insertAll(any());
+
+        for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+            sync.afterCommit();
+        }
+
+        ArgumentCaptor<List<Notification>> chunks = ArgumentCaptor.forClass(List.class);
+        verify(mapper, org.mockito.Mockito.times(3)).insertAll(chunks.capture());
+        assertThat(chunks.getAllValues()).extracting(List::size).containsExactly(500, 500, 200);
+        verify(txManager, org.mockito.Mockito.times(1)).getTransaction(any());
+        verify(mapper, never()).insert(any());
+        verify(events, org.mockito.Mockito.times(1200)).publishEvent(any(NotificationCreatedEvent.class));
+    }
+
+    @Test
+    void 여러_회원_알림도_링크가_사이트_밖이면_아무것도_남기지_않는다() {
+        assertThatThrownBy(() -> service.notifyAllAfterCommit(List.of(
+                new NotificationService.Notice(1L, NotificationType.LOTTERY_RESULT, "제목", null, "/popspot/"),
+                new NotificationService.Notice(2L, NotificationType.LOTTERY_RESULT, "제목", null, "https://evil.example"))))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(mapper, never()).insertAll(any());
+    }
 }

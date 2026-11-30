@@ -14,11 +14,14 @@ import java.util.List;
 @Mapper
 public interface TicketbookMapper {
 
-    /** 행사 1건 = 티켓북 한 칸. 공연 시각이 없으면 행사 시작일 0시 / 종료일 다음날 0시로 본다 (03 파일 규칙) */
+    /**
+     * 행사 1건 = 티켓북 한 칸. 공연 시각이 없으면 행사 시작일 0시 / 종료일 다음날 0시로 본다 (03 파일 규칙).
+     * 회차로 나눠 파는 행사는 회차(행사 행)마다 한 칸이고 roundNo가 그 회차 번호다 (단일 공연은 null).
+     */
     record EntryRow(long eventId, String title, String category, String genreName, String posterUrl,
                     String venueName, String regionName, LocalDateTime showStartsAt, LocalDateTime showEndsAt,
                     int ticketCount, int usedCount, long totalPrice, long firstTicketId, LocalDateTime firstUsedAt,
-                    String seatNames) {}
+                    String seatNames, Integer roundNo) {}
 
     /** viewing_record (source = TICKET) */
     record RecordRow(long recordId, long eventId, Integer rating, String memo, LocalDateTime viewedAt) {}

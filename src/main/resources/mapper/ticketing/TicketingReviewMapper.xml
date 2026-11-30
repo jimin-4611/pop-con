@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.popcon.ticketing.mapper.TicketingReviewMapper">
     <sql id="reviewScope">
-        e.source = 'INTERNAL' AND e.sale_type = 'SEAT' AND e.status = #{status}
+        e.source = 'INTERNAL' AND e.sale_type = 'SEAT' AND e.status = #{status} AND e.parent_event_id IS NULL
     </sql>
 
     <select id="findPage" resultType="com.popcon.ticketing.dto.TicketingReviewRow">
@@ -11,7 +11,8 @@
                e.start_date, e.end_date, t.booking_opens_at, t.booking_closes_at,
                e.min_price, e.max_price, t.max_per_member,
                (SELECT COUNT(*) FROM layout_seat s WHERE s.layout_id = t.seat_layout_id) AS seat_count,
-               e.created_at, e.approved_at, e.reject_reason
+               e.created_at, e.approved_at, e.reject_reason,
+               (SELECT COUNT(*) FROM event_schedule s WHERE s.event_id = e.event_id) AS round_count
           FROM ticketing t
           JOIN event e ON e.event_id = t.event_id
           LEFT JOIN member m ON m.member_id = e.owner_member_id
@@ -28,7 +29,14 @@
 
     <sql id="pendingScope">
         e.event_id = #{eventId} AND e.source = 'INTERNAL' AND e.sale_type = 'SEAT' AND e.status = 'PENDING'
+        AND e.parent_event_id IS NULL
         AND EXISTS (SELECT 1 FROM ticketing t WHERE t.event_id = e.event_id)
+    </sql>
+
+    <!-- [P][T] 대표 행사(1회차)를 승인·반려한 같은 트랜잭션에서 2회차부터의 회차 행사도 같은 상태로 바꾼다.
+         TODO(확인 필요): 회차별 승인·숨김은 없다 (신고 숨김도 대표와 함께, ReportMapper.hideRounds) -->
+    <sql id="pendingRounds">
+        e.parent_event_id = #{eventId} AND e.status = 'PENDING'
     </sql>
 
     <update id="approve">
@@ -39,5 +47,15 @@
     <update id="reject">
         UPDATE event e SET e.status = 'REJECTED', e.reject_reason = #{reason}, e.approved_at = NULL
          WHERE <include refid="pendingScope"/>
+    </update>
+
+    <update id="approveRounds">
+        UPDATE event e SET e.status = 'APPROVED', e.approved_at = #{approvedAt}, e.reject_reason = NULL
+         WHERE <include refid="pendingRounds"/>
+    </update>
+
+    <update id="rejectRounds">
+        UPDATE event e SET e.status = 'REJECTED', e.reject_reason = #{reason}, e.approved_at = NULL
+         WHERE <include refid="pendingRounds"/>
     </update>
 </mapper>

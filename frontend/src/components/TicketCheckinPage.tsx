@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Camera, CameraOff, CheckCircle2, ScanLine, XCircle } from 'lucide-react';
 import { checkinTicket, fetchCheckinSummary, formatServerTime, type CheckinResult, type CheckinSummary } from '../api/myTicketing';
+import { featureOffMessage, isEndpointMissing } from '../api/http';
 
 /**
  * [T-16] 관계자 검표 화면 (휴대폰 브라우저 카메라). QR을 읽어 서버에 보내면 서버가 판정한다.
@@ -53,12 +54,18 @@ export function TicketCheckinPage({ ticketingId, onBack }: { ticketingId: string
   const [busy, setBusy] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const lastCode = useRef({ code: '', at: 0 });
+  // 검표할 때마다 입장 수가 바뀌는데, 그걸 submit의 의존값으로 두면 카메라가 매번 꺼졌다 켜진다. 최신 값은 ref로 읽는다
+  const summaryRef = useRef(summary);
+  summaryRef.current = summary;
   const camera = cameraSupported();
 
   useEffect(() => {
     const controller = new AbortController();
     fetchCheckinSummary(ticketingId, controller.signal).then(setSummary)
-      .catch(e => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '검표 정보를 불러오지 못했어요.'); });
+      .catch(e => {
+        if (controller.signal.aborted) return;
+        setError(isEndpointMissing(e) ? featureOffMessage('검표') : e instanceof Error ? e.message : '검표 정보를 불러오지 못했어요.');
+      });
     return () => controller.abort();
   }, [ticketingId]);
 
@@ -77,11 +84,11 @@ export function TicketCheckinPage({ ticketingId, onBack }: { ticketingId: string
       navigator.vibrate?.(next.ok ? 80 : [60, 60, 60]);
     } catch (e) {
       setResult({ ok: false, reason: e instanceof Error ? e.message : '검표하지 못했어요.', ticketId: null, seatName: null,
-        holderNickname: null, usedAt: null, issued: summary?.issued ?? 0, used: summary?.used ?? 0 });
+        holderNickname: null, usedAt: null, issued: summaryRef.current?.issued ?? 0, used: summaryRef.current?.used ?? 0 });
     } finally {
       setBusy(false);
     }
-  }, [ticketingId, summary]);
+  }, [ticketingId]);
 
   useEffect(() => {
     if (!scanning || !camera) return;

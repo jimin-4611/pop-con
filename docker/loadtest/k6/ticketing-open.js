@@ -41,6 +41,7 @@ const waitingRoomSeconds = new Trend('waiting_room_seconds');
 const holdToConfirmSeconds = new Trend('payment_to_confirm_seconds');
 const holdSuccess = new Counter('hold_success');
 const holdConflict = new Counter('hold_conflict');
+const holdSuggestionUsed = new Counter('hold_suggestion_used');
 const soldOut = new Counter('sold_out_users');
 const holdGaveUp = new Counter('hold_gave_up');
 const holdRateLimited = new Counter('hold_rate_limited');
@@ -162,22 +163,34 @@ export default function (data) {
   // 3. 좌석 선점: 좌석을 고르고(random/hot), 다른 사람이 먼저 잡으면(409) 남은 좌석을 다시 보고 고른다
   let hold = null;
   let attempts = 0;
+  // 409 응답이 권한 대체 좌석. 화면처럼 있으면 전체 좌석을 다시 받지 않고 그 좌석으로 다시 누른다
+  let suggested = null;
   while (attempts < MAX_HOLD_ATTEMPTS && !hold) {
-    const seats = get(`/api/ticketing/${TICKETING_ID}/seats`, 'seats');
-    if (seats.status !== 200) break;
-    const available = seats.json().filter((s) => s.status === 'AVAILABLE').map((s) => s.seatId);
-    if (available.length === 0) {
-      soldOut.add(1);
-      holdAttempts.add(attempts);
-      return;
+    let pick = suggested;
+    if (!pick) {
+      const seats = get(`/api/ticketing/${TICKETING_ID}/seats`, 'seats');
+      if (seats.status !== 200) break;
+      const available = seats.json().filter((s) => s.status === 'AVAILABLE').map((s) => s.seatId);
+      if (available.length === 0) {
+        soldOut.add(1);
+        holdAttempts.add(attempts);
+        return;
+      }
+      pick = pickSeats(available, data.rank);
     }
+    suggested = null;
     attempts++;
-    const r = post(`/api/ticketing/${TICKETING_ID}/holds`, { seatIds: pickSeats(available, data.rank) }, 'hold');
+    const r = post(`/api/ticketing/${TICKETING_ID}/holds`, { seatIds: pick }, 'hold');
     if (r.status === 200) {
       hold = r.json();
       holdSuccess.add(1);
     } else if (r.status === 409) {
       holdConflict.add(1);
+      const next = r.json('suggestedSeatIds');
+      if (Array.isArray(next) && next.length === pick.length) {
+        suggested = next;
+        holdSuggestionUsed.add(1);
+      }
       sleep(0.3 + Math.random() * 0.7); // 사람이 다른 자리를 다시 고르는 시간
     } else if (r.status === 429) {
       // 회원 선점 제한(10초 5회)에 걸림 → 제한 창이 지나길 기다린다 (재시도 횟수에는 안 셈)

@@ -53,7 +53,7 @@ class WaitlistServiceTest {
         service = new WaitlistService(mapper, bookingMapper, holdingCounter);
         LocalDateTime now = LocalDateTime.now(Policy.ZONE);
         when(mapper.findTicketing(TICKETING)).thenReturn(new SaleTicketing(TICKETING, EVENT, LAYOUT, "뮤지컬",
-                "APPROVED", now.minusDays(1), now.plusDays(1), 4, OWNER, now.plusDays(10)));
+                "APPROVED", now.minusDays(1), now.plusDays(1), 4, OWNER, now.plusDays(10), 2));
         when(mapper.findMemberGate(MEMBER)).thenReturn(new MemberGate(MEMBER, "ACTIVE", true, null));
         when(mapper.findTierCounts(LAYOUT)).thenReturn(List.of(new TierCount(50000, 10, 0, 0, 1),
                 new TierCount(30000, 10, 0, 2, 0)));
@@ -71,6 +71,7 @@ class WaitlistServiceTest {
         var view = service.join(TICKETING, MEMBER, new JoinRequest(2, List.of(50000)));
 
         assertThat(view.waitlistId()).isEqualTo(55L);
+        assertThat(view.roundNo()).isEqualTo(2); // [P][T] 신청 직후 응답에도 회차 번호
         verify(bookingMapper).lockMember(MEMBER);
         verify(mapper).insertGrades(55L, List.of(50000));
     }

@@ -14,8 +14,8 @@ public interface RefundMapper {
     record RefundRow(long refundId, String orderType, long orderId, int amount, int attemptCount, String pgTid,
                      LocalDateTime orderCreatedAt) {}
 
-    /** 처리 대기 환불. 결제 서버를 여러 대 띄워도 같은 건을 동시에 집지 않게 SKIP LOCKED */
-    List<RefundRow> lockRequested(@Param("limit") int limit);
+    /** 처리 대기 환불 (refund_id가 afterId보다 큰 것부터). 결제 서버를 여러 대 띄워도 같은 건을 동시에 집지 않게 SKIP LOCKED */
+    List<RefundRow> lockRequested(@Param("afterId") long afterId, @Param("limit") int limit);
 
     int markDone(@Param("refundId") long refundId, @Param("pgCancelTid") String pgCancelTid);
 

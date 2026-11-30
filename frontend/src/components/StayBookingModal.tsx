@@ -3,15 +3,23 @@ import { BedDouble, CheckCircle2, Clock, Loader2, MapPin, Phone, Star, Users, X 
 import { ApiError } from '../api/http';
 import {
   AvailabilityResponse, Page, ReservationResult, STAY_TYPE_LABEL, StayDetail, StayReview, addDays,
-  cancelStayReservation, dateTime, errorText, fetchAvailability, fetchStay, fetchStayReviews, payStayReservation,
+  cancelStayReservation, dateTime, errorText, fetchAvailability, fetchStay, fetchStayReviews,
   reserveStay, secondsLeft, seoulToday, won,
 } from '../api/sellerStay';
+import type { OrderPaymentStatus } from '../api/orderPayment';
+import { OrderPaymentPanel } from './OrderPaymentPanel';
 
 /**
- * [B-03] 숙소 상세·빈방, [B-04] 예약 → 결제(테스트 확정).
+ * [B-03] 숙소 상세·빈방, [B-04] 예약 → 결제(결제 서버, 토스 테스트 모드 또는 모의 PG).
  * 금액·빈방·결제 시간은 모두 서버 값이다. 화면은 고른 값만 보내고, 남은 시간은 서버가 준 만료 시각으로 센다.
- * TODO(확인 필요): 결제 서버에 숙소 주문(STAY)이 생기면 토스 결제창으로 바꾼다. 지금은 테스트 확정 버튼.
  */
+
+/** 결제 결과(OrderPaymentStatus.displayStatus)별 안내. 확정은 완료 화면으로 바뀐다 */
+const STAY_RESULT_TEXT: Record<string, string> = {
+  FAILED: '결제가 승인되지 않아 예약이 취소됐어요. 객실은 반환됐어요.',
+  EXPIRED: '결제 시간이 지나 예약이 취소됐어요. 다시 예약해 주세요.',
+  CANCELLED: '예약이 취소됐어요. 결제한 금액은 자동으로 환불돼요.',
+};
 
 const MAX_ROOMS = 4; // 서버 Policy.STAY_MAX_ROOMS와 같은 값 (판정은 서버)
 const input = 'w-full rounded-xl border-2 border-stone-300 focus:border-stone-900 outline-none px-3 py-2 text-sm bg-white';
@@ -100,18 +108,14 @@ export function StayBookingModal({ stayId, eventId, onClose }: { stayId: number;
     }
   }
 
-  async function pay() {
-    if (!result || busy) return;
-    setBusy(true);
-    setMessage('');
-    try {
-      setResult(await payStayReservation(result.stayReservationId));
+  function settled(status: OrderPaymentStatus) {
+    if (status.displayStatus === 'CONFIRMED') {
       setStep('done');
-    } catch (e) {
-      setMessage(errorText(e));
-    } finally {
-      setBusy(false);
+      return;
     }
+    setResult(null);
+    setStep('select');
+    setMessage(STAY_RESULT_TEXT[status.displayStatus] ?? '');
   }
 
   async function cancelPending() {
@@ -258,13 +262,10 @@ export function StayBookingModal({ stayId, eventId, onClose }: { stayId: number;
                 객실을 잡아 두었어요. {left > 0 ? `${minutes}:${seconds} 안에 결제해 주세요.` : '결제 시간이 지났어요.'}
               </div>
               <div className="flex justify-between text-sm"><span className="text-stone-500">결제 금액</span><span className="font-black">{won(result.totalAmount)}</span></div>
-              <p className="text-[11px] text-stone-500">실제 결제는 아직 연결 전이라 테스트 결제로 예약을 확정해요.</p>
-              <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => void cancelPending()} disabled={busy}
-                  className="py-2.5 rounded-xl border-2 border-stone-300 text-sm font-bold cursor-pointer disabled:opacity-40">예약 취소</button>
-                <button type="button" onClick={() => void pay()} disabled={busy || left <= 0}
-                  className="py-2.5 rounded-xl bg-amber-400 border-2 border-stone-900 text-sm font-black cursor-pointer disabled:opacity-40">테스트 결제로 확정</button>
-              </div>
+              <OrderPaymentPanel kind="stay" orderId={result.stayReservationId} amount={result.totalAmount}
+                expired={left <= 0} onSettled={settled} />
+              <button type="button" onClick={() => void cancelPending()} disabled={busy}
+                className="w-full py-2 rounded-xl border-2 border-stone-300 text-sm font-bold cursor-pointer disabled:opacity-40">예약 취소</button>
             </section>
           )}
 

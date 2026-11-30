@@ -2,41 +2,50 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.popcon.event.mapper.EventScheduleMapper">
 
-    <!-- 컬럼 순서 = EventScheduleRow 생성자 순서. 판매 중지(STOPPED) 권종은 남은 수량에서 뺀다 -->
+    <!-- 컬럼 순서 = EventScheduleRow 생성자 순서. 판매 중지(STOPPED) 권종은 남은 수량에서 뺀다.
+         [P][T] 지정석 회차는 그 회차 티켓팅의 판매 마감(sale_closes_at)까지만 예매할 수 있다 -->
     <select id="findByEventId" resultType="com.popcon.event.dto.EventScheduleRow">
         SELECT s.schedule_id, s.round_no, s.starts_at, s.ends_at, s.status, s.ticketing_id,
                CAST(SUM(t.total_qty) AS SIGNED) AS capacity,
-               CAST(SUM(CASE WHEN t.status = 'ON_SALE'
-                             THEN t.total_qty - t.sold_qty - t.held_qty - t.offered_qty ELSE 0 END) AS SIGNED) AS remaining
+               CAST(SUM(CASE WHEN t.status = 'ON_SALE' THEN t.total_qty - t.sold_qty - t.held_qty - t.offered_qty
+                             WHEN t.ticket_type_id IS NOT NULL THEN 0 END) AS SIGNED) AS remaining,
+               tg.booking_closes_at AS sale_closes_at
           FROM event_schedule s
           LEFT JOIN entry_ticket_type t ON t.schedule_id = s.schedule_id
+          LEFT JOIN ticketing tg ON tg.ticketing_id = s.ticketing_id
          WHERE s.event_id = #{eventId}
-         GROUP BY s.schedule_id, s.round_no, s.starts_at, s.ends_at, s.status, s.ticketing_id
+         GROUP BY s.schedule_id, s.round_no, s.starts_at, s.ends_at, s.status, s.ticketing_id, tg.booking_closes_at
          ORDER BY s.starts_at ASC, s.round_no ASC
     </select>
 
+    <!-- [P][T] 회차 행사면 판매 중이거나 오픈 예정인 회차 중 가장 앞 회차 -->
     <select id="findOpenTicketingId" resultType="long">
         SELECT t.ticketing_id
           FROM ticketing t
           JOIN event e ON e.event_id = t.event_id
-         WHERE t.event_id = #{eventId}
+          LEFT JOIN event_schedule s ON s.ticketing_id = t.ticketing_id
+         WHERE (e.event_id = #{eventId} OR e.parent_event_id = #{eventId})
            AND e.status = 'APPROVED'
            AND e.sale_type = 'SEAT'
            AND t.booking_closes_at &gt; #{now}
+         ORDER BY s.round_no IS NULL, s.round_no, t.ticketing_id
          LIMIT 1
     </select>
 
     <!--
         회차가 등록된 티켓팅은 그날 시작하는 회차가 있을 때만,
         회차가 없는 티켓팅(행사 1건 = 공연 1회)은 행사 기간에 그날이 들어갈 때 예매할 수 있다고 본다.
-        TODO(확인 필요): 회차별 판매(schedule_id 단위 티켓팅)가 생기면 회차 시작 전까지만으로 바꾼다.
+        [P][T] 회차마다 티켓팅이 따로라 회차 행(s.ticketing_id)으로 그 회차 티켓팅을 잇고, 행사 ID·제목은 대표(1회차)로 준다.
+        티켓팅 없이 행사에만 걸린 예전 회차 행(ticketing_id NULL)도 그대로 잇는다.
     -->
     <select id="findBookableOn" resultType="com.popcon.event.dto.BookableTicketingRow">
-        SELECT e.event_id, e.title, t.ticketing_id, s.schedule_id, s.starts_at
+        SELECT COALESCE(h.event_id, e.event_id) AS event_id, COALESCE(h.title, e.title) AS title,
+               t.ticketing_id, s.schedule_id, s.starts_at, s.round_no
           FROM ticketing t
           JOIN event e ON e.event_id = t.event_id
+          LEFT JOIN event h ON h.event_id = e.parent_event_id
           LEFT JOIN event_schedule s
-                 ON s.event_id = e.event_id
+                 ON (s.ticketing_id = t.ticketing_id OR (s.ticketing_id IS NULL AND s.event_id = e.event_id))
                 AND s.status = 'SCHEDULED'
                 AND s.starts_at &gt;= #{dayStart}
                 AND s.starts_at &lt; #{dayEnd}
@@ -45,7 +54,8 @@
            AND e.sale_type = 'SEAT'
            AND t.booking_closes_at &gt; #{now}
            AND (s.schedule_id IS NOT NULL
-                OR (NOT EXISTS (SELECT 1 FROM event_schedule s2 WHERE s2.event_id = e.event_id)
+                OR (NOT EXISTS (SELECT 1 FROM event_schedule s2
+                                 WHERE s2.ticketing_id = t.ticketing_id OR s2.event_id = e.event_id)
                     AND e.start_date &lt;= #{date}
                     AND e.end_date &gt;= #{date}))
          ORDER BY COALESCE(s.starts_at, t.booking_opens_at) ASC, e.event_id ASC

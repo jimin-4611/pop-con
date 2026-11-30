@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 
 /**
- * [T-07][T-21] 결제 승인 흐름 (예매·양도 공통).
+ * [T-07][T-21][F][B-04][P] 결제 승인 흐름 (예매·양도·펀딩 후원·숙소 예약·입장권 공통).
  * 0) 결제 준비: 주문 키·금액을 화면에 알려 준다 (토스는 이 값으로 결제창을 열고, 인증이 끝나면 paymentKey를 돌려준다)
  * 1) REQUESTED 기록 커밋 → 2) PG 승인 요청(트랜잭션 밖) → 3) 결과 + 아웃박스 커밋.
  * 2)에서 응답을 못 받거나 3) 전에 서버가 꺼지면, 재확인 스케줄러가 주문 키로 PG에 결과를 다시 묻는다.
@@ -46,19 +46,18 @@ public class PaymentService {
     public record Checkout(String provider, String clientKey, String orderKey, int amount, String orderName,
                            String paymentStatus) {}
 
-    public Checkout checkout(String orderType, long orderId, long memberId) {
+    public Checkout checkout(OrderType orderType, long orderId, long memberId) {
         PaymentWriter.Prepared prepared = writer.prepare(orderType, orderId, memberId);
         PaymentWriter.Order order = prepared.order();
-        String orderName = PaymentWriter.TRANSFER.equals(orderType) ? "POP-CON 티켓 양도" : "POP-CON 좌석 예매";
-        return new Checkout(pgClient.provider(), pgClient.clientKey(), order.orderKey(), order.amount(), orderName,
-                prepared.existing() == null ? null : prepared.existing().status());
+        return new Checkout(pgClient.provider(), pgClient.clientKey(), order.orderKey(), order.amount(),
+                orderType.orderName(), prepared.existing() == null ? null : prepared.existing().status());
     }
 
     /**
      * [T-07] 테스트 환경 전용 결제 건너뛰기. PG를 부르지 않고 승인으로 기록한다.
      * 승인 결과는 일반 결제와 같은 아웃박스 메시지로 나가므로 메인 앱의 예매 확정 흐름은 그대로다.
      */
-    public String skip(String orderType, long orderId, long memberId) {
+    public String skip(OrderType orderType, long orderId, long memberId) {
         if (!allowSkip) {
             throw new PaymentException(HttpStatus.FORBIDDEN, "이 환경에서는 결제를 건너뛸 수 없어요.");
         }
@@ -73,9 +72,9 @@ public class PaymentService {
     }
 
     /** @return 지금의 결제 상태 (REQUESTED / UNKNOWN / APPROVED / FAILED) */
-    public String pay(String orderType, long orderId, long memberId, String paymentKey, String orderKey, Integer amount) {
+    public String pay(OrderType orderType, long orderId, long memberId, String paymentKey, String orderKey, Integer amount) {
         boolean noKey = paymentKey == null || paymentKey.isBlank();
-        if (pgClient.requiresPaymentKey() && noKey && paymentMapper.findPayment(orderType, orderId) == null) {
+        if (pgClient.requiresPaymentKey() && noKey && paymentMapper.findPayment(orderType.name(), orderId) == null) {
             throw new PaymentException(HttpStatus.BAD_REQUEST, "결제창에서 결제를 마친 뒤 승인할 수 있어요.");
         }
         // payment.pg_tid가 VARCHAR(64)라 더 긴 결제 키는 저장할 수 없다

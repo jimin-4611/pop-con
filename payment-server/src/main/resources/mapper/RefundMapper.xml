@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<!-- [T-10][T-21] 레코드 생성자 순서대로 컬럼을 고른다 -->
+<!-- [T-10][T-21][F][B-04][P] 레코드 생성자 순서대로 컬럼을 고른다 -->
 <mapper namespace="com.popcon.payment.mapper.RefundMapper">
 
     <select id="lockRequested" resultType="com.popcon.payment.mapper.RefundMapper$RefundRow">
         SELECT r.refund_id, p.order_type, p.order_id, r.amount, r.attempt_count, p.pg_tid,
                CASE p.order_type
                    WHEN 'TRANSFER' THEN (SELECT t.created_at FROM ticket_transfer t WHERE t.transfer_id = p.order_id)
+                   WHEN 'FUNDING' THEN (SELECT fp.created_at FROM funding_pledge fp WHERE fp.pledge_id = p.order_id)
+                   WHEN 'STAY' THEN (SELECT sr.created_at FROM stay_reservation sr WHERE sr.stay_reservation_id = p.order_id)
+                   WHEN 'ENTRY' THEN (SELECT eh.created_at FROM entry_hold eh WHERE eh.hold_id = p.order_id)
                    ELSE (SELECT rv.created_at FROM reservation rv WHERE rv.reservation_id = p.order_id)
                END AS order_created_at
           FROM payment_refund r
           JOIN payment p ON p.payment_id = r.payment_id
-         WHERE r.status = 'REQUESTED'
+         WHERE r.status = 'REQUESTED' AND r.refund_id &gt; #{afterId}
          ORDER BY r.refund_id
          LIMIT #{limit}
            FOR UPDATE OF r SKIP LOCKED

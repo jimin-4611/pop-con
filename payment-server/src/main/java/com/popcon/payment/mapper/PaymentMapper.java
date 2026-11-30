@@ -6,7 +6,7 @@ import org.apache.ibatis.annotations.Param;
 import java.time.LocalDateTime;
 import java.util.List;
 
-/** [T-07][T-21] 주문(예매·양도) 확인과 결제 승인 기록 */
+/** [T-07][T-21][F][B-04][P] 주문(예매·양도·펀딩 후원·숙소 예약·입장권) 확인과 결제 승인 기록 */
 @Mapper
 public interface PaymentMapper {
 
@@ -14,6 +14,14 @@ public interface PaymentMapper {
 
     record TransferRow(long transferId, long recipientMemberId, int price, String status, LocalDateTime expiresAt,
                        LocalDateTime createdAt) {}
+
+    /**
+     * [F][B-04][P] 수량을 잡아 둔 주문 (펀딩 후원·숙소 예약·입장권 선점).
+     * pending: 결제 대기 상태인지 / amount: 주문에 저장된 금액 / recomputedAmount: 상세 행으로 다시 계산한 금액 /
+     * saleOpen: 지금 결제를 받아도 되는지 (펀딩은 모집 중일 때만)
+     */
+    record HeldOrderRow(long orderId, long memberId, String status, boolean pending, int amount, int recomputedAmount,
+                        LocalDateTime expiresAt, boolean saleOpen, LocalDateTime createdAt) {}
 
     /**
      * pgTid: PG 거래 ID (토스는 paymentKey, 승인 요청 때 먼저 남긴다) /
@@ -27,6 +35,15 @@ public interface PaymentMapper {
 
     /** [T-21] 양도 결제 시작과 메인 앱의 양도 만료·철회가 겹치지 않게 양도 행을 잠근다 */
     TransferRow lockTransfer(@Param("transferId") long transferId);
+
+    /** [F] 후원 행만 잠근다 (펀딩 행은 잠그지 않고 읽기만 해서 메인 앱의 펀딩 → 후원 잠금 순서와 겹치지 않는다) */
+    HeldOrderRow lockFundingPledge(@Param("orderId") long orderId, @Param("now") LocalDateTime now);
+
+    /** [B-04] 금액은 예약 상세(1박 가격 × 객실 수) 합계로 다시 계산한다 */
+    HeldOrderRow lockStayReservation(@Param("orderId") long orderId);
+
+    /** [P] 금액은 매수 × 구매 당시 1매 가격 */
+    HeldOrderRow lockEntryHold(@Param("orderId") long orderId);
 
     /** 금액은 화면 값이 아니라 예매 상세(구매 당시 좌석 가격)로 다시 계산한다 */
     int sumPendingItemAmount(@Param("orderId") long orderId);

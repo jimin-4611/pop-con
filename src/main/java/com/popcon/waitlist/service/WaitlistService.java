@@ -151,7 +151,8 @@ public class WaitlistService {
                 row.ticketingId(), row.title(), row.venue(), row.showStartsAt(), row.qty(),
                 grades.getOrDefault(row.waitlistId(), List.of()), row.status(),
                 "WAITING".equals(row.status()) ? mapper.countAhead(row.eventId(), row.waitlistId()) + 1 : null,
-                row.createdAt(), row.closedAt(), offers.getOrDefault(row.waitlistId(), List.of()))).toList();
+                row.createdAt(), row.closedAt(), offers.getOrDefault(row.waitlistId(), List.of()),
+                row.roundNo())).toList();
         return new MyWaitlists(now(), list);
     }
 
@@ -215,7 +216,8 @@ public class WaitlistService {
                 .map(WaitlistService::toOffer).toList();
         Integer rank = "WAITING".equals(row.status()) ? mapper.countAhead(row.eventId(), row.waitlistId()) + 1 : null;
         return new MyWaitlist(row.waitlistId(), row.eventId(), ticketing.ticketingId(), ticketing.title(), null,
-                ticketing.showStartsAt(), row.qty(), prices, row.status(), rank, row.createdAt(), null, offers);
+                ticketing.showStartsAt(), row.qty(), prices, row.status(), rank, row.createdAt(), null, offers,
+                ticketing.roundNo());
     }
 
     private static Offer toOffer(OfferView view) {

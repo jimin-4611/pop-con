@@ -17,7 +17,8 @@ public interface GroupBookingMapper {
                     String status, LocalDateTime expiresAt, LocalDateTime createdAt, LocalDateTime closedAt) {}
 
     /** 화면용 머리글 (티켓팅 ID, 행사 제목) */
-    record GroupHeader(long groupBookingId, long ticketingId, String eventTitle) {}
+    /** roundNo: [P][T] 회차 번호 (회차가 없는 단일 공연이면 null) */
+    record GroupHeader(long groupBookingId, long ticketingId, String eventTitle, Integer roundNo) {}
 
     /** 참여자. 방장 먼저, 그다음 참여 순서 */
     record MemberRow(long memberId, String nickname, String role, String status, Long seatId, String seatName,

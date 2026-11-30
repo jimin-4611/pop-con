@@ -1,5 +1,7 @@
 package com.popcon.entry.dto;
 
+import com.popcon.upload.domain.ImageUrls;
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -72,7 +74,7 @@ public final class EntryInserts {
         public String getCategory() { return category; }
         public String getDescription() { return description; }
         public String getPosterUrl() { return posterUrl; }
-        public String getPosterSource() { return posterUrl == null ? "NONE" : "API_URL"; }
+        public String getPosterSource() { return ImageUrls.posterSource(posterUrl); }
         public LocalDate getStartDate() { return startDate; }
         public LocalDate getEndDate() { return endDate; }
         public int getPrice() { return price; }

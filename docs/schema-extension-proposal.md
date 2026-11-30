@@ -107,12 +107,36 @@ AGENTS.md 0장 5번(스키마는 담당자 한 명이 바꾼다)에 따라 검�
 | `stay_reservation_item` | 예약 상세 (객실 유형·날짜별) |
 | `stay_review` | 숙소 리뷰 (예약당 1건) |
 
-## 기존 테이블 변경 제안 (이 파일에는 넣지 않음)
+## [결제] 주문 유형 추가 (04 파일 맨 끝 "[결제] 주문 유형 추가" 구역에 넣음)
 
-| 대상 | 제안 | 이유 |
+| 대상 | 변경 | 이유 |
 |---|---|---|
-| `payment.order_type` (`chk_payment_order_type`) | `ENTRY`, `FUNDING`, `STAY` 추가 | 입장권·펀딩·숙소도 PG 테스트 결제를 쓰려면 필요. 결제 서버(payment-server)도 함께 고쳐야 해서 담당자 결정 필요 |
-| `payment_refund.reason` | 펀딩 실패·숙소 취소 사유 추가 | 같은 이유 |
+| `payment.order_type` (`chk_payment_order_type`) | `FUNDING`, `STAY`, `ENTRY` 추가. `order_id`는 각각 `funding_pledge.pledge_id`, `stay_reservation.stay_reservation_id`, `entry_hold.hold_id` | 펀딩 후원·숙소 예약·입장권도 예매처럼 결제 서버(payment-server)로 PG 테스트 결제를 한다. 결제 서버가 주문 행에서 금액을 다시 계산하고 본인·결제 대기·기한을 확인한 뒤 승인한다 |
+| `payment_outbox.event_type` | 주석에 `FUNDING_PAYMENT_RESULT`, `STAY_PAYMENT_RESULT`, `ENTRY_PAYMENT_RESULT` 추가 (CHECK 없음) | `uk_outbox_order_type (order_id, event_type)`이라 주문 종류마다 종류 값이 달라야 같은 ID의 예매·후원 결과가 겹치지 않는다 |
+| `payment_refund.reason` (`chk_refund_reason`) | `FUNDING_FAIL`(펀딩 실패·취소, 버스 운행 취소), `ORDER_VOID`(승인됐지만 주문을 확정하지 못한 결제) 추가. 후원·숙소 예약 취소는 기존 `CANCEL` | 결제 서버 환불 처리기(RefundProcessor)가 그대로 PG 취소를 한다. 이 주문들의 환불 행은 `reservation_id`·`transfer_id`를 비운다 |
+
+이미 만든 로컬 볼륨에는 이 구역의 ALTER를 직접 실행해야 한다.
+
+## 기존 테이블 컬럼 추가 (04 파일 맨 끝에 넣음)
+
+| 대상 | 변경 | 이유 |
+|---|---|---|
+| `seat_layout.editor_draft` | `JSON NULL` 컬럼 추가 ([P-03] 구역의 `ALTER TABLE`) | 등록한 티켓팅 수정 화면에서 좌석 배치 편집기 상태(구역·등급·시설)를 그대로 다시 열기 위해. 판매 좌석의 기준은 계속 `layout_seat`·`layout_object`이고 서버는 이 값을 좌석으로 믿지 않는다. 컬럼 전에 만든 배치도는 NULL이라 수정 화면에서 배치를 새로 만들어야 한다. 이미 만든 로컬 볼륨에는 이 ALTER를 직접 실행해야 한다 |
+
+## [P][T] 회차별 판매 (04 파일 맨 끝 "[P][T] 회차별 판매" 구역에 넣음)
+
+| 대상 | 변경 | 이유 |
+|---|---|---|
+| `event.parent_event_id` | `BIGINT NULL` 컬럼, `idx_event_parent (parent_event_id, status)`, `fk_event_parent` (→ `event.event_id`, RESTRICT) 추가 | 지정석 행사의 회차마다 숨은 행사·티켓팅·배치도를 하나씩 둔다. 1회차가 대표 행사(NULL)이고 2회차부터 대표 행사 ID를 가진다. 선점·매수 제한·대기열·추첨·그룹 예매·양도·티켓이 지금처럼 `event_id`(= 회차)로 동작한다. NULL이 아닌 행사는 목록·검색·추천·찜에 나오지 않는다 |
+| `event_schedule` | `uk_event_schedule_ticketing (ticketing_id)` 추가, 같은 컬럼의 일반 인덱스 `idx_event_schedule_ticketing` 삭제 | 티켓팅 1건은 회차 1개만 판다. `event_schedule.event_id`는 항상 대표 행사, `ticketing_id`는 그 회차의 티켓팅이다 |
+
+TODO(확인 필요): 기능설계서는 회차별 좌석을 `schedule_seat`로 설계했다. 사용자 승인 아래 회차별 숨은 행사로 대신했으니 스키마 담당자가 확인한다. 예전 단일 공연(회차 행 없음)은 백필 없이 그대로 동작한다. 이미 만든 로컬 볼륨에는 이 구역의 ALTER를 직접 실행해야 한다.
+
+## [공통] 성능 인덱스 (04 파일 맨 끝 "[공통] 성능 인덱스" 구역에 넣음)
+
+| 대상 | 변경 | 이유 |
+|---|---|---|
+| `event` | `CREATE INDEX idx_event_updated ON event (updated_at, event_id)` | 검색 색인 델타 동기화(`SearchEventMapper.findChangedIndexRows`)가 30초마다 `updated_at > ? ORDER BY updated_at, event_id`로 읽는다. 인덱스가 없으면 수집 행사까지 포함한 event 전체를 읽고 정렬한다(EXPLAIN: Table scan + Sort). 인덱스를 두면 범위 스캔만 한다. 이미 만든 로컬 볼륨에는 직접 실행해야 한다 |
 
 ## 확인할 것 (TODO)
 

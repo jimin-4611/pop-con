@@ -51,15 +51,44 @@ public final class Policy {
     public static final int AI_SEARCH_CACHE_HOURS = 24;
 
 
+    /**
+     * [공통] 이미지 업로드(포스터·대표 이미지·로고·상품·숙소 사진): 파일 최대 크기와 회원당 시간당 업로드 수.
+     * 크기는 application.yaml multipart max-file-size와 같게 둔다.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int UPLOAD_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+    public static final int UPLOAD_IMAGES_PER_HOUR = 60;
+
     /** [T-06] 좌석 선점 유지 시간 (분) */
     public static final int SEAT_HOLD_MINUTES = 5;
 
     /** [T-07] 결제 제한 시간 (분). 결제 시작 시 선점을 이 시간만큼 한 번 연장한다 */
     public static final int PAYMENT_LIMIT_MINUTES = 3;
 
+    /** [T-06] 선점 실패 시 대체 좌석을 고를 후보 수 (같은 가격, 원래 자리에서 가까운 순) */
+    public static final int SEAT_SUGGESTION_CANDIDATES = 60;
+
     /** [T-06] 선점 요청 제한: 회원당 10초에 5회 */
     public static final int HOLD_RATE_LIMIT_COUNT = 5;
     public static final int HOLD_RATE_LIMIT_WINDOW_SECONDS = 10;
+
+    /**
+     * [T-02] 좌석 배치도: 격자 최대 크기(열·행), 배치도 하나의 최대 좌석·시설물 수,
+     * AI 사진 분석 회원당 시간당 횟수와 사진 최대 크기 (application.yaml multipart 한도와 같게 둔다).
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int SEAT_MAP_MAX_COLUMNS = 120;
+    public static final int SEAT_MAP_MAX_ROWS = 100;
+    public static final int SEAT_MAP_MAX_SEATS = 5000;
+    public static final int SEAT_MAP_MAX_FACILITIES = 500;
+    public static final int SEAT_MAP_AI_PER_HOUR = 10;
+    public static final int SEAT_MAP_AI_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+    /** [P-03] seat_layout.editor_draft(편집기 상태 JSON) 최대 크기. UTF-8 바이트 기준 */
+    public static final int SEAT_MAP_EDITOR_DRAFT_MAX_BYTES = 1024 * 1024;
+
+    /** [P][T] 지정석 행사 한 건에 등록할 수 있는 회차 수. 회차마다 배치도 좌석을 복사하므로 상한을 둔다.
+     *  TODO(확인 필요): 기능설계서에 회차 수 상한이 없다. 팀 확인 후 확정 */
+    public static final int SEAT_MAX_ROUNDS = 30;
 
     /** [T-10] 취소 가능 기한: 공연 시작 이 시간 전까지. 수수료 규칙보다 우선하고, 이후는 양도만 */
     public static final int CANCEL_DEADLINE_HOURS = 24;
@@ -81,6 +110,44 @@ public final class Policy {
 
     /** [T-21] 지정 양도 수락·결제 기한 (시간). 양도 마감과 중 빠른 쪽 */
     public static final int TRANSFER_ACCEPT_HOURS = 24;
+
+    // ===== [T-18] 대기실 입장과 입장 속도 자동 조절 =====
+    // TODO(확인 필요): 설계서 9장은 진입 시작·입장 허용 유효·이탈 판정만 정한다.
+    // 첫 입장 인원과 아래 입장 속도·부하 기준은 부하 테스트(docker/loadtest)로 정한 값이라 팀 확인이 필요하다.
+
+    /** [T-18] 입장 허용 유효 시간 (분) */
+    public static final int WAITING_ROOM_ADMISSION_MINUTES = 10;
+    /** [T-18] 이탈 판정: 이 시간(초) 동안 대기 신호가 없으면 줄에서 뺀다 */
+    public static final int WAITING_ROOM_HEARTBEAT_TIMEOUT_SECONDS = 45;
+    /** [T-18] 오픈 직후 바로 들여보내는 인원 (회차당) */
+    public static final int WAITING_ROOM_INITIAL_ADMISSION = 50;
+    /** [T-18] 입장 배치 간격 (밀리초). 배치마다 (입장 속도 × 간격)명씩 들여보낸다 */
+    public static final long WAITING_ROOM_ADMIT_INTERVAL_MILLIS = 1_000;
+
+    /** [T-18] 입장 속도 (전체 회차 합, 명/초): 최저 · 시작 · 최고. 최저는 예전 고정값(8초에 8명)과 같다 */
+    public static final int ADMISSION_RATE_MIN = 1;
+    public static final int ADMISSION_RATE_START = 4;
+    public static final int ADMISSION_RATE_MAX = 60;
+    /** [T-18] 서버가 여유로울 때 조절마다 더하는 속도 (명/초), 과부하일 때 곱하는 비율 */
+    public static final int ADMISSION_RATE_STEP = 4;
+    public static final double ADMISSION_RATE_DECREASE = 0.5;
+    /** [T-18] 입장 속도 조절 주기 (밀리초). 조절은 서버 여러 대 중 한 대만 한다 */
+    public static final long ADMISSION_CONTROL_INTERVAL_MILLIS = 2_000;
+    /** [T-18] 줄 선 사람이 없는 상태가 이 시간(초) 이어지면 입장 속도를 시작값으로 되돌린다 (다음 오픈 몰림 대비) */
+    public static final int ADMISSION_IDLE_RESET_SECONDS = 60;
+
+    /** [T-18] 서버 부하 측정: 예매 API 응답 시간을 모으는 구간 (초), p95를 믿을 최소 요청 수 */
+    public static final int SERVER_LOAD_WINDOW_SECONDS = 5;
+    public static final int SERVER_LOAD_MIN_REQUESTS = 20;
+    /** [T-18] 서버 한 대라도 이 값을 넘으면 과부하: 예매 API p95 (밀리초), DB 커넥션 대기 스레드 수, CPU 사용률 */
+    public static final long SERVER_LOAD_OVERLOAD_P95_MILLIS = 800;
+    public static final int SERVER_LOAD_OVERLOAD_DB_WAITING = 5;
+    public static final double SERVER_LOAD_OVERLOAD_CPU = 0.90;
+    /** [T-18] 모든 서버가 이 값 아래여야 입장 속도를 올린다 (그 사이면 유지) */
+    public static final long SERVER_LOAD_HEALTHY_P95_MILLIS = 400;
+    public static final double SERVER_LOAD_HEALTHY_CPU = 0.75;
+    /** [T-18] 서버별 부하 보고 유효 시간 (초). 꺼진 서버의 옛 보고는 이 시간이 지나면 무시한다 */
+    public static final int SERVER_LOAD_REPORT_TTL_SECONDS = 5;
 
     /**
      * [H-04] 연말 결산 캐시(yearly_recap) 유지 시간 (분). 지나면 티켓으로 다시 집계한다.
@@ -189,6 +256,12 @@ public final class Policy {
      */
     public static final int NOTIFICATION_STREAM_MINUTES = 10;
     public static final int NOTIFICATION_STREAM_MAX_PER_MEMBER = 5;
+    /**
+     * [N-05] 알림 SSE 연결 유지 신호(주석 한 줄) 주기 (초). 프록시(nginx proxy_read_timeout 30초)가
+     * 조용한 연결을 끊고 브라우저가 다시 붙는 일을 막는다. 프록시 시간 제한보다 짧게 둔다.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int NOTIFICATION_STREAM_HEARTBEAT_SECONDS = 20;
 
     // ----- [F] 펀딩 (확장). TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정 -----
 
@@ -232,6 +305,11 @@ public final class Policy {
     public static final int STAY_MAX_NIGHTS = 7;
     /** 한 번에 예약할 수 있는 최대 객실 수 */
     public static final int STAY_MAX_ROOMS = 4;
+    /**
+     * [B-04] 회원 한 명이 동시에 가질 수 있는 결제 대기(PENDING) 숙소 예약 수. 한 계정이 재고를 계속 잡아 두지 못하게.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int STAY_MAX_PENDING_PER_MEMBER = 2;
     /** 확정 예약 취소 기한: 체크인 이 일수 전 날까지 (1이면 전날까지 취소 가능, 체크인 당일은 불가). 결제 대기 예약은 언제든 취소 */
     public static final int STAY_CANCEL_DEADLINE_DAYS = 1;
     /** 예약 가능한 가장 먼 체크인 날짜 (오늘부터 일수). 관계자가 재고를 열 수 있는 범위와 같다 */

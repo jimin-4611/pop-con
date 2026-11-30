@@ -41,7 +41,9 @@ public class TicketingReviewService {
     @Transactional
     public void approve(Long adminId, long eventId) {
         adminGuard.requireActiveAdmin(adminId);
-        requirePending(mapper.approve(eventId, LocalDateTime.now(Policy.ZONE).withNano(0)));
+        LocalDateTime approvedAt = LocalDateTime.now(Policy.ZONE).withNano(0);
+        requirePending(mapper.approve(eventId, approvedAt));
+        mapper.approveRounds(eventId, approvedAt);
         notifier.ticketingApproved(eventId); // [N-03] 커밋 후 관계자에게 알림
     }
 
@@ -50,6 +52,7 @@ public class TicketingReviewService {
         adminGuard.requireActiveAdmin(adminId);
         String trimmed = AdminGuard.requireReason(reason);
         requirePending(mapper.reject(eventId, trimmed));
+        mapper.rejectRounds(eventId, trimmed);
         notifier.ticketingRejected(eventId, trimmed); // [N-03] 커밋 후 관계자에게 알림
     }
 

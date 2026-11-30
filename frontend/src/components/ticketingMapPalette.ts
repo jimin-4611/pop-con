@@ -20,9 +20,24 @@ const palette: Record<string, string> = {
   STAGE: 'bg-purple-950 border-amber-400 text-amber-300',
   BOOTH_GACHA: 'bg-pink-300 border-pink-500 text-pink-950',
   RESTROOM: 'bg-slate-300 border-slate-500 text-slate-800',
+  CONSOLE: 'bg-indigo-200 border-indigo-500 text-indigo-950',
+  STANDING: 'bg-amber-100 border-amber-400 text-amber-950',
 };
 
 export const tilePalette = (type: string) => palette[type.toUpperCase()];
+
+/** [T-02] 큰 배치도에서 가격대별 좌석 색. 비싼 가격대부터 차례로 쓴다 */
+const priceTierPalette = [
+  'bg-amber-400 border-amber-600 text-amber-950',
+  'bg-purple-300 border-purple-500 text-purple-950',
+  'bg-emerald-300 border-emerald-500 text-emerald-950',
+  'bg-blue-200 border-blue-400 text-blue-950',
+  'bg-rose-300 border-rose-500 text-rose-950',
+  'bg-cyan-200 border-cyan-500 text-cyan-950',
+  'bg-lime-200 border-lime-500 text-lime-950',
+  'bg-orange-200 border-orange-400 text-orange-950',
+];
+export const priceTierClass = (tier: number) => priceTierPalette[tier] ?? 'bg-stone-100 border-stone-400 text-stone-800';
 
 /** 이전 저장본은 좌석의 종류를 저장하지 않으므로 기존 좌석명의 등급 표기를 이용한다. */
 export function seatPalette(name: string) {

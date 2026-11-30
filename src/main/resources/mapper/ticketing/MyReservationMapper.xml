@@ -14,10 +14,11 @@
     <sql id="reservationSelect">
         SELECT r.reservation_id, r.event_id, tg.ticketing_id, e.title AS event_title, v.name AS venue,
                COALESCE(tg.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at,
-               r.status, r.total_amount, r.created_at
+               r.status, r.total_amount, r.created_at, es.round_no
           FROM reservation r
           JOIN event e ON e.event_id = r.event_id
           JOIN ticketing tg ON tg.event_id = r.event_id
+          LEFT JOIN event_schedule es ON es.ticketing_id = tg.ticketing_id
           LEFT JOIN venue v ON v.venue_id = e.venue_id
     </sql>
 

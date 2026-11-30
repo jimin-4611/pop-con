@@ -4,6 +4,7 @@ import {
   CATEGORY_COLOR, CATEGORY_LABEL, fetchRecap, fetchTicketbook, saveViewingRecord,
   type RecapStats, type TicketbookEntry, type TicketbookPage,
 } from '../api/ticketbook';
+import { showTimeLabel } from '../api/myTicketing';
 
 /**
  * [H-01] 티켓북 (화면 15 /my/ticketbook), [H-02] 관람 메모·별점, [H-04] 연말 결산 (화면 16 /my/recap/{year}).
@@ -296,7 +297,14 @@ function EntryCard({ entry, onSaved }: { entry: TicketbookEntry; onSaved: (entry
             </span>
             <span className="text-[11px] text-stone-500">{CATEGORY_LABEL[entry.category] ?? entry.category}{entry.genreName ? ` · ${entry.genreName}` : ''}</span>
           </div>
-          <h3 className="text-sm font-bold text-stone-900 break-keep">{entry.title}</h3>
+          <h3 className="text-sm font-bold text-stone-900 break-keep">
+            {entry.title}
+            {entry.roundNo != null && (
+              <span className="ml-1.5 inline-block rounded-full bg-stone-100 px-2 py-0.5 align-middle text-[11px] font-semibold text-stone-700">
+                {showTimeLabel(entry.showStartsAt, entry.roundNo)}
+              </span>
+            )}
+          </h3>
           <p className="text-xs text-stone-600">{formatShow(entry.showStartsAt)}</p>
           <p className="text-xs text-stone-500 break-all">
             {[entry.venueName, entry.seatNames && `좌석 ${entry.seatNames}`, `${entry.ticketCount}매`, entry.totalPrice > 0 && won(entry.totalPrice)]

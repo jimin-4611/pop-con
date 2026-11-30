@@ -1,5 +1,6 @@
 package com.popcon.ticketing.domain;
 
+import com.popcon.upload.domain.ImageUrls;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -50,7 +51,7 @@ public class RegistrationEvent {
         this.status = "PENDING";
         this.description = description;
         this.posterUrl = posterUrl;
-        this.posterSource = posterUrl == null ? "NONE" : "API_URL";
+        this.posterSource = ImageUrls.posterSource(posterUrl);
         this.startDate = startDate;
         this.endDate = endDate;
         this.minPrice = minPrice;

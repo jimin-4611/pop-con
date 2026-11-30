@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -97,6 +98,21 @@ class StayPartnerServiceTest {
 
         assertThatThrownBy(() -> service.create(OWNER, bad)).isInstanceOf(StayException.class);
         verify(mapper, never()).insert(any());
+    }
+
+    @Test
+    void 직접_올린_사진_경로도_받는다() {
+        String uploaded = "/uploads/images/2026/11/3f2a9c4e-5b1d-4e8f-9a7b-1c2d3e4f5a6b.png";
+        StayRequest withUpload = new StayRequest("팝콘 스테이", "HOTEL", null, "서울", null, null, null, null, null, null, null,
+                List.of(uploaded, "https://img.example.com/a.jpg"), null);
+        doAnswer(invocation -> {
+            invocation.<Stay>getArgument(0).setStayId(STAY);
+            return 1;
+        }).when(mapper).insert(any());
+
+        service.create(OWNER, withUpload);
+
+        verify(mapper).insertImages(STAY, List.of(uploaded, "https://img.example.com/a.jpg"));
     }
 
     @Test

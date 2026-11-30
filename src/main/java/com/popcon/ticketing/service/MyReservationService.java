@@ -151,6 +151,6 @@ public class MyReservationService {
                 .map(r -> new Refund(r.reason(), r.amount(), r.fee(), r.status(), r.requestedAt())).toList();
         return new ReservationSummary(row.reservationId(), reservationNo(row.reservationId(), row.createdAt()),
                 row.ticketingId(), row.eventTitle(), row.venue(), row.showStartsAt(), row.status(), row.totalAmount(),
-                row.createdAt(), cancelDeadline, transferDeadline, seats, refundViews);
+                row.createdAt(), cancelDeadline, transferDeadline, seats, refundViews, row.roundNo());
     }
 }

@@ -74,6 +74,12 @@ public interface FundingPledgeMapper {
 
     PledgeRow findPledgeById(@Param("pledgeId") long pledgeId);
 
+    /** 후원 행 잠금 (FOR UPDATE). 펀딩 행을 잠그는 흐름에서는 펀딩 행 다음에 부른다 */
+    PledgeRow lockPledge(@Param("pledgeId") long pledgeId);
+
+    /** [F] 결제 승인 반영: PENDING → PLEDGED (결제 중에는 만료하지 않으므로 만료 시각을 보지 않는다) */
+    int markPledged(@Param("pledgeId") long pledgeId, @Param("now") LocalDateTime now);
+
     /** 결제 확정: 선점이 살아 있을 때만 PENDING → PLEDGED */
     int confirmPledge(@Param("pledgeId") long pledgeId, @Param("memberId") long memberId,
                       @Param("now") LocalDateTime now);
@@ -85,6 +91,7 @@ public interface FundingPledgeMapper {
     /** 선점 만료: PENDING이고 만료 시각이 지났을 때만 EXPIRED */
     int expirePledge(@Param("pledgeId") long pledgeId, @Param("now") LocalDateTime now);
 
+    /** 만료 시각이 지난 선점 (결제가 진행 중이거나 승인된 후원은 빼고) */
     List<Long> findExpiredPendingIds(@Param("now") LocalDateTime now, @Param("limit") int limit);
 
     /** 결제 확정 후원을 pledge_id 오름차순으로 잠근다 (펀딩 행을 먼저 잠근 뒤에 부른다) */

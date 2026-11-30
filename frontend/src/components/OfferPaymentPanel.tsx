@@ -6,13 +6,13 @@ import {
 } from '../api/ticketingBooking';
 import { isPaymentWindowClosed, openTossPayment } from '../api/payment';
 import { formatSeatPrice } from './ticketingSeat';
+import { POLL_REQUEST_TIMEOUT_MS, SETTLE_MAX_ATTEMPTS, settleBackoff, startPolling } from '../utils/poll';
 
 /**
  * [W-04][L-04] 구매권·당첨 좌석 결제. 서버가 만든 결제 전 예매(HoldResponse)를 일반 예매와 같은 결제 흐름(T-07)으로 결제한다.
  * 토스 결제창에서 돌아오면 PaymentReturnDialog가 승인을 마무리한다. 남은 시간은 서버가 준 만료 시각 기준.
  */
 
-const STATUS_POLL_MS = 1000;
 const finalStatuses: DisplayStatus[] = ['CONFIRMED', 'FAILED', 'EXPIRED', 'CANCELLED'];
 
 type Stage = 'held' | 'confirming' | DisplayStatus;
@@ -41,6 +41,7 @@ export function OfferPaymentPanel({ hold, title, seatLabel, onFinished }: {
   const [agreeNoCancel, setAgreeNoCancel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [slow, setSlow] = useState(false);
   const noCancel = Date.parse(hold.cancelDeadline) <= Date.parse(hold.serverNow);
 
   const apply = useCallback((status: ReservationStatus) => {
@@ -55,13 +56,18 @@ export function OfferPaymentPanel({ hold, title, seatLabel, onFinished }: {
     return () => clearInterval(timer);
   }, [stage]);
 
+  // 확정될 때까지 간격을 늘려 가며 확인하고, 너무 오래 걸리면 멈추고 내 티켓에서 확인하게 한다
   useEffect(() => {
     if (stage !== 'confirming') return;
-    const controller = new AbortController();
-    const timer = setInterval(() => {
-      fetchReservationStatus(hold.reservationId, controller.signal).then(apply).catch(() => undefined);
-    }, STATUS_POLL_MS);
-    return () => { controller.abort(); clearInterval(timer); };
+    setSlow(false);
+    return startPolling({
+      immediate: false,
+      delayMs: settleBackoff,
+      maxAttempts: SETTLE_MAX_ATTEMPTS,
+      timeoutMs: POLL_REQUEST_TIMEOUT_MS,
+      onExhausted: () => setSlow(true),
+      run: signal => fetchReservationStatus(hold.reservationId, signal).then(apply),
+    });
   }, [stage, hold.reservationId, apply]);
 
   async function pay(skip = false) {
@@ -146,6 +152,7 @@ export function OfferPaymentPanel({ hold, title, seatLabel, onFinished }: {
         <h3 className="flex items-center gap-2 text-sm font-bold"><Loader2 size={16} className="animate-spin" /> 예매 확정 대기 중</h3>
         {summary}
         <p className="text-xs text-stone-600">결제 승인을 처리하고 있어요. 이 화면을 닫아도 결과는 그대로 반영돼요.</p>
+        {slow && <p className="text-sm text-stone-700">승인 결과가 늦어지고 있어요. 잠시 뒤 <a href="?tab=my-tickets" className="font-semibold underline">내 티켓</a>에서 확인해 주세요.</p>}
       </section>
     );
   }

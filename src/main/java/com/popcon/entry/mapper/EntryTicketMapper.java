@@ -42,17 +42,31 @@ public interface EntryTicketMapper {
 
     Hold findHold(@Param("holdId") long holdId);
 
+    /** 선점 행 잠금 (FOR UPDATE OF entry_hold). 잠금 순서 member → entry_hold → entry_ticket_type */
+    Hold lockHold(@Param("holdId") long holdId);
+
+    /** 결제 승인 반영: HOLD → CONFIRMED (결제 중에는 만료하지 않으므로 만료 시각을 보지 않는다) */
+    int markHoldPaid(@Param("holdId") long holdId, @Param("now") LocalDateTime now);
+
     /** HOLD → CONFIRMED. 본인·만료 전일 때만 */
     int confirmHold(@Param("holdId") long holdId, @Param("memberId") long memberId, @Param("now") LocalDateTime now);
 
     /** HOLD → RELEASED (본인 포기) */
     int releaseHold(@Param("holdId") long holdId, @Param("memberId") long memberId, @Param("now") LocalDateTime now);
 
+    /** CONFIRMED → CANCELLED (본인 구매 취소). 선점 행을 잠근 뒤 부른다 */
+    int cancelConfirmed(@Param("holdId") long holdId, @Param("memberId") long memberId,
+                        @Param("now") LocalDateTime now);
+
+    /** 구매 취소 반환: sold_qty -= qty (sold_qty가 모자라면 0행) */
+    int returnSold(@Param("ticketTypeId") long ticketTypeId, @Param("qty") int qty);
+
     /** HOLD → EXPIRED (만료 시각이 지난 것만) */
     int expireHold(@Param("holdId") long holdId, @Param("now") LocalDateTime now);
 
+    /** 만료 시각이 지난 선점 (결제가 진행 중이거나 승인된 선점은 빼고) */
     List<ExpiredHold> findExpiredHolds(@Param("now") LocalDateTime now, @Param("limit") int limit);
 
-    /** 내 입장권 구매 (선점 중·구매 완료), 최근 순 */
+    /** 내 입장권 구매 (선점 중·구매 완료·취소), 최근 순 */
     List<Hold> findMyHolds(@Param("memberId") long memberId, @Param("limit") int limit);
 }

@@ -92,7 +92,7 @@ export function TicketingReviewPanel({ onMessage }: { onMessage: (message: strin
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-sm font-semibold">{row.title}</p>
                     <p className="mt-0.5 break-words text-xs text-stone-600">
-                      {categories[row.category] ?? row.category} · {row.venue ?? '장소 미정'} · {row.seatCount}석
+                      {categories[row.category] ?? row.category} · {row.venue ?? '장소 미정'} · {row.seatCount}석{row.roundCount > 1 ? ` · ${row.roundCount}회차` : ''}
                     </p>
                   </div>
                   <span className="hidden shrink-0 text-xs text-stone-600 sm:inline">{row.startDate}</span>

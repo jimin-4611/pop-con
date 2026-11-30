@@ -5,7 +5,7 @@
     <sql id="memberWishlist">
         INNER JOIN wishlist w ON w.event_id = e.event_id
         WHERE w.member_id = #{memberId}
-          AND (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/> OR e.status = 'ENDED')
+          AND <include refid="com.popcon.event.mapper.EventMapper.visibleOrEndedCondition"/>
     </sql>
 
     <select id="findAll" resultType="com.popcon.event.dto.EventCard">
@@ -26,7 +26,7 @@
         SELECT <include refid="com.popcon.event.mapper.EventMapper.cardColumns"/>
         <include refid="com.popcon.event.mapper.EventMapper.cardJoins"/>
         WHERE e.event_id = #{eventId}
-          AND (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/> OR e.status = 'ENDED')
+          AND <include refid="com.popcon.event.mapper.EventMapper.visibleOrEndedCondition"/>
     </select>
 
     <insert id="insert">

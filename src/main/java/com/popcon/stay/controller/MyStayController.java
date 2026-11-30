@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * [B-04][B-05][B-06] 내 숙소 예약 (로그인 필수: /api/my/** 는 SecurityConfig의 anyRequest().authenticated()).
- * 정지 회원의 POST는 SuspendedMemberInterceptor가 막는다.
+ * 정지 회원의 POST는 SuspendedMemberInterceptor가 막는다. 결제는 /api/my/order-payments/stay/{stayReservationId}.
  * TODO(확인 필요): 정지 회원도 숙소 예약 취소는 할 수 있어야 하는지 (AGENTS.md 7장은 "기존 예매 취소" 허용).
  */
 @RestController
@@ -44,13 +44,6 @@ public class MyStayController {
     public ReservationResult reserve(@AuthenticationPrincipal LoginMember member,
                                      @RequestBody ReserveRequest request) {
         return service.reserve(StayControllers.memberId(member), request);
-    }
-
-    /** 테스트 결제 확정 (결제 서버 연동 전) */
-    @PostMapping("/{stayReservationId}/pay")
-    public ReservationResult pay(@AuthenticationPrincipal LoginMember member,
-                                 @PathVariable("stayReservationId") long stayReservationId) {
-        return service.confirmTestPayment(StayControllers.memberId(member), stayReservationId);
     }
 
     @PostMapping("/{stayReservationId}/cancel")

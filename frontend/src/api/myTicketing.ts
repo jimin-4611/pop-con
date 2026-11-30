@@ -34,6 +34,8 @@ export interface ReservationSummary {
   eventTitle: string;
   venue: string | null;
   showStartsAt: string;
+  /** [P][T] 회차 번호. 회차가 없는 예전 티켓팅은 null */
+  roundNo?: number | null;
   status: 'CONFIRMED' | 'CANCELLED';
   totalAmount: number;
   createdAt: string;
@@ -66,6 +68,8 @@ export interface TransferView {
   eventTitle: string;
   seatName: string;
   showStartsAt: string;
+  /** [P][T] 회차 번호. 회차가 없는 예전 티켓팅은 null */
+  roundNo?: number | null;
   paymentStatus: string | null;
   newTicketId: number | null;
 }
@@ -77,6 +81,8 @@ export interface TicketQr {
   venue: string | null;
   seatName: string;
   showStartsAt: string;
+  /** [P][T] 회차 번호. 회차가 없는 예전 티켓팅은 null */
+  roundNo?: number | null;
   usedAt: string | null;
   payload: string | null;
   /** 지금 QR이 바뀌는 시각 (epoch ms, 서버 시계) */
@@ -167,6 +173,13 @@ const dateTime = new Intl.DateTimeFormat('ko-KR', {
 /** 서버 LocalDateTime(한국 시간) 표시 */
 export function formatServerTime(value: string | null) {
   return value ? dateTime.format(new Date(value)) : '-';
+}
+
+/** [P][T] "2회차 · 12/1 19:00". 회차가 없으면 공연 시각만 */
+export function showTimeLabel(showStartsAt: string, roundNo?: number | null) {
+  if (roundNo == null) return formatServerTime(showStartsAt);
+  const [, m, d, hh, mm] = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(showStartsAt) ?? [];
+  return m ? `${roundNo}회차 · ${Number(m)}/${Number(d)} ${hh}:${mm}` : `${roundNo}회차`;
 }
 
 export const won = (value: number) => `${value.toLocaleString('ko-KR')}원`;

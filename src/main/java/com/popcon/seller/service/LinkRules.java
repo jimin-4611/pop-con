@@ -1,5 +1,6 @@
 package com.popcon.seller.service;
 
+import com.popcon.upload.domain.ImageUrls;
 import org.springframework.http.HttpStatus;
 
 import java.net.URI;
@@ -36,6 +37,16 @@ final class LinkRules {
         if (url == null) return null;
         if (!isHttpUrl(url)) {
             throw new SellerException(HttpStatus.BAD_REQUEST, label + "은(는) http:// 또는 https:// 로 시작하는 주소여야 해요.");
+        }
+        return url;
+    }
+
+    /** 로고·상품 이미지: http(s) 주소 또는 우리 업로드 경로 ([공통] 이미지 업로드) */
+    static String optionalImageUrl(String value, String label) {
+        String url = optionalText(value, URL_MAX, label);
+        if (url == null) return null;
+        if (!ImageUrls.isAllowed(url)) {
+            throw new SellerException(HttpStatus.BAD_REQUEST, label + "은(는) http:// 또는 https:// 주소이거나 직접 올린 이미지여야 해요.");
         }
         return url;
     }

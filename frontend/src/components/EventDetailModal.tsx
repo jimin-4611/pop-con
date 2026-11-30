@@ -73,7 +73,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
           <div>
             <div className="flex items-center gap-1.5 text-xs text-stone-500 font-bold mb-1">
               <ShieldCheck className="w-3.5 h-3.5 text-stone-700" />
-              <span>팝콘 검증 공식 등록 행사 [C-05]</span>
+              <span>팝콘 검증 공식 등록 행사</span>
             </div>
             <h3 className="text-xl sm:text-2xl font-black text-stone-900 leading-snug">
               {event.title}
@@ -128,7 +128,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
           {/* T-05 Schedule Picker */}
           <div className="space-y-2 pt-1">
             <label className="text-xs font-black text-stone-800 flex items-center justify-between">
-              <span>관람 일시 및 회차 선택 [T-05]</span>
+              <span>관람 일시 및 회차 선택</span>
               <span className="text-[11px] text-stone-400 font-mono">2026.11.15 기준</span>
             </label>
             <div className="flex flex-wrap gap-1.5">
@@ -156,7 +156,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
               className="w-full py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-all active:translate-x-0.5 active:translate-y-0.5"
             >
               <Ticket className="w-4 h-4" />
-              <span>{isPerformance ? '좌석배치도 선택 예매하기 [T-06]' : `${selectedSlot} 티켓 예매하기`}</span>
+              <span>{isPerformance ? '좌석배치도 선택 예매하기' : `${selectedSlot} 티켓 예매하기`}</span>
             </button>
 
             {/* 2. Secondary Group & Waitlist Actions */}
@@ -167,7 +167,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
                 title="친구와 함께 좌석을 고르고 각자 결제"
               >
                 <Users className="w-3.5 h-3.5 text-purple-800" />
-                <span>동행 모임 (같이 고르기) [G-01]</span>
+                <span>동행 모임 (같이 고르기)</span>
               </button>
 
               <button
@@ -176,7 +176,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
                 title="매진 회차 취소표 알림 및 우선구매권"
               >
                 <Clock className="w-3.5 h-3.5 text-amber-800" />
-                <span>취소표 대기 신청 [W-01]</span>
+                <span>취소표 대기 신청</span>
               </button>
             </div>
 
@@ -190,7 +190,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
               }`}
             >
               <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-rose-500 text-rose-500' : 'text-stone-400'}`} />
-              <span>{isLiked ? '관심 행사 찜 완료 (오픈/취소표 알림 수신중)' : '관심 행사로 찜하기 [C-07]'}</span>
+              <span>{isLiked ? '관심 행사 찜 완료 (오픈/취소표 알림 수신중)' : '관심 행사로 찜하기'}</span>
             </button>
           </div>
         </div>

@@ -1,41 +1,15 @@
-import { apiFetch } from './http';
-import type { SandboxLayout } from '../components/CustomGridSandboxStudio';
-import { isTicketingSeat, ticketingSeatName } from '../components/ticketingSeat';
+import { ApiError, apiFetch } from './http';
+import type { TicketingPayload } from '../components/seatmap/model';
 
-export function ticketingLayout(layout: SandboxLayout) {
-  const seats = [];
-  const facilities = [];
-  const seatNames = new Set<string>();
-  for (const tile of layout.tiles) {
-    if (tile.type === 'empty' || tile.isOrigin === false) continue;
-    const x = tile.x + 1;
-    const y = tile.y + 1;
-    const width = tile.width ?? 1;
-    const height = tile.height ?? 1;
-    if (isTicketingSeat(tile)) {
-      if (width !== 1 || height !== 1 || (tile.capacity ?? 1) !== 1) {
-        throw new Error('지정석은 한 칸에 한 자리씩 배치해 주세요.');
-      }
-      const name = ticketingSeatName(tile);
-      const price = tile.price ?? 0;
-      if (name.length > 50) throw new Error('좌석명은 50자까지 입력해 주세요.');
-      const key = name.toUpperCase();
-      if (seatNames.has(key)) throw new Error(`좌석명 ‘${name}’이 중복됐어요.`);
-      seatNames.add(key);
-      if (!Number.isInteger(price) || price < 0 || price > 2_147_483_647) {
-        throw new Error(`‘${name}’의 가격을 0원 이상의 올바른 정수로 입력해 주세요.`);
-      }
-      seats.push({ name, x, y, price });
-    } else {
-      facilities.push({ name: tile.label?.trim().slice(0, 100) || tile.type, type: tile.type.toUpperCase(),
-        x, y, width, height });
-    }
-  }
-  if (!seats.length) throw new Error('예매 가능한 좌석을 한 자리 이상 배치해 주세요.');
-  return { columns: layout.columns, rows: layout.rows, seats, facilities };
+/** 서버에 저장된 배치 그대로 (예전 배치도는 편집기에 없는 시설 종류도 있을 수 있다) */
+export interface LayoutPayload {
+  columns: number;
+  rows: number;
+  seats: TicketingPayload['seats'];
+  facilities: { name: string; type: string; x: number; y: number; width: number; height: number }[];
 }
 
-export function registerTicketing(input: ReturnType<typeof ticketingLayout> & {
+export interface TicketingInput extends LayoutPayload {
   title: string;
   category: string;
   description: string;
@@ -47,9 +21,69 @@ export function registerTicketing(input: ReturnType<typeof ticketingLayout> & {
   bookingOpensAt: string;
   bookingClosesAt: string;
   maxPerMember: number;
-}) {
-  return apiFetch<{ eventId: number; ticketingId: number }>('/api/partner/ticketing', {
+  /** [P-03] 편집기 상태 JSON. 수정 화면에서 그대로 다시 연다. 서버는 좌석으로 쓰지 않는다 */
+  editorDraft: string | null;
+  /** [P][T] 공연 회차 (1~30개). 서버가 날짜·시작 순으로 1회차부터 번호를 매긴다 */
+  rounds: TicketingRoundInput[];
+}
+
+/** 날짜 'YYYY-MM-DD', 시각 'HH:mm' (같은 날 시작 < 종료) */
+export interface TicketingRoundInput {
+  date: string;
+  startsAt: string;
+  endsAt: string;
+}
+
+/** 회차 수 상한 (서버 Policy.SEAT_MAX_ROUNDS) */
+export const SEAT_MAX_ROUNDS = 30;
+
+export function registerTicketing(input: TicketingInput) {
+  return apiFetch<{ eventId: number; ticketingId: number; roundCount: number }>('/api/partner/ticketing', {
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+/** [P-03] 등록한 티켓팅 수정 화면 */
+export interface TicketingEditView {
+  ticketingId: number;
+  eventId: number;
+  status: string;
+  rejectReason: string | null;
+  title: string;
+  category: string;
+  description: string | null;
+  posterUrl: string | null;
+  venue: string | null;
+  address: string | null;
+  startDate: string;
+  endDate: string;
+  bookingOpensAt: string;
+  bookingClosesAt: string;
+  maxPerMember: number;
+  version: number;
+  editorDraft: string | null;
+  layout: LayoutPayload & { seatCount: number };
+  /** [P][T] 회차가 없는 예전 티켓팅은 []. 시각은 'HH:mm' 또는 'HH:mm:ss' */
+  rounds: (TicketingRoundInput & { roundNo: number; ticketingId: number })[];
+  editable: boolean;
+  blockedReason: string | null;
+}
+
+export function fetchTicketingForEdit(ticketingId: number, signal?: AbortSignal) {
+  return apiFetch<TicketingEditView>(`/api/partner/ticketing/${ticketingId}`, { signal });
+}
+
+export function updateTicketing(ticketingId: number, version: number, ticketing: TicketingInput) {
+  return apiFetch<{ eventId: number; ticketingId: number; version: number; status: string }>(
+    `/api/partner/ticketing/${ticketingId}`,
+    { method: 'PUT', body: JSON.stringify({ version, ticketing }) },
+  );
+}
+
+/** 다른 곳에서 먼저 저장해 다시 불러와야 하는 거절인지 (서버 code) */
+export function isVersionConflict(error: unknown) {
+  return error instanceof ApiError && error.status === 409
+    && typeof error.body === 'object' && error.body !== null
+    && (error.body as { code?: unknown }).code === 'VERSION_CONFLICT';
 }

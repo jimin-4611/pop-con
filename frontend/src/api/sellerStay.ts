@@ -467,11 +467,6 @@ export function reserveStay(input: ReserveInput) {
   return apiFetch<ReservationResult>('/api/my/stays/reservations', { method: 'POST', ...json(input) });
 }
 
-/** 테스트 결제 확정 (결제 서버 연동 전) */
-export function payStayReservation(id: number) {
-  return apiFetch<ReservationResult>(`/api/my/stays/reservations/${id}/pay`, { method: 'POST' });
-}
-
 export function cancelStayReservation(id: number) {
   return apiFetch<ReservationResult>(`/api/my/stays/reservations/${id}/cancel`, { method: 'POST' });
 }

@@ -15,9 +15,10 @@ import java.util.List;
 public interface WaitlistMapper {
 
     /** 대기열·추첨이 보는 티켓팅 정보. 행사 상태는 거르지 않는다 (서비스에서 판단) */
+    /** roundNo: [P][T] 회차 번호 (회차가 없는 단일 공연이면 null) */
     record SaleTicketing(long ticketingId, long eventId, long layoutId, String title, String eventStatus,
                          LocalDateTime opensAt, LocalDateTime closesAt, int maxPerMember, Long ownerMemberId,
-                         LocalDateTime showStartsAt) {}
+                         LocalDateTime showStartsAt, Integer roundNo) {}
 
     /**
      * 등급(가격)별 좌석 수. holding = 일반 선점(HOLD 중 구매권·당첨 좌석이 아닌 것),
@@ -44,7 +45,7 @@ public interface WaitlistMapper {
 
     record MyWaitlistRow(long waitlistId, long eventId, long ticketingId, String title, String venue,
                          LocalDateTime showStartsAt, int qty, String status, LocalDateTime createdAt,
-                         LocalDateTime closedAt) {}
+                         LocalDateTime closedAt, Integer roundNo) {}
 
     record OfferView(long offerId, long waitlistId, long seatId, String seatName, int price, String status,
                      LocalDateTime expiresAt, Long reservationId) {}

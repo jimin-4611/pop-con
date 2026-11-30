@@ -4,7 +4,8 @@ import {
   cancelLottery, fetchManagedTicketings, saveLottery, type LotteryPhase, type LotteryScope, type ManagedTicketing,
 } from '../api/lottery';
 import type { Page } from '../api/myTicketing';
-import { formatServerTime } from '../api/myTicketing';
+import { formatServerTime, showTimeLabel } from '../api/myTicketing';
+import { featureOffMessage, isEndpointMissing } from '../api/http';
 import { Pagination } from './Pagination';
 
 /**
@@ -33,7 +34,7 @@ export function LotteryManagePanel({ scope }: { scope: LotteryScope }) {
       setData(await fetchManagedTicketings(scope, page, signal));
       setError('');
     } catch (cause) {
-      if (!signal?.aborted) setError(errorText(cause));
+      if (!signal?.aborted) setError(isEndpointMissing(cause) ? featureOffMessage('추첨 판매') : errorText(cause));
     }
   }, [scope, page]);
 
@@ -71,7 +72,7 @@ export function LotteryManagePanel({ scope }: { scope: LotteryScope }) {
               <div className="min-w-0">
                 <p className="break-words text-sm font-black text-stone-900">{row.title}</p>
                 <p className="text-xs text-stone-500">
-                  공연 {formatServerTime(row.showStartsAt)} · 판매 {formatServerTime(row.opensAt)} ~ {formatServerTime(row.closesAt)} · 1인 {row.maxPerMember}매
+                  공연 {showTimeLabel(row.showStartsAt, row.roundNo)} · 판매 {formatServerTime(row.opensAt)} ~ {formatServerTime(row.closesAt)} · 1인 {row.maxPerMember}매
                 </p>
               </div>
               <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-black ${row.phase && row.phase !== 'CANCELLED' ? 'border-purple-300 bg-purple-100 text-purple-900' : 'border-stone-300 bg-stone-100 text-stone-600'}`}>

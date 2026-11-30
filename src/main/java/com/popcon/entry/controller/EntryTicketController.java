@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * [P] 입장권 API. 권종 목록은 비회원 공개(GET /api/events/**), 선점·확정·포기·내 구매는 로그인 회원
+ * [P] 입장권 API. 권종 목록은 비회원 공개(GET /api/events/**), 선점·확정·포기·내 구매·구매 취소는 로그인 회원
  * (/api/booking/**, /api/my/** 는 SecurityConfig anyRequest().authenticated()).
  */
 @RestController
@@ -75,6 +75,13 @@ public class EntryTicketController {
     @GetMapping("/api/my/entry-purchases")
     public List<EntryTicketService.HoldView> mine(@AuthenticationPrincipal LoginMember member) {
         return service.myHolds(requireLogin(member));
+    }
+
+    /** [P] 확정 구매 취소 (구매 단위). 결제한 구매는 전액 환불 요청을 남긴다 */
+    @PostMapping("/api/my/entry-purchases/{holdId}/cancel")
+    public EntryTicketService.HoldView cancel(@AuthenticationPrincipal LoginMember member,
+                                              @PathVariable("holdId") long holdId) {
+        return service.cancel(requireLogin(member), holdId);
     }
 
     @ExceptionHandler(EntryException.class)

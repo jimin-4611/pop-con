@@ -3,6 +3,11 @@ server:
   port: 8081
 
 spring:
+  # 아웃박스 발행(1초)·환불(2초)·재확인(5초) 스케줄러가 한 스레드를 나눠 쓰면 PG가 느릴 때 결제 승인 메시지 발행이 밀린다
+  task:
+    scheduling:
+      pool:
+        size: 3
   datasource:
     url: "jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT}/${MYSQL_DATABASE}?sslMode=REQUIRED&connectionTimeZone=%2B09:00&forceConnectionTimeZoneToSession=true"
     username: "${MYSQL_USER}"

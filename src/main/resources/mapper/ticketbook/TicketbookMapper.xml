@@ -25,12 +25,14 @@
                SUM(ri.unit_price) AS total_price,
                MIN(t.ticket_id) AS first_ticket_id,
                MIN(t.used_at) AS first_used_at,
-               GROUP_CONCAT(s.name ORDER BY s.seat_id SEPARATOR ', ') AS seat_names
+               GROUP_CONCAT(s.name ORDER BY s.seat_id SEPARATOR ', ') AS seat_names,
+               MAX(es.round_no) AS round_no
           FROM ticket t
           JOIN reservation_item ri ON ri.reservation_item_id = t.reservation_item_id
           JOIN event e ON e.event_id = t.event_id
           LEFT JOIN genre g ON g.genre_id = e.genre_id
           LEFT JOIN ticketing tg ON tg.event_id = e.event_id
+          LEFT JOIN event_schedule es ON es.ticketing_id = tg.ticketing_id
           LEFT JOIN venue v ON v.venue_id = e.venue_id
           LEFT JOIN region rg ON rg.region_code = v.sido_code
           LEFT JOIN layout_seat s ON s.seat_id = t.seat_id

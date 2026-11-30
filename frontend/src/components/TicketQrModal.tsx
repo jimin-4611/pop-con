@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { X } from 'lucide-react';
-import { fetchTicketQr, formatServerTime, type TicketQr } from '../api/myTicketing';
+import { fetchTicketQr, formatServerTime, showTimeLabel, type TicketQr } from '../api/myTicketing';
 
 /**
  * [T-16] 회전 QR 모바일 티켓. 서버가 계산한 QR을 30초 구간이 끝날 때마다 다시 받아 그린다.
@@ -63,7 +63,7 @@ export function TicketQrModal({ ticketId, onClose }: { ticketId: number; onClose
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id="ticket-qr-title" className="break-words text-lg font-black">{qr?.eventTitle ?? '모바일 티켓'}</h2>
-            {qr && <p className="text-sm text-stone-600">{formatServerTime(qr.showStartsAt)} · {qr.venue ?? '장소 미정'}</p>}
+            {qr && <p className="text-sm text-stone-600">{showTimeLabel(qr.showStartsAt, qr.roundNo)} · {qr.venue ?? '장소 미정'}</p>}
           </div>
           <button type="button" onClick={onClose} aria-label="닫기"
             className="cursor-pointer rounded-full p-1.5 text-stone-600 hover:bg-stone-100"><X size={18} /></button>

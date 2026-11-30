@@ -5,6 +5,7 @@ import {
   fetchMySeller, fetchProductClicks, fetchSellerProducts, saveMySeller, searchLinkableEvents, shortDate,
   updateSellerProduct, won,
 } from '../api/sellerStay';
+import { ImageUploadField } from './upload/ImageUploadField';
 
 /**
  * [E-01] 판매처 정보, [E-02] 상품 링크 등록·행사 연결, [E-03] 클릭 통계 (관계자 유형 SELLER).
@@ -13,6 +14,7 @@ import {
 
 const input = 'w-full rounded-xl border-2 border-stone-300 focus:border-stone-900 outline-none px-3 py-2 text-sm bg-white';
 const label = 'block text-xs font-bold text-stone-700 space-y-1';
+const groupLabel = 'block text-xs font-bold text-stone-700';
 const CLICK_DAYS = 30; // 서버 Policy.SELLER_CLICK_STAT_DAYS
 
 const emptyProduct: SellerProductInput = { title: '', imageUrl: '', price: null, externalUrl: '', visible: true, eventIds: [] };
@@ -92,10 +94,8 @@ export function SellerPartnerPanel({ onMessage }: { onMessage: (text: string) =>
             <input className={input} value={profile.homepageUrl} maxLength={500} placeholder="https://"
               onChange={e => setProfile({ ...profile, homepageUrl: e.target.value })} />
           </label>
-          <label className={label}><span>로고 이미지 주소</span>
-            <input className={input} value={profile.logoUrl} maxLength={500} placeholder="https://"
-              onChange={e => setProfile({ ...profile, logoUrl: e.target.value })} />
-          </label>
+          <ImageUploadField label="로고 이미지" value={profile.logoUrl} labelClassName={groupLabel} inputClassName={input}
+            onChange={logoUrl => setProfile(current => ({ ...current, logoUrl }))} />
           <label className={`${label} sm:col-span-2`}><span>소개</span>
             <textarea className={input} rows={2} value={profile.description} maxLength={500}
               onChange={e => setProfile({ ...profile, description: e.target.value })} />
@@ -183,9 +183,8 @@ function ProductForm({ value, events, busy, isNew, onChange, onCancel, onSave }:
         <label className={`${label} sm:col-span-2`}><span>구매 페이지 주소 *</span>
           <input className={input} value={value.externalUrl} maxLength={500} placeholder="https://" onChange={e => set({ externalUrl: e.target.value })} />
         </label>
-        <label className={label}><span>상품 이미지 주소</span>
-          <input className={input} value={value.imageUrl} maxLength={500} placeholder="https://" onChange={e => set({ imageUrl: e.target.value })} />
-        </label>
+        <ImageUploadField label="상품 이미지" value={value.imageUrl} labelClassName={groupLabel} inputClassName={input}
+          onChange={imageUrl => set({ imageUrl })} />
         <label className={label}><span>표시 가격 (원, 비우면 "가격은 판매처에서")</span>
           <input className={input} type="number" min={0} inputMode="numeric" value={value.price ?? ''}
             onChange={e => set({ price: e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))) })} />

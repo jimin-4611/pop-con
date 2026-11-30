@@ -10,6 +10,7 @@ import com.popcon.ticketing.dto.BookingDtos.SeatStatus;
 import com.popcon.ticketing.service.BookingException;
 import com.popcon.ticketing.service.PaymentRequestService;
 import com.popcon.ticketing.service.SeatHoldService;
+import com.popcon.ticketing.service.SeatTakenException;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -78,19 +79,29 @@ public class TicketingBookingController {
     @GetMapping("/api/ticketing/reservations/{reservationId}")
     public ResponseEntity<ReservationStatus> status(@PathVariable("reservationId") long reservationId,
                                                     @AuthenticationPrincipal LoginMember member) {
-        return noStore(paymentRequestService.status(reservationId, memberId(member)));
+        // 정지 계정도 기존 예매 조회는 할 수 있다 (AGENTS.md 7장). 본인 예매인지는 서비스가 본다
+        return noStore(paymentRequestService.status(reservationId, loggedInMemberId(member)));
     }
 
     @ExceptionHandler(BookingException.class)
-    public ResponseEntity<Map<String, String>> handle(BookingException e) {
-        return ResponseEntity.status(e.getStatus()).cacheControl(CacheControl.noStore())
-                .body(Map.of("message", e.getMessage()));
+    public ResponseEntity<Map<String, Object>> handle(BookingException e) {
+        Map<String, Object> body = e instanceof SeatTakenException taken
+                // [T-06] 잡힌 좌석과 대체 좌석. 화면은 전체 좌석을 다시 받지 않고 이 값으로 고친다
+                ? Map.of("message", e.getMessage(), "takenSeatIds", taken.takenSeatIds(),
+                        "suggestedSeatIds", taken.suggestedSeatIds())
+                : Map.of("message", e.getMessage());
+        return ResponseEntity.status(e.getStatus()).cacheControl(CacheControl.noStore()).body(body);
     }
 
     private static long memberId(LoginMember member) {
-        if (member == null) throw new BookingException(HttpStatus.UNAUTHORIZED, "로그인이 필요해요.");
+        long memberId = loggedInMemberId(member);
         // 정지 계정은 기존 예매 조회·취소만 가능 (AGENTS.md 7장)
         if (member.isSuspended()) throw new BookingException(HttpStatus.FORBIDDEN, "이용이 제한된 계정이에요.");
+        return memberId;
+    }
+
+    private static long loggedInMemberId(LoginMember member) {
+        if (member == null) throw new BookingException(HttpStatus.UNAUTHORIZED, "로그인이 필요해요.");
         return member.getMemberId();
     }
 

@@ -4,8 +4,12 @@ import com.popcon.common.constant.Policy;
 import com.popcon.notification.dto.UnreadCountResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.MediaType;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -19,9 +23,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * [N-05] 알림 배지 실시간 갱신 (SSE). 새 알림이 저장되면 그 회원의 연결에 안 읽은 수와 서버 시각을 보낸다.
- * 연결은 이 서버 메모리에만 있다. 서버가 여러 대(cluster)면 다른 서버에서 저장된 알림은 여기로 오지 않으므로
- * 화면은 SSE와 함께 느린 주기 조회도 한다 (Navbar 알림 종).
- * TODO(확인 필요): 여러 대 서버에서 즉시 전달이 필요하면 Redis pub/sub으로 NotificationCreatedEvent를 나눈다.
+ * 연결은 이 서버 메모리에만 있다. 서버가 여러 대(cluster)면 {@link NotificationRelay}가 Redis pub/sub으로
+ * 모든 서버에 "이 회원 배지 갱신"을 전하고, 각 서버가 자기 연결에 보낸다. 한 대(local)면 바로 보낸다.
+ * 화면은 SSE가 끊겼을 때를 대비해 느린 주기 조회도 한다 (Navbar 알림 종).
  */
 @Service
 public class NotificationStreamService {
@@ -29,10 +33,18 @@ public class NotificationStreamService {
     static final String EVENT_NAME = "unread";
 
     private final NotificationService notifications;
+    private final ObjectProvider<NotificationRelay> relay;
     private final Map<Long, List<SseEmitter>> emitters = new ConcurrentHashMap<>();
 
-    public NotificationStreamService(NotificationService notifications) {
+    @Autowired
+    public NotificationStreamService(NotificationService notifications, ObjectProvider<NotificationRelay> relay) {
         this.notifications = notifications;
+        this.relay = relay;
+    }
+
+    /** 서버 한 대 (중계 없음) */
+    public NotificationStreamService(NotificationService notifications) {
+        this(notifications, new StaticListableBeanFactory().getBeanProvider(NotificationRelay.class));
     }
 
     /** 새 연결. 처음에 현재 안 읽은 수를 한 번 보낸다. 회원당 연결 수를 넘으면 가장 오래된 연결을 닫는다 */
@@ -55,28 +67,51 @@ public class NotificationStreamService {
     /** 알림이 저장된 뒤 (원래 트랜잭션은 이미 커밋됨). @TransactionalEventListener가 아니라 @EventListener로 받는다 */
     @EventListener
     public void onCreated(NotificationCreatedEvent event) {
-        List<SseEmitter> list = emitters.get(event.memberId());
+        publishUnread(event.memberId());
+    }
+
+    /** 읽음 처리·새 알림 뒤 그 회원의 모든 탭(다른 서버에 붙은 탭 포함) 배지를 맞춘다 */
+    public void publishUnread(long memberId) {
+        NotificationRelay relayed = relay.getIfAvailable();
+        if (relayed != null && relayed.broadcast(memberId)) return;
+        pushLocal(memberId);
+    }
+
+    /** [N-05] 중계로 받은 배지 갱신 (보낸 서버 자신도 받는다) */
+    @EventListener
+    public void onRelayed(NotificationRelay.UnreadChanged event) {
+        pushLocal(event.memberId());
+    }
+
+    /** 이 서버에 붙은 그 회원의 연결에만 보낸다. 연결이 없으면 DB도 보지 않는다 */
+    void pushLocal(long memberId) {
+        List<SseEmitter> list = emitters.get(memberId);
         if (list == null || list.isEmpty()) return;
         UnreadCountResponse payload;
         try {
-            payload = unread(event.memberId());
+            payload = unread(memberId);
         } catch (RuntimeException e) {
-            log.warn("[N-05] 안 읽은 알림 수 조회 실패 memberId={}", event.memberId(), e);
+            log.warn("[N-05] 안 읽은 알림 수 조회 실패 memberId={}", memberId, e);
             return;
         }
         for (SseEmitter emitter : list) {
-            send(event.memberId(), emitter, payload);
+            send(memberId, emitter, payload);
         }
     }
 
-    /** 읽음 처리 뒤 같은 회원의 다른 탭 배지도 맞춘다 */
-    public void publishUnread(long memberId) {
-        List<SseEmitter> list = emitters.get(memberId);
-        if (list == null || list.isEmpty()) return;
-        UnreadCountResponse payload = unread(memberId);
-        for (SseEmitter emitter : list) {
-            send(memberId, emitter, payload);
-        }
+    /** 연결 유지 신호. 아무 일도 없는 연결도 프록시가 끊지 않게 주석 한 줄(":ping")을 보낸다. 화면은 이 줄을 무시한다 */
+    @Scheduled(fixedRate = Policy.NOTIFICATION_STREAM_HEARTBEAT_SECONDS * 1000L,
+            initialDelay = Policy.NOTIFICATION_STREAM_HEARTBEAT_SECONDS * 1000L)
+    public void heartbeat() {
+        emitters.forEach((memberId, list) -> {
+            for (SseEmitter emitter : list) {
+                try {
+                    emitter.send(SseEmitter.event().comment("ping"));
+                } catch (IOException | IllegalStateException e) {
+                    remove(memberId, emitter);
+                }
+            }
+        });
     }
 
     int connectionCount(long memberId) {

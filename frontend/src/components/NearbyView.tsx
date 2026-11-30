@@ -131,6 +131,8 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
   const [isSearchingMap, setIsSearchingMap] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  // 지도 주소는 처음 위치로 한 번만 정한다. 이후 이동은 POPCON_EXPLORE_UPDATE 메시지로 보낸다 (주소가 바뀌면 지도·타일을 처음부터 다시 받는다)
+  const [mapSrc] = useState(() => `${import.meta.env.BASE_URL}explore-map.html?lat=${myLocation.lat}&lng=${myLocation.lng}&zoom=14`);
 
   // 각 행사에 좌표 및 현재 기준점으로부터 거리 부여
   const locatedEvents = useMemo(() => events.filter(hasCoords), [events]);
@@ -585,7 +587,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({
           <div className="relative w-full h-[420px] sm:h-[520px] bg-stone-100">
             <iframe
               ref={iframeRef}
-              src={`${import.meta.env.BASE_URL}explore-map.html?lat=${myLocation.lat}&lng=${myLocation.lng}&zoom=14`}
+              src={mapSrc}
               className="w-full h-full border-0 block"
               title="POP-CON 실시간 지도 탐색"
               onLoad={() => {

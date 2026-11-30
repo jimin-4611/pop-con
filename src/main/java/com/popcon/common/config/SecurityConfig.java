@@ -26,6 +26,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.header.writers.frameoptions.XFrameOptionsHeaderWriter;
 import org.springframework.security.web.header.writers.frameoptions.XFrameOptionsHeaderWriter.XFrameOptionsMode;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -77,6 +78,10 @@ public class SecurityConfig {
                 // React 빌드 결과물 (test01)
                 .requestMatchers(HttpMethod.GET, "/", "/popspot", "/popspot/**").permitAll()
                 .requestMatchers(HttpMethod.HEAD, "/", "/popspot", "/popspot/**").permitAll()
+                // [공통] 이미지 업로드: 올린 이미지는 행사·펀딩·상품·숙소 화면에서 비회원도 본다. 올리기는 관계자·관리자만
+                .requestMatchers(HttpMethod.GET, "/uploads/images/**").permitAll()
+                .requestMatchers(HttpMethod.HEAD, "/uploads/images/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/uploads/images").hasAnyRole("PARTNER", "ADMIN")
                 // [S] AI 대화 검색은 Claude API 비용이 들어 로그인 회원만 (아래 공개 규칙보다 먼저)
                 .requestMatchers(HttpMethod.GET, "/api/events/ai-search").authenticated()
                 // 행사 조회 (C, D 파트) - 비회원 공개
@@ -103,7 +108,7 @@ public class SecurityConfig {
                 .successHandler(successHandler)
                 .failureHandler(failureHandler)
                 .permitAll())
-            .httpBasic(basic -> { })
+            // HTTP Basic은 켜지 않는다: 실패 횟수를 세지 않아 로그인 잠금(5회/10분)을 우회하는 비밀번호 대입 통로가 된다
             .exceptionHandling(ex -> ex
                 .defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), api))
             .logout(logout -> logout
@@ -116,6 +121,7 @@ public class SecurityConfig {
                     }
                 }))
             .headers(headers -> headers
+                .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
                 .frameOptions(frameOptions -> frameOptions.disable())
                 // 지도 페이지는 React 화면 안 iframe으로 열리므로 같은 출처만 허용, 나머지는 DENY
                 .addHeaderWriter((request, response) ->

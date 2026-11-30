@@ -193,8 +193,11 @@ class FundingPartnerServiceTest {
         service.postNotice(OWNER, FUNDING, "  버스 출발 장소가 바뀌었어요  ");
 
         verify(postMapper).insert(FUNDING, OWNER, "NOTICE", "버스 출발 장소가 바뀌었어요");
-        verify(notifications).notifyAfterCommit(eq(7L), eq("FUNDING"), anyString(), eq("버스 출발 장소가 바뀌었어요"),
-                eq("/popspot/index.html?tab=funding&fundingId=10"));
-        verify(notifications).notifyAfterCommit(eq(8L), eq("FUNDING"), anyString(), anyString(), anyString());
+        // 후원자 전체에게 가는 알림은 한 묶음으로 저장한다
+        verify(notifications).notifyAllAfterCommit(List.of(
+                new NotificationService.Notice(7L, "FUNDING", "'" + row(OWNER, "OPEN", NOW.plusDays(3)).title() + "' 새 소식",
+                        "버스 출발 장소가 바뀌었어요", "/popspot/index.html?tab=funding&fundingId=10"),
+                new NotificationService.Notice(8L, "FUNDING", "'" + row(OWNER, "OPEN", NOW.plusDays(3)).title() + "' 새 소식",
+                        "버스 출발 장소가 바뀌었어요", "/popspot/index.html?tab=funding&fundingId=10")));
     }
 }

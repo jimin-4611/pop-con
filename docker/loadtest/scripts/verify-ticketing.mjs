@@ -132,7 +132,7 @@ async function main() {
     `응답한 Spring ${upstreams.size}대: ${[...upstreams].join(', ')}`);
 
   // ---------- 2. 대기실 ----------
-  console.log('\n[2] 대기실: 처음 50명, 이후 8초마다 8명 (Spring 3대 합산)');
+  console.log('\n[2] 대기실: 처음 50명, 이후 1초마다 서버 부하로 정한 인원 (Spring 3대 합산)');
   await pool(members, 25, (m) => m.req('POST', `/api/ticketing/${ticketingId}/waiting-room/join`));
   const admittedAll = await waitFor('100명 입장', async () => {
     const states = await pool(members, 25, (m) => m.req('GET', `/api/ticketing/${ticketingId}/waiting-room/status`));
@@ -145,13 +145,17 @@ async function main() {
   const scores = redis('ZRANGE', `${room}admitted`, '0', '-1', 'WITHSCORES').split('\n');
   const admittedAt = [];
   for (let i = 1; i < scores.length; i += 2) admittedAt.push(Number(scores[i]) - 600_000);
-  const batches = [...admittedAt.reduce((m, t) => m.set(t, (m.get(t) ?? 0) + 1), new Map())].sort((a, b) => a[0] - b[0]);
-  const first = batches.filter(([t]) => t - batches[0][0] < 3000).reduce((s, [, n]) => s + n, 0);
-  const later = batches.filter(([t]) => t - batches[0][0] >= 3000);
-  const gaps = later.map(([t], i) => t - (i ? later[i - 1][0] : batches[0][0]));
-  check('첫 입장 50명', first === 50, `${first}명`);
-  check('이후 한 번에 8명 이하', later.every(([, n]) => n <= 8), later.map(([, n]) => n).join(','));
-  check('이후 입장 간격 8초 이상', gaps.every((g) => g >= 7900), gaps.map((g) => (g / 1000).toFixed(1)).join('s,') + 's');
+  // 첫 50명은 참가하는 순간 바로 들어와 시각이 흩어진다. 시각순 51번째부터가 입장 속도를 따르는 배치다
+  admittedAt.sort((a, b) => a - b);
+  const later = [...admittedAt.slice(50).reduce((m, t) => m.set(t, (m.get(t) ?? 0) + 1), new Map())].sort((a, b) => a[0] - b[0]);
+  const gaps = later.slice(1).map(([t], i) => t - later[i][0]);
+  const initialAdmitted = Number(redis('HGET', `${room}state`, 'initialAdmitted'));
+  const rate = Number(redis('HGET', 'popcon:ticketing:waiting-room:admission-rate', 'rate'));
+  const RATE_MAX = 60; // Policy.ADMISSION_RATE_MAX (배치 간격 1초라 배치당 최대 인원과 같다)
+  check('첫 입장 50명', initialAdmitted === 50, `${initialAdmitted}명`);
+  check('입장 속도가 정해져 있음 (1~60명/초)', rate >= 1 && rate <= RATE_MAX, `${rate}명/초`);
+  check(`이후 한 번에 ${RATE_MAX}명 이하`, later.every(([, n]) => n <= RATE_MAX), later.map(([, n]) => n).join(','));
+  check('이후 입장 간격 1초 이상', gaps.every((g) => g >= 950), gaps.map((g) => (g / 1000).toFixed(1)).join('s,') + 's');
 
   // ---------- 3. 같은 좌석 동시 100건 ----------
   console.log('\n[3] 같은 좌석에 100명 동시 선점');

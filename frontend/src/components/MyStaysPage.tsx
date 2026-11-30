@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { BedDouble, ExternalLink, Heart, ShoppingBag, Star } from 'lucide-react';
 import {
   MyStayReservation, Page, PublicProduct, RESERVATION_STATUS_LABEL, cancelStayReservation, dateTime, errorText,
-  fetchMyStayReservations, fetchProductWishes, payStayReservation, productGoUrl, reviewStayReservation, shortDate,
+  fetchMyStayReservations, fetchProductWishes, productGoUrl, reviewStayReservation, shortDate,
   unwishProduct, won,
 } from '../api/sellerStay';
+import type { OrderPaymentStatus } from '../api/orderPayment';
+import { OrderPaymentPanel } from './OrderPaymentPanel';
 import { Pagination } from './Pagination';
 
 /** [B-04][B-05][B-06] 내 숙소 예약(결제·취소·리뷰), [E-04] 찜한 상품 */
@@ -70,7 +72,11 @@ export function MyStaysPage() {
           : data.content.length === 0 ? <p className="rounded-xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-600">예약한 숙소가 없어요.</p>
           : data.content.map(reservation => (
             <StayReservationCard key={reservation.stayReservationId} reservation={reservation}
-              onPay={() => void run(() => payStayReservation(reservation.stayReservationId), '숙소 예약이 확정됐어요.')}
+              onPaid={status => {
+                setError('');
+                setNotice(PAYMENT_RESULT_TEXT[status.displayStatus] ?? '');
+                refresh();
+              }}
               onCancel={() => {
                 if (window.confirm('이 숙소 예약을 취소할까요?')) {
                   void run(() => cancelStayReservation(reservation.stayReservationId), '숙소 예약을 취소했어요.');
@@ -116,9 +122,17 @@ export function MyStaysPage() {
   );
 }
 
-function StayReservationCard({ reservation, onPay, onCancel, onReview }: {
+/** 결제 결과(OrderPaymentStatus.displayStatus)별 안내 */
+const PAYMENT_RESULT_TEXT: Record<string, string> = {
+  CONFIRMED: '숙소 예약이 확정됐어요.',
+  FAILED: '결제가 승인되지 않아 예약이 취소됐어요.',
+  EXPIRED: '결제 시간이 지나 예약이 취소됐어요.',
+  CANCELLED: '예약이 취소됐어요. 결제한 금액은 자동으로 환불돼요.',
+};
+
+function StayReservationCard({ reservation, onPaid, onCancel, onReview }: {
   reservation: MyStayReservation;
-  onPay: () => void;
+  onPaid: (status: OrderPaymentStatus) => void;
   onCancel: () => void;
   onReview: (rating: number, content: string) => Promise<boolean>;
 }) {
@@ -151,13 +165,14 @@ function StayReservationCard({ reservation, onPay, onCancel, onReview }: {
         </div>
       </div>
 
-      {(reservation.canPay || reservation.canCancel || reservation.canReview || reservation.reviewed) && (
+      {reservation.canPay && (
+        <div className="sm:max-w-xs">
+          <OrderPaymentPanel kind="stay" orderId={reservation.stayReservationId} amount={reservation.totalAmount}
+            onSettled={onPaid} />
+        </div>
+      )}
+      {(reservation.canCancel || reservation.canReview || reservation.reviewed) && (
         <div className="flex flex-wrap gap-2">
-          {reservation.canPay && (
-            <button type="button" onClick={onPay} className="rounded-lg bg-amber-400 border-2 border-stone-900 px-3 py-1.5 text-xs font-black cursor-pointer">
-              테스트 결제로 확정
-            </button>
-          )}
           {reservation.canCancel && (
             <button type="button" onClick={onCancel} className="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-bold hover:bg-stone-100 cursor-pointer">
               예약 취소

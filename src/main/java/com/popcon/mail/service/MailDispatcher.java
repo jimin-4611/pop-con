@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * [N-04] mail_outbox의 메일을 실제로 보낸다.
@@ -41,6 +42,7 @@ public class MailDispatcher {
     private final MailOutboxMapper mailOutboxMapper;
     private final JavaMailSender mailSender;
     private final String fromAddress;
+    private final AtomicBoolean retrying = new AtomicBoolean(false);
 
     public MailDispatcher(MailOutboxMapper mailOutboxMapper, JavaMailSender mailSender,
                           @Value("${spring.mail.username:}") String fromAddress) {
@@ -55,12 +57,25 @@ public class MailDispatcher {
         dispatch(event.mailId());
     }
 
+    /**
+     * SMTP 호출은 느릴 수 있어(건당 최대 수 초) 스케줄러 스레드가 아닌 비동기 실행기에서 돈다.
+     * 스케줄러 스레드를 붙잡으면 선점 만료·대기실 입장 같은 예매 스케줄러가 멈추기 때문이다.
+     * @Async라 fixedDelay가 겹침을 막지 못하므로, 앞 실행이 끝나지 않았으면 이번 실행은 건너뛴다 (같은 메일 중복 발송 방지).
+     */
+    @Async
     @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
     public void retryPending() {
-        LocalDateTime before = now().minusSeconds(Policy.MAIL_RETRY_GRACE_SECONDS);
-        List<Long> ids = mailOutboxMapper.findRetryTargetIds(before, RETRY_BATCH);
-        for (Long id : ids) {
-            dispatch(id);
+        if (!retrying.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            LocalDateTime before = now().minusSeconds(Policy.MAIL_RETRY_GRACE_SECONDS);
+            List<Long> ids = mailOutboxMapper.findRetryTargetIds(before, RETRY_BATCH);
+            for (Long id : ids) {
+                dispatch(id);
+            }
+        } finally {
+            retrying.set(false);
         }
     }
 

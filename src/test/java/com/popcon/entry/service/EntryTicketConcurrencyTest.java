@@ -8,6 +8,7 @@ import com.popcon.entry.dto.EntryRows.TicketTypeRow;
 import com.popcon.entry.mapper.EntryTicketMapper;
 import com.popcon.event.mapper.EventMapper;
 import com.popcon.notification.service.NotificationService;
+import com.popcon.orderpayment.service.OrderPaymentLedger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -41,7 +42,8 @@ class EntryTicketConcurrencyTest {
     void 재고_30장에_동시_선점_100건이면_정확히_30건만_성공한다() throws Exception {
         FakeStockMapper mapper = new FakeStockMapper(STOCK);
         EntryTicketService service = new EntryTicketService(mapper, mock(EventMapper.class),
-                mock(NotificationService.class), false, Clock.system(ZoneId.of("Asia/Seoul")));
+                mock(NotificationService.class), mock(OrderPaymentLedger.class), Clock.system(ZoneId.of("Asia/Seoul")),
+                EntryTicketServiceTest.allowAllHolds());
 
         ExecutorService pool = Executors.newFixedThreadPool(32);
         CountDownLatch start = new CountDownLatch(1);
@@ -117,8 +119,12 @@ class EntryTicketConcurrencyTest {
         @Override public int moveHeldToSold(long ticketTypeId, int qty) { throw new UnsupportedOperationException(); }
         @Override public int decreaseHeld(long ticketTypeId, int qty) { throw new UnsupportedOperationException(); }
         @Override public Hold findHold(long holdId) { throw new UnsupportedOperationException(); }
+        @Override public Hold lockHold(long holdId) { throw new UnsupportedOperationException(); }
+        @Override public int markHoldPaid(long holdId, LocalDateTime now) { throw new UnsupportedOperationException(); }
         @Override public int confirmHold(long holdId, long memberId, LocalDateTime now) { throw new UnsupportedOperationException(); }
         @Override public int releaseHold(long holdId, long memberId, LocalDateTime now) { throw new UnsupportedOperationException(); }
+        @Override public int cancelConfirmed(long holdId, long memberId, LocalDateTime now) { throw new UnsupportedOperationException(); }
+        @Override public int returnSold(long ticketTypeId, int qty) { throw new UnsupportedOperationException(); }
         @Override public int expireHold(long holdId, LocalDateTime now) { throw new UnsupportedOperationException(); }
         @Override public List<ExpiredHold> findExpiredHolds(LocalDateTime now, int limit) { throw new UnsupportedOperationException(); }
         @Override public List<Hold> findMyHolds(long memberId, int limit) { throw new UnsupportedOperationException(); }

@@ -10,6 +10,7 @@ import com.popcon.lottery.mapper.LotteryMapper.LotteryRow;
 import com.popcon.lottery.mapper.LotteryMapper.ManageRow;
 import com.popcon.lottery.mapper.LotteryMapper.NewLottery;
 import com.popcon.notification.domain.NotificationType;
+import com.popcon.notification.service.EventLabel;
 import com.popcon.notification.service.NotificationService;
 import com.popcon.ticketing.service.BookingException;
 import com.popcon.waitlist.service.WaitlistLinks;
@@ -111,7 +112,7 @@ public class LotteryManageService {
         mapper.cancelAppliedEntries(lottery.lotteryId());
         for (long memberId : entrants) {
             notifications.notifyAfterCommit(memberId, NotificationType.LOTTERY_RESULT, "추첨이 취소됐어요",
-                    row.title() + " 추첨 판매가 취소돼 응모가 함께 취소됐어요.", WaitlistLinks.ticketing(ticketingId));
+                    EventLabel.withRound(row.title(), row.roundNo()) + " 추첨 판매가 취소돼 응모가 함께 취소됐어요.", WaitlistLinks.ticketing(ticketingId));
         }
         log.info("[L-01] 추첨 취소 ticketingId={} actor={} entrants={}", ticketingId, actorId, entrants.size());
         return toView(mapper.findManageRow(ticketingId), now());
@@ -143,7 +144,7 @@ public class LotteryManageService {
                 && !"DRAWN".equals(phase) && !"COMPLETED".equals(phase)));
         return new ManagedTicketing(row.ticketingId(), row.eventId(), row.title(), row.eventStatus(), row.opensAt(),
                 row.closesAt(), row.showStartsAt(), row.maxPerMember(), row.lotteryId(), row.entryOpensAt(),
-                row.entryClosesAt(), row.drawAt(), row.maxQty(), phase, row.entryCount(), editable);
+                row.entryClosesAt(), row.drawAt(), row.maxQty(), phase, row.entryCount(), editable, row.roundNo());
     }
 
     private static LocalDateTime now() {

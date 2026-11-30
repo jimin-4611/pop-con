@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<!-- [T-07][T-21] 레코드 생성자 순서대로 컬럼을 고른다 -->
+<!-- [T-07][T-21][F][B-04][P] 레코드 생성자 순서대로 컬럼을 고른다 -->
 <mapper namespace="com.popcon.payment.mapper.PaymentMapper">
 
     <sql id="paymentColumns">
         p.payment_id, p.order_type, p.order_id, p.member_id, p.amount, p.status, p.pg_tid,
         CASE p.order_type
             WHEN 'TRANSFER' THEN (SELECT t.created_at FROM ticket_transfer t WHERE t.transfer_id = p.order_id)
+            WHEN 'FUNDING' THEN (SELECT fp.created_at FROM funding_pledge fp WHERE fp.pledge_id = p.order_id)
+            WHEN 'STAY' THEN (SELECT sr.created_at FROM stay_reservation sr WHERE sr.stay_reservation_id = p.order_id)
+            WHEN 'ENTRY' THEN (SELECT eh.created_at FROM entry_hold eh WHERE eh.hold_id = p.order_id)
             ELSE (SELECT r.created_at FROM reservation r WHERE r.reservation_id = p.order_id)
         END AS order_created_at
     </sql>
@@ -22,6 +25,34 @@
         SELECT transfer_id, recipient_member_id, price, status, expires_at, created_at
           FROM ticket_transfer
          WHERE transfer_id = #{transferId}
+           FOR UPDATE
+    </select>
+
+    <select id="lockFundingPledge" resultType="com.popcon.payment.mapper.PaymentMapper$HeldOrderRow">
+        SELECT fp.pledge_id, fp.member_id, fp.status, fp.status = 'PENDING' AS pending, fp.amount, fp.amount AS recomputed_amount,
+               fp.hold_expires_at,
+               (f.status = 'OPEN' AND f.starts_at &lt;= #{now} AND f.ends_at &gt; #{now}) AS sale_open, fp.created_at
+          FROM funding_pledge fp
+          JOIN funding f ON f.funding_id = fp.funding_id
+         WHERE fp.pledge_id = #{orderId}
+           FOR UPDATE OF fp
+    </select>
+
+    <select id="lockStayReservation" resultType="com.popcon.payment.mapper.PaymentMapper$HeldOrderRow">
+        SELECT sr.stay_reservation_id, sr.member_id, sr.status, sr.status = 'PENDING' AS pending, sr.total_amount AS amount,
+               (SELECT COALESCE(SUM(i.unit_price * i.qty), 0)
+                  FROM stay_reservation_item i WHERE i.stay_reservation_id = sr.stay_reservation_id) AS recomputed_amount,
+               sr.expires_at, TRUE AS sale_open, sr.created_at
+          FROM stay_reservation sr
+         WHERE sr.stay_reservation_id = #{orderId}
+           FOR UPDATE
+    </select>
+
+    <select id="lockEntryHold" resultType="com.popcon.payment.mapper.PaymentMapper$HeldOrderRow">
+        SELECT hold_id, member_id, status, status = 'HOLD' AS pending, qty * unit_price AS amount, qty * unit_price AS recomputed_amount,
+               expires_at, TRUE AS sale_open, created_at
+          FROM entry_hold
+         WHERE hold_id = #{orderId}
            FOR UPDATE
     </select>
 

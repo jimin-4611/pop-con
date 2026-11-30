@@ -99,6 +99,19 @@ class FundingFormValidatorTest {
     }
 
     @Test
+    void 직접_올린_대표_이미지와_시안_경로도_받는다() {
+        String uploaded = "/uploads/images/2026/11/3f2a9c4e-5b1d-4e8f-9a7b-1c2d3e4f5a6b.png";
+        FundingForm withImage = new FundingForm("AD", null, "제목", null, null, uploaded, 1000,
+                NOW, NOW.plusDays(5), List.of(REWARD), null,
+                new AdForm("2호선 삼성역", LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 14), uploaded), null);
+
+        ValidFunding valid = FundingFormValidator.validate(withImage, NOW);
+
+        assertThat(valid.imageUrl()).isEqualTo(uploaded);
+        assertThat(valid.ad().designUrl()).isEqualTo(uploaded);
+    }
+
+    @Test
     void 리워드_금액과_1인_한도_범위를_검사한다() {
         RewardForm free = new RewardForm("무료", null, 0, 10, 1);
         RewardForm tooMany = new RewardForm("굿즈", null, 1000, 10, 50);

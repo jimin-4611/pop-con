@@ -8,6 +8,7 @@ import com.popcon.groupbooking.mapper.GroupBookingMapper.GroupSeat;
 import com.popcon.groupbooking.mapper.GroupBookingMapper.MemberRow;
 import com.popcon.groupbooking.mapper.GroupBookingMapper.NewGroup;
 import com.popcon.notification.domain.NotificationType;
+import com.popcon.notification.service.EventLabel;
 import com.popcon.notification.service.NotificationService;
 import com.popcon.ticketing.mapper.MyReservationMapper;
 import com.popcon.ticketing.mapper.MyReservationMapper.CancelItem;
@@ -18,6 +19,7 @@ import com.popcon.ticketing.mapper.TicketingBookingMapper.LockedReservation;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.LockedSeat;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.NewReservation;
 import com.popcon.ticketing.service.BookingException;
+import com.popcon.ticketing.service.BookingMemberGate;
 import com.popcon.ticketing.service.HoldingCountService;
 import com.popcon.ticketing.service.SeatReturnService;
 import org.slf4j.Logger;
@@ -81,6 +83,7 @@ public class GroupBookingWriter {
     public long create(BookingTicketing ticketing, long memberId, LocalDateTime now) {
         requireGroupSale(ticketing, memberId, now);
         booking.lockMember(memberId);
+        BookingMemberGate.requireBookable(booking, memberId);
         requireNoOtherGroup(memberId, ticketing.eventId());
         requireRoomForOne(memberId, ticketing);
 
@@ -107,6 +110,7 @@ public class GroupBookingWriter {
             throw new BookingException(HttpStatus.CONFLICT, "정원(" + group.maxMembers() + "명)이 다 찼어요.");
         }
         booking.lockMember(memberId);
+        BookingMemberGate.requireBookable(booking, memberId);
         requireNoOtherGroup(memberId, group.eventId());
         requireRoomForOne(memberId, ticketing);
 
@@ -233,7 +237,7 @@ public class GroupBookingWriter {
         seatNameByMember.forEach((member, seatName) -> {
             if (member != memberId) {
                 notify(member, header, "그룹 예매 좌석이 정해졌어요",
-                        header.eventTitle() + " " + seatName + " 좌석이에요. 제한 시간 안에 결제해 주세요.");
+                        eventName(header) + " " + seatName + " 좌석이에요. 제한 시간 안에 결제해 주세요.");
             }
         });
     }
@@ -261,6 +265,13 @@ public class GroupBookingWriter {
                 return false;
             }
         }
+        // 모두 결제했는데 완료 처리를 놓친 그룹(결제 확정 메시지 동시 처리 등)은 실패·환불로 돌리지 않고 완료한다
+        if ("PAYING".equals(current.status()) && !locked.isEmpty()
+                && locked.stream().allMatch(reservation -> "CONFIRMED".equals(reservation.status()))
+                && groups.countUnpaid(groupId) == 0) {
+            complete(groupId, now);
+            return true;
+        }
         close(current, locked, "FAILED", now);
         return true;
     }
@@ -280,13 +291,19 @@ public class GroupBookingWriter {
         }
         groups.markPaid(groupId, reservation.reservationId());
         if (groups.countUnpaid(groupId) > 0) return;
+        complete(groupId, now);
+    }
+
+    /** 모든 멤버가 결제한 그룹을 완료하고 알린다. 그룹 행을 잠근 트랜잭션 안에서 부른다 */
+    private void complete(long groupId, LocalDateTime now) {
         groups.updateGroupStatus(groupId, "PAYING", "COMPLETED", now);
         log.info("[T-20] 그룹 예매 완료 groupId={}", groupId);
         GroupHeader header = groups.findHeader(groupId);
         for (MemberRow member : groups.findMembers(groupId)) {
-            if ("PAID".equals(member.status())) {
+            // countUnpaid(잠금 읽기)가 0이면 남은 멤버는 모두 결제했다. findMembers는 스냅샷이라 다른 멤버가 JOINED로 보일 수 있다
+            if ("PAID".equals(member.status()) || "JOINED".equals(member.status())) {
                 notify(member.memberId(), header, "그룹 예매가 완료됐어요",
-                        header.eventTitle() + " 모든 멤버가 결제를 마쳤어요. 내 티켓에서 QR을 확인하세요.");
+                        eventName(header) + " 모든 멤버가 결제를 마쳤어요. 내 티켓에서 QR을 확인하세요.");
             }
         }
     }
@@ -349,8 +366,8 @@ public class GroupBookingWriter {
 
         GroupHeader header = groups.findHeader(group.groupBookingId());
         String body = "FAILED".equals(to)
-                ? header.eventTitle() + " 제한 시간 안에 모두 결제하지 못해 좌석이 반환됐어요. 결제한 금액은 전액 환불돼요."
-                : header.eventTitle() + " 방장이 그룹을 해산했어요.";
+                ? eventName(header) + " 제한 시간 안에 모두 결제하지 못해 좌석이 반환됐어요. 결제한 금액은 전액 환불돼요."
+                : eventName(header) + " 방장이 그룹을 해산했어요.";
         for (long member : notifyMembers) notify(member, header, "그룹 예매가 취소됐어요", body);
     }
 
@@ -372,6 +389,11 @@ public class GroupBookingWriter {
         if (reservations.findConfirmedItemIds(reservation.reservationId()).isEmpty()) {
             booking.updateReservationStatus(reservation.reservationId(), "CONFIRMED", "CANCELLED");
         }
+    }
+
+    /** [P][T] 알림 문구의 행사 이름 (회차 행사면 "제목 n회차") */
+    private static String eventName(GroupHeader header) {
+        return EventLabel.withRound(header.eventTitle(), header.roundNo());
     }
 
     private void notify(long memberId, GroupHeader header, String title, String body) {

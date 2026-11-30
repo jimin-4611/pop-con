@@ -61,6 +61,29 @@ class EventAiSearchServiceTest {
         when(parser.isEnabled()).thenReturn(true);
     }
 
+    /** 호출 제한을 셀 수 없으면 유료 모델을 제한 없이 부르지 않는다 (일반 키워드 검색으로 처리) */
+    @Test
+    void Redis_장애로_호출_제한을_확인하지_못하면_모델을_부르지_않는다() {
+        when(values.increment(anyString())).thenThrow(new org.springframework.data.redis.RedisConnectionFailureException("down"));
+
+        EventAiSearchService.Result result = service.search("이번 주말 성수 무료 전시", null, "ip", 1, 12);
+
+        verify(parser, never()).parse(anyString(), any(), any(), any());
+        assertThat(result.aiApplied()).isFalse();
+        assertThat(result.condition().getKeyword()).isEqualTo("이번 주말 성수 무료 전시");
+    }
+
+    /** 시·도 목록은 행사 전체를 묶어 세는 쿼리라, AI가 꺼져 있으면 읽지 않는다 */
+    @Test
+    void AI가_꺼져_있으면_시도_목록을_읽지_않는다() {
+        when(parser.isEnabled()).thenReturn(false);
+
+        EventAiSearchService.Result result = service.search("전시", null, "ip", 1, 12);
+
+        assertThat(result.aiApplied()).isFalse();
+        verify(regionMapper, never()).findSidoWithEventCount(any());
+    }
+
     @Test
     void 모델이_푼_조건이_검색_조건으로_들어간다() {
         when(regionMapper.findSigunguCodeByName("11", "성동구")).thenReturn("11200");

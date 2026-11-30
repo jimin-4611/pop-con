@@ -186,9 +186,27 @@ class TicketbookServiceTest {
         verify(mapper, never()).findRecords(anyLong(), isNull());
     }
 
+    @Test
+    void 회차_행사는_칸마다_회차_번호를_싣고_단일_공연은_비워_둔다() {
+        LocalDateTime now = LocalDateTime.now(Policy.ZONE);
+        EntryRow round = row(4, now.plusDays(2), now.plusDays(2).plusHours(2), 0, null, 3);
+        EntryRow single = row(5, now.plusDays(3), now.plusDays(3).plusHours(2), 0, null, null);
+
+        Entry roundEntry = TicketbookService.toEntry(round, null, now);
+        Entry singleEntry = TicketbookService.toEntry(single, null, now);
+
+        assertThat(roundEntry.roundNo()).isEqualTo(3);
+        assertThat(singleEntry.roundNo()).isNull();
+    }
+
     private static EntryRow row(long eventId, LocalDateTime startsAt, LocalDateTime endsAt, int used,
                                 LocalDateTime usedAt) {
+        return row(eventId, startsAt, endsAt, used, usedAt, null);
+    }
+
+    private static EntryRow row(long eventId, LocalDateTime startsAt, LocalDateTime endsAt, int used,
+                                LocalDateTime usedAt, Integer roundNo) {
         return new EntryRow(eventId, "행사" + eventId, "PERFORMANCE", "뮤지컬", null, "블루스퀘어", "서울",
-                startsAt, endsAt, 2, used, 120000, eventId * 10, usedAt, "A1, A2");
+                startsAt, endsAt, 2, used, 120000, eventId * 10, usedAt, "A1, A2", roundNo);
     }
 }

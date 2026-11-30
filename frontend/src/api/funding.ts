@@ -172,21 +172,12 @@ export function createPledge(fundingId: number, rewardId: number, busId: number 
   });
 }
 
-/** TODO(확인 필요): 결제 서버 FUNDING 연동 전 테스트 결제 확정 */
-export function testPayPledge(pledgeId: number) {
-  return apiFetch<PledgeView>(`/api/my/funding-pledges/${pledgeId}/test-pay`, { method: 'POST' });
-}
-
 export function cancelPledge(pledgeId: number) {
   return apiFetch<PledgeView>(`/api/my/funding-pledges/${pledgeId}/cancel`, { method: 'POST' });
 }
 
 export function fetchMyPledges(page: number, signal?: AbortSignal) {
   return apiFetch<Page<PledgeView>>(`/api/my/funding-pledges?page=${page}&size=10`, { signal });
-}
-
-export function fetchFundingPaymentMode(signal?: AbortSignal) {
-  return apiFetch<{ testPayment: boolean }>('/api/my/funding-payment', { signal });
 }
 
 export function fetchMyFundingWishes(page: number, signal?: AbortSignal) {

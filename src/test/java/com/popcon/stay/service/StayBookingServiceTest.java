@@ -3,6 +3,9 @@ package com.popcon.stay.service;
 import com.popcon.common.constant.Policy;
 import com.popcon.notification.domain.NotificationType;
 import com.popcon.notification.service.NotificationService;
+import com.popcon.orderpayment.domain.OrderPaymentType;
+import com.popcon.orderpayment.service.OrderPaymentLedger;
+import com.popcon.orderpayment.service.OrderPaymentLedger.RefundReason;
 import com.popcon.stay.domain.RoomType;
 import com.popcon.stay.domain.Stay;
 import com.popcon.stay.domain.StayReservation;
@@ -39,7 +42,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** [B-04][B-05][B-06] 숙소 예약·취소·만료·리뷰 규칙 */
+/** [B-04][B-05][B-06] 숙소 예약·결제 결과 반영·취소(환불)·만료·리뷰 규칙 */
 class StayBookingServiceTest {
 
     private static final long MEMBER = 11L;
@@ -50,6 +53,7 @@ class StayBookingServiceTest {
     private StayMapper stayMapper;
     private StayReservationMapper mapper;
     private NotificationService notifications;
+    private OrderPaymentLedger payments;
     private StayBookingService service;
     private LocalDate today;
 
@@ -58,10 +62,11 @@ class StayBookingServiceTest {
         stayMapper = mock(StayMapper.class);
         mapper = mock(StayReservationMapper.class);
         notifications = mock(NotificationService.class);
-        service = new StayBookingService(stayMapper, mapper, notifications);
+        payments = mock(OrderPaymentLedger.class);
+        service = new StayBookingService(stayMapper, mapper, notifications, payments);
         today = LocalDate.now(Policy.ZONE);
 
-        when(mapper.findBookingMember(MEMBER)).thenReturn(new BookingMember(MEMBER, "ACTIVE", true));
+        when(mapper.lockBookingMember(MEMBER)).thenReturn(new BookingMember(MEMBER, "ACTIVE", true));
         Stay stay = new Stay();
         stay.setStayId(STAY);
         stay.setOwnerMemberId(OWNER);
@@ -142,14 +147,30 @@ class StayBookingServiceTest {
     @Test
     void 내_숙소와_이메일_미인증_회원은_예약할_수_없다() {
         LocalDate in = today.plusDays(5);
-        when(mapper.findBookingMember(OWNER)).thenReturn(new BookingMember(OWNER, "ACTIVE", true));
+        when(mapper.lockBookingMember(OWNER)).thenReturn(new BookingMember(OWNER, "ACTIVE", true));
         assertThatThrownBy(() -> service.reserve(OWNER, request(in, in.plusDays(1), 1, 1)))
                 .isInstanceOfSatisfying(StayException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
 
-        when(mapper.findBookingMember(MEMBER)).thenReturn(new BookingMember(MEMBER, "ACTIVE", false));
+        when(mapper.lockBookingMember(MEMBER)).thenReturn(new BookingMember(MEMBER, "ACTIVE", false));
         assertThatThrownBy(() -> service.reserve(MEMBER, request(in, in.plusDays(1), 1, 1)))
                 .isInstanceOfSatisfying(StayException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
         verify(mapper, never()).decreaseInventory(anyLong(), any(), anyInt());
+    }
+
+    @Test
+    void 결제_대기_예약이_한도만큼_있으면_재고를_잡지_않는다() {
+        LocalDate in = today.plusDays(5);
+        when(mapper.countPendingReservations(eq(MEMBER), any())).thenReturn(Policy.STAY_MAX_PENDING_PER_MEMBER);
+
+        assertThatThrownBy(() -> service.reserve(MEMBER, request(in, in.plusDays(1), 1, 1)))
+                .isInstanceOfSatisfying(StayException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        verify(mapper, never()).decreaseInventory(anyLong(), any(), anyInt());
+        verify(mapper, never()).insertReservation(any());
+
+        // 회원 행을 잠근 뒤에 센다 (같은 회원의 동시 요청이 함께 통과하지 않게)
+        InOrder order = inOrder(mapper);
+        order.verify(mapper).lockBookingMember(MEMBER);
+        order.verify(mapper).countPendingReservations(eq(MEMBER), any());
     }
 
     private StayReservation reservation(String status, LocalDate checkIn, LocalDateTime expiresAt) {
@@ -182,8 +203,75 @@ class StayBookingServiceTest {
         order.verify(mapper).returnInventory(ROOM, in.plusDays(1), 1);
         order.verify(mapper).close(eq(900L), eq("CANCELLED"), any());
         assertThat(result.status()).isEqualTo("CANCELLED");
+        verify(payments).requestRefund(OrderPaymentType.STAY, List.of(900L), RefundReason.CANCEL);
         verify(notifications).notifyAfterCommit(eq(MEMBER), eq(NotificationType.STAY), anyString(), anyString(), anyString());
         verify(notifications).notifyAfterCommit(eq(OWNER), eq(NotificationType.STAY), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void 결제가_진행_중인_결제_대기_예약은_취소하지_않는다() {
+        when(mapper.lockReservation(900L, MEMBER))
+                .thenReturn(reservation("PENDING", today.plusDays(5), LocalDateTime.now(Policy.ZONE).plusMinutes(5)));
+        when(payments.isPaymentActive(OrderPaymentType.STAY, 900L)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.cancel(MEMBER, 900L)).hasMessageContaining("결제를 처리하고 있어요");
+        verify(mapper, never()).returnInventory(anyLong(), any(), anyInt());
+        verify(mapper, never()).close(anyLong(), any(), any());
+    }
+
+    @Test
+    void 결제_승인은_결제_대기_예약을_확정하고_같은_메시지가_다시_와도_한_번만_알린다() {
+        when(mapper.lockReservation(900L, null))
+                .thenReturn(reservation("PENDING", today.plusDays(5), LocalDateTime.now(Policy.ZONE).minusMinutes(1)))
+                .thenReturn(reservation("CONFIRMED", today.plusDays(5), null));
+        when(mapper.findStayOwner(STAY)).thenReturn(OWNER);
+
+        service.applyPaymentResult(900L, true);
+        service.applyPaymentResult(900L, true);
+
+        verify(mapper).confirm(900L);
+        verify(notifications).notifyAfterCommit(eq(MEMBER), eq(NotificationType.STAY), anyString(), anyString(), anyString());
+        verify(notifications).notifyAfterCommit(eq(OWNER), eq(NotificationType.STAY), anyString(), anyString(), anyString());
+        verify(payments, never()).requestRefund(any(), any(), any());
+    }
+
+    @Test
+    void 결제_거절은_재고를_날짜_오름차순으로_돌려주고_예약을_취소한다() {
+        LocalDate in = today.plusDays(5);
+        when(mapper.lockReservation(900L, null))
+                .thenReturn(reservation("PENDING", in, LocalDateTime.now(Policy.ZONE).plusMinutes(5)))
+                .thenReturn(reservation("CANCELLED", in, null));
+        when(mapper.findNights(900L)).thenReturn(List.of(new ReservationNight(ROOM, in, 1),
+                new ReservationNight(ROOM, in.plusDays(1), 1)));
+        when(mapper.returnInventory(eq(ROOM), any(), eq(1))).thenReturn(1);
+
+        service.applyPaymentResult(900L, false);
+        service.applyPaymentResult(900L, false);
+
+        InOrder order = inOrder(mapper);
+        order.verify(mapper).returnInventory(ROOM, in, 1);
+        order.verify(mapper).returnInventory(ROOM, in.plusDays(1), 1);
+        order.verify(mapper).close(eq(900L), eq("CANCELLED"), any());
+        verify(mapper, never()).confirm(anyLong());
+    }
+
+    @Test
+    void 승인됐는데_예약이_이미_닫혀_있으면_환불을_남긴다() {
+        when(mapper.lockReservation(900L, null)).thenReturn(reservation("EXPIRED", today.plusDays(5), null));
+
+        service.applyPaymentResult(900L, true);
+
+        verify(mapper, never()).confirm(anyLong());
+        verify(payments).requestRefund(OrderPaymentType.STAY, List.of(900L), RefundReason.ORDER_VOID);
+    }
+
+    @Test
+    void 결제_화면_상태의_금액은_서버가_계산한_예약_총액이다() {
+        when(mapper.findReservation(900L, MEMBER))
+                .thenReturn(reservation("PENDING", today.plusDays(5), LocalDateTime.now(Policy.ZONE).plusMinutes(5)));
+
+        assertThat(service.findOrder(MEMBER, 900L).amount()).isEqualTo(100000);
+        assertThat(service.findOrder(MEMBER + 1, 900L)).isNull();
     }
 
     @Test
@@ -229,22 +317,28 @@ class StayBookingServiceTest {
     }
 
     @Test
-    void 테스트_결제는_결제_시간_안의_결제_대기_예약만_확정한다() {
+    void 결제가_진행_중이거나_승인된_예약은_만료하지_않는다() {
+        LocalDateTime now = LocalDateTime.now(Policy.ZONE).withNano(0);
+        when(mapper.lockReservation(903L, null)).thenReturn(reservation("PENDING", today.plusDays(5), now.minusSeconds(1)));
+        when(payments.isPaymentActive(OrderPaymentType.STAY, 903L)).thenReturn(true);
+
+        assertThat(service.expire(903L, now)).isFalse();
+        verify(mapper, never()).close(eq(903L), any(), any());
+    }
+
+    @Test
+    void 결제_건너뛰기는_결제_시간_안의_결제_대기_예약만_확정한다() {
         LocalDate in = today.plusDays(5);
         when(mapper.lockReservation(900L, MEMBER))
                 .thenReturn(reservation("PENDING", in, LocalDateTime.now(Policy.ZONE).minusSeconds(1)));
-        assertThatThrownBy(() -> service.confirmTestPayment(MEMBER, 900L))
+        assertThatThrownBy(() -> service.confirmWithoutPayment(MEMBER, 900L))
                 .isInstanceOfSatisfying(StayException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
         verify(mapper, never()).confirm(anyLong());
 
         when(mapper.lockReservation(900L, MEMBER))
                 .thenReturn(reservation("PENDING", in, LocalDateTime.now(Policy.ZONE).plusMinutes(5)));
-        assertThat(service.confirmTestPayment(MEMBER, 900L).status()).isEqualTo("CONFIRMED");
+        service.confirmWithoutPayment(MEMBER, 900L);
         verify(mapper).confirm(900L);
-
-        service.testPaymentEnabled = false;
-        assertThatThrownBy(() -> service.confirmTestPayment(MEMBER, 900L))
-                .isInstanceOfSatisfying(StayException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
     }
 
     @Test

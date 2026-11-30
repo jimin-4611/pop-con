@@ -3,15 +3,22 @@
 <!-- [B-04][B-05][B-06] 숙소 예약·취소·만료·리뷰. 레코드 결과는 생성자 순서대로 컬럼을 고른다 -->
 <mapper namespace="com.popcon.stay.mapper.StayReservationMapper">
 
-    <select id="findBookingMember" resultType="com.popcon.stay.dto.StayDtos$BookingMember">
-        SELECT member_id, status, email_verified FROM member WHERE member_id = #{memberId}
+    <!-- 회원 행을 잠가 같은 회원의 동시 예약을 줄 세운다 (결제 대기 예약 수 제한). 잠금 순서: 회원 → 재고(날짜 오름차순) -->
+    <select id="lockBookingMember" resultType="com.popcon.stay.dto.StayDtos$BookingMember">
+        SELECT member_id, status, email_verified FROM member WHERE member_id = #{memberId} FOR UPDATE
+    </select>
+
+    <select id="countPendingReservations" resultType="int">
+        SELECT COUNT(*)
+          FROM stay_reservation
+         WHERE member_id = #{memberId} AND status = 'PENDING' AND expires_at &gt; #{now}
     </select>
 
     <select id="countVisibleEvent" resultType="int">
         SELECT COUNT(*)
           FROM event e
          WHERE e.event_id = #{eventId}
-           AND (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/> OR e.status = 'ENDED')
+           AND <include refid="com.popcon.event.mapper.EventMapper.visibleOrEndedCondition"/>
     </select>
 
     <!-- ② 조건부 UPDATE 한 번 (AGENTS.md 4장). 날짜 하나씩, 날짜 오름차순으로 부른다 -->
@@ -55,6 +62,14 @@
         </foreach>
     </insert>
 
+    <!-- [B-04] 결제 화면 상태 조회 (잠그지 않는다) -->
+    <select id="findReservation" resultType="com.popcon.stay.domain.StayReservation">
+        SELECT stay_reservation_id, stay_id, member_id, event_id, check_in_date, check_out_date, guest_count,
+               guest_name, guest_phone, total_amount, status, expires_at, created_at, cancelled_at
+          FROM stay_reservation
+         WHERE stay_reservation_id = #{stayReservationId} AND member_id = #{memberId}
+    </select>
+
     <select id="lockReservation" resultType="com.popcon.stay.domain.StayReservation">
         SELECT stay_reservation_id, stay_id, member_id, event_id, check_in_date, check_out_date, guest_count,
                guest_name, guest_phone, total_amount, status, expires_at, created_at, cancelled_at
@@ -85,12 +100,16 @@
            AND status IN ('PENDING', 'CONFIRMED')
     </update>
 
+    <!-- 결제가 진행 중이거나 승인된 예약은 만료 대상이 아니다 (서비스가 잠근 뒤 다시 확인한다) -->
     <select id="findExpiredIds" resultType="long">
-        SELECT stay_reservation_id
-          FROM stay_reservation
-         WHERE status = 'PENDING'
-           AND expires_at &lt;= #{now}
-         ORDER BY expires_at, stay_reservation_id
+        SELECT sr.stay_reservation_id
+          FROM stay_reservation sr
+         WHERE sr.status = 'PENDING'
+           AND sr.expires_at &lt;= #{now}
+           AND NOT EXISTS (SELECT 1 FROM payment p
+                            WHERE p.order_type = 'STAY' AND p.order_id = sr.stay_reservation_id
+                              AND p.status IN ('REQUESTED', 'UNKNOWN', 'APPROVED'))
+         ORDER BY sr.expires_at, sr.stay_reservation_id
          LIMIT #{limit}
     </select>
 

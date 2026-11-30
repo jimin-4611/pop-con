@@ -1,4 +1,5 @@
 import { ANONYMOUS, loadTossPayments } from '@tosspayments/tosspayments-sdk';
+import { paymentFailText } from '../utils/paymentFail';
 
 /**
  * [T-07][T-21] 결제창. 결제 서버가 정한 PG(provider)에 따라
@@ -22,7 +23,14 @@ export interface PgAuthorization {
   amount: number;
 }
 
-export type PaymentKind = 'reservation' | 'transfer';
+/** reservation: 좌석 예매 / transfer: 양도 / funding·stay·entry: 펀딩 후원·숙소 예약·입장권 ([F][B-04][P]) */
+export type PaymentKind = 'reservation' | 'transfer' | 'funding' | 'stay' | 'entry';
+
+const PAYMENT_KINDS: readonly PaymentKind[] = ['reservation', 'transfer', 'funding', 'stay', 'entry'];
+
+function isPaymentKind(value: string | null): value is PaymentKind {
+  return PAYMENT_KINDS.some(kind => kind === value);
+}
 
 export type PaymentReturn =
   | { result: 'success'; kind: PaymentKind; id: number; agreeNoCancel: boolean; authorization: PgAuthorization }
@@ -64,11 +72,11 @@ export function readPaymentReturn(search = window.location.search): PaymentRetur
   const result = params.get('payment');
   const kind = params.get('kind');
   const id = Number(params.get('id'));
-  if ((result !== 'success' && result !== 'fail') || (kind !== 'reservation' && kind !== 'transfer') || !Number.isInteger(id) || id <= 0) {
+  if ((result !== 'success' && result !== 'fail') || !isPaymentKind(kind) || !Number.isInteger(id) || id <= 0) {
     return null;
   }
   if (result === 'fail') {
-    return { result, kind, id, message: params.get('message') || '결제가 완료되지 않았어요.' };
+    return { result, kind, id, message: paymentFailText(params.get('code')) };
   }
   const paymentKey = params.get('paymentKey');
   const orderKey = params.get('orderId');

@@ -153,10 +153,11 @@ public class FundingPartnerService {
         String text = FundingPostService.content(content);
         postMapper.insert(fundingId, memberId, FundingCodes.POST_NOTICE, text);
         String preview = text.length() > 80 ? text.substring(0, 80) + "…" : text;
-        for (long backerId : pledgeMapper.findPledgedMemberIds(fundingId)) {
-            notifications.notifyAfterCommit(backerId, NotificationType.FUNDING,
-                    "'" + row.title() + "' 새 소식", preview, FundingLinks.detail(fundingId));
-        }
+        // 후원자 수만큼 알림이 나가므로 한 묶음으로 저장한다 (커밋 뒤 한 트랜잭션, 여러 행 INSERT)
+        notifications.notifyAllAfterCommit(pledgeMapper.findPledgedMemberIds(fundingId).stream()
+                .map(backerId -> new NotificationService.Notice(backerId, NotificationType.FUNDING,
+                        "'" + row.title() + "' 새 소식", preview, FundingLinks.detail(fundingId)))
+                .toList());
     }
 
     public PageResponse<BackerRow> backers(long memberId, long fundingId, PageRequest page) {

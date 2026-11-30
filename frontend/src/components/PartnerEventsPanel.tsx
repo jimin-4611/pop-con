@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, Plus, RefreshCw } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, Pencil, Plus, RefreshCw } from 'lucide-react';
 import type { Page } from '../api/admin';
 import { EventStatus, PartnerEvent, fetchPartnerEvents } from '../api/entryTickets';
 
 /**
  * [P] 관계자 센터 "내 행사": 내가 등록한 행사와 심사 상태 (/api/partner/events).
  * 승인된 행사는 상세 화면으로, 반려된 행사는 사유를 보여 주고 다시 등록하게 한다.
- * TODO(확인 필요): 등록한 행사 수정 화면이 아직 없다. 생기면 "수정" 버튼을 연결한다.
+ * [P-03] 지정석 티켓팅은 수정 화면을 연다 (판매 흔적이 있으면 수정 화면이 막힌 이유를 보여 준다).
+ * TODO(확인 필요): 일반예매(ENTRY) 행사 수정 화면은 아직 없다.
  */
+
+/** [P-03] 서버 TicketingRegistrationService.EDITABLE_STATUSES와 같은 목록 */
+const EDITABLE: ReadonlySet<EventStatus> = new Set<EventStatus>(['PENDING', 'REJECTED', 'APPROVED']);
 
 const STATUS: Record<EventStatus, { label: string; style: string }> = {
   DRAFT: { label: '임시 저장', style: 'bg-stone-100 text-stone-700 border-stone-300' },
@@ -24,8 +28,9 @@ const CATEGORY: Record<string, string> = {
   PERFORMANCE: '공연', MOVIE: '영화', EXHIBITION: '전시', POPUP: '팝업스토어', COLLAB_CAFE: '콜라보카페', FESTIVAL: '축제',
 };
 
-export function PartnerEventsPanel({ onOpenRegistration, onOpenEvent }: {
+export function PartnerEventsPanel({ onOpenRegistration, onOpenEvent, onEditTicketing }: {
   onOpenRegistration: () => void;
+  onEditTicketing?: (ticketingId: number) => void;
   /** 공개 중인 행사 상세 열기. 화면 목록에 없으면 false */
   onOpenEvent?: (eventId: number) => boolean;
 }) {
@@ -79,6 +84,7 @@ export function PartnerEventsPanel({ onOpenRegistration, onOpenEvent }: {
       <ul className="divide-y divide-stone-200">
         {data?.content.map((ev) => {
           const status = STATUS[ev.status] ?? { label: ev.status, style: 'bg-stone-100 text-stone-700 border-stone-300' };
+          const editId = ev.saleType === 'SEAT' && ev.ticketingId !== null && EDITABLE.has(ev.status) ? ev.ticketingId : null;
           return (
             <li key={ev.eventId} className="py-3 flex gap-3">
               <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-stone-100 border border-stone-200 flex-shrink-0">
@@ -107,7 +113,13 @@ export function PartnerEventsPanel({ onOpenRegistration, onOpenEvent }: {
                       <ExternalLink className="w-3 h-3" /> 상세 보기
                     </button>
                   )}
-                  {ev.status === 'REJECTED' && (
+                  {editId !== null && onEditTicketing && (
+                    <button type="button" onClick={() => onEditTicketing(editId)} aria-label={`${ev.title} 수정`}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-md border-2 border-stone-900 bg-amber-300 hover:bg-amber-200 text-[11px] font-black cursor-pointer">
+                      <Pencil className="w-3 h-3" /> 수정
+                    </button>
+                  )}
+                  {ev.status === 'REJECTED' && editId === null && (
                     <button type="button" onClick={onOpenRegistration}
                       className="px-2.5 py-1 rounded-md border border-stone-300 text-[11px] font-bold hover:bg-stone-100 cursor-pointer">
                       다시 등록하기

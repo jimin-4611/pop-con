@@ -25,6 +25,7 @@ import java.time.format.DateTimeParseException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * [S] 자연어 검색. 질문을 Claude로 검색 조건으로 바꾼 뒤 기존 목록 검색(EventService.search)을 그대로 쓴다.
@@ -103,13 +104,14 @@ public class EventAiSearchService {
         }
 
         LocalDate today = eventService.today();
-        // 진행 중 행사가 있는 시·도만 모델에 준다 (광주광역시처럼 통합 전 코드에 행사가 없는 경우를 피한다)
-        List<Region> sidoList = regionMapper.findSidoWithEventCount(today).stream().map(rc -> {
+        // 진행 중 행사가 있는 시·도만 모델에 준다 (광주광역시처럼 통합 전 코드에 행사가 없는 경우를 피한다).
+        // 행사 전체를 묶어 세는 쿼리라, 모델을 부르거나 해석 결과에 시·도가 있을 때만 한 번 읽는다 (캐시 적중·AI 꺼짐이면 안 읽음)
+        Supplier<List<Region>> sidoList = memoize(() -> regionMapper.findSidoWithEventCount(today).stream().map(rc -> {
             Region region = new Region();
             region.setRegionCode(rc.getRegionCode());
             region.setName(rc.getName());
             return region;
-        }).toList();
+        }).toList());
         Optional<SearchIntent> intent = findIntent(query, previousQuery, clientKey, today, sidoList);
 
         if (intent.isEmpty()) {
@@ -147,7 +149,7 @@ public class EventAiSearchService {
     }
 
     private Optional<SearchIntent> findIntent(String query, String previousQuery, String clientKey, LocalDate today,
-                                              List<Region> sidoList) {
+                                              Supplier<List<Region>> sidoList) {
         if (!parser.isEnabled()) {
             return Optional.empty();
         }
@@ -156,19 +158,23 @@ public class EventAiSearchService {
         if (cached.isPresent()) {
             return cached;
         }
-        checkRate(clientKey);
-        Optional<SearchIntent> parsed = parser.parse(query, previousQuery, today, sidoList);
+        if (!checkRate(clientKey)) {
+            // 호출 제한을 확인할 수 없으면(Redis 장애) 비용이 드는 모델을 부르지 않고 일반 키워드 검색으로 처리한다
+            return Optional.empty();
+        }
+        Optional<SearchIntent> parsed = parser.parse(query, previousQuery, today, sidoList.get());
         parsed.ifPresent(intent -> writeCache(cacheKey, intent));
         return parsed;
     }
 
     /** 모델 출력 → 검색 조건. 형식이 틀리거나 목록에 없는 값은 버린다 */
-    private Filters apply(SearchIntent intent, EventSearchCondition condition, LocalDate today, List<Region> sidoList) {
+    private Filters apply(SearchIntent intent, EventSearchCondition condition, LocalDate today,
+                          Supplier<List<Region>> sidoList) {
         Category category = Category.fromParam(intent.category());
         condition.setCategory(category);
         condition.setKeyword(truncate(intent.keyword(), KEYWORD_MAX_LENGTH));
 
-        Region sido = sidoList.stream()
+        Region sido = intent.sidoCode() == null ? null : sidoList.get().stream()
                 .filter(r -> r.getRegionCode().equals(intent.sidoCode()))
                 .findFirst().orElse(null);
         String sigunguName = null;
@@ -211,21 +217,41 @@ public class EventAiSearchService {
         return Filters.of(condition, sido == null ? regionText : sido.getName(), sigunguName);
     }
 
-    private void checkRate(String clientKey) {
+    /** @return 모델을 불러도 되면 true. 확인 자체가 실패하면(Redis 장애) false: 제한 없이 유료 API를 부르지 않게 */
+    private boolean checkRate(String clientKey) {
+        Long count;
         try {
             String key = RATE_PREFIX + clientKey + ":" + (System.currentTimeMillis() / 60_000);
-            Long count = redis.opsForValue().increment(key);
+            count = redis.opsForValue().increment(key);
             if (count != null && count == 1) {
                 redis.expire(key, Duration.ofMinutes(2));
             }
-            if (count != null && count > Policy.AI_SEARCH_PER_MINUTE) {
-                throw new TooManyRequestsException();
-            }
-        } catch (TooManyRequestsException e) {
-            throw e;
         } catch (RuntimeException e) {
-            log.warn("[S] 자연어 검색: 호출 제한 확인 실패 (Redis) - {}", e.toString());
+            log.warn("[S] 자연어 검색: 호출 제한 확인 실패 (Redis) - 일반 검색으로 처리 {}", e.toString());
+            return false;
         }
+        if (count == null) return false;
+        if (count > Policy.AI_SEARCH_PER_MINUTE) {
+            throw new TooManyRequestsException();
+        }
+        return true;
+    }
+
+    /** 처음 get() 때 한 번만 읽는다 (요청 하나 안에서만 쓰므로 동기화하지 않는다) */
+    private static <T> Supplier<T> memoize(Supplier<T> loader) {
+        return new Supplier<>() {
+            private T value;
+            private boolean loaded;
+
+            @Override
+            public T get() {
+                if (!loaded) {
+                    value = loader.get();
+                    loaded = true;
+                }
+                return value;
+            }
+        };
     }
 
     private Optional<SearchIntent> readCache(String key) {

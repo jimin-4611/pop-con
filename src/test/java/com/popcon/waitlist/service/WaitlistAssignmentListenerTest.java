@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -58,7 +59,7 @@ class WaitlistAssignmentListenerTest {
 
     private static SaleTicketing ticketing(String status, LocalDateTime closesAt) {
         return new SaleTicketing(1L, EVENT, 9L, "뮤지컬", status, LocalDateTime.now(Policy.ZONE).minusDays(1), closesAt, 4, 99L,
-                FAR);
+                FAR, 2);
     }
 
     private static LockedSeat booked(long seatId, int price) {
@@ -86,8 +87,8 @@ class WaitlistAssignmentListenerTest {
         });
         verify(mapper).holdSeatsForOffer(eq(List.of(11L)), eq(200L), any());
         verify(mapper, never()).updateStatus(eq(1L), anyString(), anyString(), any());
-        verify(notifications).notifyAfterCommit(eq(200L), eq(NotificationType.WAITLIST_OFFER), anyString(), anyString(),
-                eq(WaitlistLinks.MY_WAITLIST));
+        verify(notifications).notifyAfterCommit(eq(200L), eq(NotificationType.WAITLIST_OFFER), anyString(),
+                startsWith("뮤지컬 2회차 1매."), eq(WaitlistLinks.MY_WAITLIST));
     }
 
     @Test

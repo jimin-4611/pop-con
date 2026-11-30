@@ -33,6 +33,12 @@ public class TicketingWaitingRoomRepository {
         return active == null ? Set.of() : active;
     }
 
+    /** [T-18] 회차 대기실에 줄 선 사람 수 */
+    public long waitingCount(long ticketingId) {
+        Long size = redis.opsForZSet().zCard(keys(ticketingId).getFirst());
+        return size == null ? 0 : size;
+    }
+
     public Snapshot status(long ticketingId, long memberId, long now, boolean join, long closesAt,
                            long admissionTtl, long heartbeatTimeout) {
         List<?> result = redis.execute(STATUS, keys(ticketingId), arg(memberId), arg(now),

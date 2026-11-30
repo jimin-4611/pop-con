@@ -74,7 +74,13 @@
 
     <sql id="holdColumns">
         h.hold_id, h.ticket_type_id, h.member_id, h.qty, h.unit_price, h.status, h.expires_at, h.confirmed_at,
-        e.event_id, e.title AS event_title, t.name AS type_name, s.starts_at AS schedule_starts_at, h.created_at
+        e.event_id, e.title AS event_title, t.name AS type_name, s.starts_at AS schedule_starts_at, h.created_at,
+        COALESCE(s.starts_at, TIMESTAMP(e.start_date)) AS admission_starts_at,
+        (SELECT p.amount FROM payment p
+          WHERE p.order_type = 'ENTRY' AND p.order_id = h.hold_id AND p.status = 'APPROVED') AS paid_amount,
+        (SELECT r.status FROM payment p JOIN payment_refund r ON r.payment_id = p.payment_id
+          WHERE p.order_type = 'ENTRY' AND p.order_id = h.hold_id
+          ORDER BY r.refund_id DESC LIMIT 1) AS refund_status
     </sql>
 
     <sql id="holdJoins">
@@ -89,6 +95,22 @@
         <include refid="holdJoins"/>
          WHERE h.hold_id = #{holdId}
     </select>
+
+    <!-- [P] 결제 결과 반영·포기·만료 전에 선점 행만 잠근다 (권종·행사 행은 잠그지 않는다) -->
+    <select id="lockHold" resultType="com.popcon.entry.dto.EntryRows$Hold">
+        SELECT <include refid="holdColumns"/>
+        <include refid="holdJoins"/>
+         WHERE h.hold_id = #{holdId}
+           FOR UPDATE OF h
+    </select>
+
+    <!-- [P] 결제 승인 반영. 결제가 진행 중인 동안은 만료하지 않으므로 만료 시각은 보지 않는다 -->
+    <update id="markHoldPaid">
+        UPDATE entry_hold
+           SET status = 'CONFIRMED', confirmed_at = #{now}
+         WHERE hold_id = #{holdId}
+           AND status = 'HOLD'
+    </update>
 
     <update id="confirmHold">
         UPDATE entry_hold
@@ -107,6 +129,23 @@
            AND status = 'HOLD'
     </update>
 
+    <!-- [P] 확정 구매 취소. 선점 행을 잠근 뒤 부른다 -->
+    <update id="cancelConfirmed">
+        UPDATE entry_hold
+           SET status = 'CANCELLED', cancelled_at = #{now}
+         WHERE hold_id = #{holdId}
+           AND member_id = #{memberId}
+           AND status = 'CONFIRMED'
+    </update>
+
+    <!-- [P] AGENTS.md 4장 ②: 취소한 수량을 sold_qty에서 돌려준다 (0 밑으로 내려가지 않게) -->
+    <update id="returnSold">
+        UPDATE entry_ticket_type
+           SET sold_qty = sold_qty - #{qty}
+         WHERE ticket_type_id = #{ticketTypeId}
+           AND sold_qty &gt;= #{qty}
+    </update>
+
     <update id="expireHold">
         UPDATE entry_hold
            SET status = 'EXPIRED', cancelled_at = #{now}
@@ -115,12 +154,16 @@
            AND expires_at &lt;= #{now}
     </update>
 
+    <!-- 결제가 진행 중이거나 승인된 선점은 만료 대상이 아니다 (서비스가 잠근 뒤 다시 확인한다) -->
     <select id="findExpiredHolds" resultType="com.popcon.entry.dto.EntryRows$ExpiredHold">
-        SELECT hold_id, ticket_type_id, qty
-          FROM entry_hold
-         WHERE status = 'HOLD'
-           AND expires_at &lt;= #{now}
-         ORDER BY expires_at ASC, hold_id ASC
+        SELECT h.hold_id, h.ticket_type_id, h.qty
+          FROM entry_hold h
+         WHERE h.status = 'HOLD'
+           AND h.expires_at &lt;= #{now}
+           AND NOT EXISTS (SELECT 1 FROM payment p
+                            WHERE p.order_type = 'ENTRY' AND p.order_id = h.hold_id
+                              AND p.status IN ('REQUESTED', 'UNKNOWN', 'APPROVED'))
+         ORDER BY h.expires_at ASC, h.hold_id ASC
          LIMIT #{limit}
     </select>
 
@@ -128,7 +171,7 @@
         SELECT <include refid="holdColumns"/>
         <include refid="holdJoins"/>
          WHERE h.member_id = #{memberId}
-           AND h.status IN ('HOLD', 'CONFIRMED')
+           AND h.status IN ('HOLD', 'CONFIRMED', 'CANCELLED')
          ORDER BY h.created_at DESC, h.hold_id DESC
          LIMIT #{limit}
     </select>

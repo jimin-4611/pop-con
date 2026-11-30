@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.ticketing.mapper.TicketingEditMapper">
+
+    <select id="findTarget" resultType="com.popcon.ticketing.mapper.TicketingEditMapper$EditTarget">
+        SELECT t.ticketing_id, t.event_id, t.seat_layout_id AS layout_id, e.venue_id, e.owner_member_id,
+               e.status, e.reject_reason, e.title, e.category, e.description,
+               e.poster_url, v.name AS venue, v.address, e.start_date, e.end_date,
+               t.booking_opens_at, t.booking_closes_at, t.max_per_member,
+               l.version, l.editor_draft, l.grid_columns, l.grid_rows
+          FROM ticketing x
+          JOIN event xe ON xe.event_id = x.event_id
+          JOIN event e ON e.event_id = COALESCE(xe.parent_event_id, xe.event_id)
+          JOIN ticketing t ON t.event_id = e.event_id
+          JOIN seat_layout l ON l.layout_id = t.seat_layout_id
+          LEFT JOIN venue v ON v.venue_id = e.venue_id
+         WHERE x.ticketing_id = #{ticketingId} AND e.sale_type = 'SEAT' AND e.source = 'INTERNAL'
+    </select>
+
+    <select id="findRounds" resultType="com.popcon.ticketing.mapper.TicketingEditMapper$RoundRow">
+        SELECT s.round_no, s.ticketing_id, t.event_id, t.seat_layout_id AS layout_id, s.starts_at, s.ends_at
+          FROM event_schedule s
+          JOIN ticketing t ON t.ticketing_id = s.ticketing_id
+         WHERE s.event_id = #{headEventId}
+         ORDER BY s.round_no
+    </select>
+
+    <select id="findSeats" resultType="com.popcon.ticketing.dto.TicketingRegistrationRequest$Seat">
+        SELECT name, grid_column, grid_row, price
+          FROM layout_seat
+         WHERE layout_id = #{layoutId}
+         ORDER BY grid_row, grid_column
+    </select>
+
+    <select id="findFacilities" resultType="com.popcon.ticketing.dto.TicketingRegistrationRequest$Facility">
+        SELECT name, object_type, grid_column, grid_row, width_cells, height_cells
+          FROM layout_object
+         WHERE layout_id = #{layoutId}
+         ORDER BY object_id
+    </select>
+
+    <!-- [P-03] 판매 흔적: 상태와 상관없이 한 번이라도 예매·그룹 예매·대기열·추첨이 이 배치도 좌석이나 행사에 닿았는지.
+         선점(HOLD)·예매(BOOKED) 중인 좌석도 흔적이다. -->
+    <select id="hasSaleTrace" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM reservation_item WHERE layout_id = #{layoutId})
+            OR EXISTS (SELECT 1 FROM layout_seat WHERE layout_id = #{layoutId} AND status &lt;&gt; 'AVAILABLE')
+            OR EXISTS (SELECT 1 FROM group_booking WHERE event_id = #{eventId})
+            OR EXISTS (SELECT 1 FROM group_booking_member g JOIN layout_seat s ON s.seat_id = g.seat_id
+                        WHERE s.layout_id = #{layoutId})
+            OR EXISTS (SELECT 1 FROM waitlist WHERE event_id = #{eventId})
+            OR EXISTS (SELECT 1 FROM waitlist_offer o JOIN layout_seat s ON s.seat_id = o.seat_id
+                        WHERE s.layout_id = #{layoutId})
+            OR EXISTS (SELECT 1 FROM lottery WHERE event_id = #{eventId})
+            OR EXISTS (SELECT 1 FROM lottery_win_seat w JOIN layout_seat s ON s.seat_id = w.seat_id
+                        WHERE s.layout_id = #{layoutId})
+    </select>
+
+    <update id="bumpLayout">
+        UPDATE seat_layout
+           SET name = #{name}, grid_columns = #{gridColumns}, grid_rows = #{gridRows},
+               editor_draft = #{editorDraft}, version = version + 1
+         WHERE layout_id = #{layoutId} AND version = #{version}
+    </update>
+
+    <select id="findSeatIds" resultType="long">
+        SELECT seat_id FROM layout_seat WHERE layout_id = #{layoutId} ORDER BY seat_id
+    </select>
+
+    <!-- 판매 흔적을 확인하는 동안 새 선점이 끼어들지 못하게 좌석을 ID 오름차순으로 잠근다.
+         선점(TicketingBookingMapper.lockSeats)처럼 기본 키로만 잠근다. layout_id 인덱스로 잠그면 선점의
+         reservation_item FK 확인이 그 인덱스를 기다려 교착 상태가 된다 -->
+    <select id="lockSeats" resultType="string">
+        SELECT status
+          FROM layout_seat
+         WHERE seat_id IN
+               <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY seat_id
+           FOR UPDATE
+    </select>
+
+    <update id="updateVenue">
+        UPDATE venue
+           SET name = #{name}, address = #{address}
+         WHERE venue_id = #{venueId} AND created_by = #{ownerId}
+    </update>
+
+    <insert id="insertVenue" useGeneratedKeys="true" keyProperty="venueId" keyColumn="venue_id">
+        INSERT INTO venue (name, address, created_by)
+        VALUES (#{name}, #{address}, #{createdBy})
+    </insert>
+
+    <!-- 수정하면 다시 심사받는다. updated_at을 직접 바꿔 검색 변경분 색인이 다시 읽게 한다 -->
+    <update id="updateEvent">
+        UPDATE event
+           SET title = #{change.title}, normalized_title = #{change.normalizedTitle}, category = #{change.category},
+               description = #{change.description}, poster_url = #{change.posterUrl},
+               poster_source = #{change.posterSource}, start_date = #{change.startDate}, end_date = #{change.endDate},
+               min_price = #{change.minPrice}, max_price = #{change.maxPrice},
+               max_per_member = #{change.maxPerMember}, venue_id = #{change.venueId},
+               status = 'PENDING', approved_at = NULL, reject_reason = NULL, updated_at = CURRENT_TIMESTAMP
+         WHERE event_id = #{eventId} AND owner_member_id = #{ownerId}
+           AND status IN
+           <foreach collection="editable" item="status" open="(" separator="," close=")">#{status}</foreach>
+    </update>
+
+    <update id="updateTicketing">
+        UPDATE ticketing
+           SET booking_opens_at = #{opensAt}, booking_closes_at = #{closesAt}, max_per_member = #{maxPerMember}
+         WHERE ticketing_id = #{ticketingId}
+    </update>
+
+    <delete id="deleteSeats">
+        DELETE FROM layout_seat WHERE layout_id = #{layoutId}
+    </delete>
+
+    <delete id="deleteObjects">
+        DELETE FROM layout_object WHERE layout_id = #{layoutId}
+    </delete>
+
+    <insert id="insertSeats">
+        INSERT INTO layout_seat (layout_id, name, grid_column, grid_row, price)
+        VALUES
+        <foreach collection="seats" item="s" separator=",">
+            (#{layoutId}, #{s.name}, #{s.x}, #{s.y}, #{s.price})
+        </foreach>
+    </insert>
+
+    <insert id="insertObjects">
+        INSERT INTO layout_object (layout_id, object_type, name, grid_column, grid_row, width_cells, height_cells)
+        VALUES
+        <foreach collection="facilities" item="f" separator=",">
+            (#{layoutId}, #{f.type}, #{f.name}, #{f.x}, #{f.y}, #{f.width}, #{f.height})
+        </foreach>
+    </insert>
+
+    <!-- [P][T] 회차 배치도·행사·티켓팅·회차 행. 2회차부터는 대표(1회차)를 복사한다 -->
+    <insert id="cloneLayout" useGeneratedKeys="true" keyProperty="layoutId" keyColumn="layout_id">
+        INSERT INTO seat_layout (owner_member_id, name, grid_columns, grid_rows, version, editor_draft)
+        SELECT owner_member_id, name, grid_columns, grid_rows, version, editor_draft
+          FROM seat_layout
+         WHERE layout_id = #{fromLayoutId}
+    </insert>
+
+    <update id="copyLayoutFrom">
+        UPDATE seat_layout c
+          JOIN seat_layout h ON h.layout_id = #{fromLayoutId}
+           SET c.name = h.name, c.grid_columns = h.grid_columns, c.grid_rows = h.grid_rows,
+               c.editor_draft = h.editor_draft, c.version = h.version
+         WHERE c.layout_id = #{layoutId}
+    </update>
+
+    <insert id="cloneSeats">
+        INSERT INTO layout_seat (layout_id, name, grid_column, grid_row, price)
+        SELECT #{layoutId}, name, grid_column, grid_row, price
+          FROM layout_seat
+         WHERE layout_id = #{fromLayoutId}
+         ORDER BY seat_id
+    </insert>
+
+    <insert id="cloneObjects">
+        INSERT INTO layout_object (layout_id, object_type, name, grid_column, grid_row, width_cells, height_cells,
+                                   rotation_degrees)
+        SELECT #{layoutId}, object_type, name, grid_column, grid_row, width_cells, height_cells, rotation_degrees
+          FROM layout_object
+         WHERE layout_id = #{fromLayoutId}
+         ORDER BY object_id
+    </insert>
+
+    <insert id="insertRoundEvent" useGeneratedKeys="true" keyProperty="eventId" keyColumn="event_id">
+        INSERT INTO event (title, normalized_title, category, sale_type, source, status, description,
+                           poster_url, poster_source, start_date, end_date, min_price, max_price,
+                           venue_id, owner_member_id, layout_id, parent_event_id, max_per_member)
+        SELECT title, normalized_title, category, sale_type, source, status, description,
+               poster_url, poster_source, #{date}, #{date}, min_price, max_price,
+               venue_id, owner_member_id, #{layoutId}, event_id, max_per_member
+          FROM event
+         WHERE event_id = #{headEventId}
+    </insert>
+
+    <update id="copyRoundEvent">
+        UPDATE event c
+          JOIN event h ON h.event_id = c.parent_event_id
+           SET c.title = h.title, c.normalized_title = h.normalized_title, c.category = h.category,
+               c.description = h.description, c.poster_url = h.poster_url, c.poster_source = h.poster_source,
+               c.start_date = #{date}, c.end_date = #{date}, c.min_price = h.min_price, c.max_price = h.max_price,
+               c.venue_id = h.venue_id, c.max_per_member = h.max_per_member, c.status = h.status,
+               c.approved_at = h.approved_at, c.reject_reason = h.reject_reason, c.updated_at = CURRENT_TIMESTAMP
+         WHERE c.event_id = #{eventId} AND c.parent_event_id = #{headEventId}
+    </update>
+
+    <insert id="insertTicketing" useGeneratedKeys="true" keyProperty="ticketingId" keyColumn="ticketing_id">
+        INSERT INTO ticketing (event_id, seat_layout_id, booking_opens_at, booking_closes_at, max_per_member,
+                               show_starts_at, show_ends_at)
+        VALUES (#{eventId}, #{layoutId}, #{opensAt}, #{closesAt}, #{maxPerMember}, #{showStartsAt}, #{showEndsAt})
+    </insert>
+
+    <update id="updateRoundTicketing">
+        UPDATE ticketing
+           SET booking_opens_at = #{opensAt}, booking_closes_at = #{closesAt}, max_per_member = #{maxPerMember},
+               show_starts_at = #{showStartsAt}, show_ends_at = #{showEndsAt}
+         WHERE ticketing_id = #{ticketingId}
+    </update>
+
+    <delete id="deleteSchedules">
+        DELETE FROM event_schedule WHERE event_id = #{headEventId}
+    </delete>
+
+    <insert id="insertSchedule">
+        INSERT INTO event_schedule (event_id, ticketing_id, round_no, starts_at, ends_at)
+        VALUES (#{headEventId}, #{ticketingId}, #{roundNo}, #{startsAt}, #{endsAt})
+    </insert>
+
+    <delete id="deleteTicketing">
+        DELETE FROM ticketing WHERE ticketing_id = #{ticketingId}
+    </delete>
+
+    <delete id="deleteRoundEvent">
+        DELETE FROM event WHERE event_id = #{eventId} AND parent_event_id = #{headEventId}
+    </delete>
+
+    <delete id="deleteLayout">
+        DELETE FROM seat_layout WHERE layout_id = #{layoutId}
+    </delete>
+</mapper>

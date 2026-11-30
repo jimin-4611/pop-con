@@ -50,6 +50,12 @@ x-spring: &spring
     POPCON_PAYMENT_BASE_URL: http://payment:8081
     # 부하 중 SQL 콘솔 출력은 측정을 왜곡해서 기본으로 끈다. 보려면 POPCON_SQL_LOG=org.apache.ibatis.logging.stdout.StdOutImpl
     MYBATIS_CONFIGURATION_LOG_IMPL: ${POPCON_SQL_LOG:-org.apache.ibatis.logging.nologging.NoLoggingImpl}
+    # [공통] 이미지 업로드 저장 폴더
+    POPCON_UPLOAD_DIR: /app/uploads
+  # [공통] 이미지 업로드: Spring 3대가 같은 볼륨을 써서 어느 서버로 요청이 가도 같은 파일을 본다.
+  # 한 PC 안에서만 되는 방식이라, 운영은 객체 저장소(S3 등)로 옮겨야 한다
+  volumes:
+    - uploads-data:/app/uploads
   depends_on:
     mysql:
       condition: service_healthy
@@ -262,6 +268,7 @@ services:
       - redis
 
 volumes:
+  uploads-data:
   mysql-data:
   rabbitmq-data:
   prometheus-data:

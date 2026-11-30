@@ -1,0 +1,96 @@
+{
+  "name": "organizer",
+  "duration": 78.852,
+  "marks": [
+    {
+      "id": "skip-login",
+      "caption": "",
+      "at": 0
+    },
+    {
+      "id": "console",
+      "caption": "관계자 센터에서 내 행사를 한눈에",
+      "at": 5.234
+    },
+    {
+      "id": "reg-start",
+      "caption": "예매 방식을 골라 행사 등록 시작",
+      "at": 10.167
+    },
+    {
+      "id": "reg-title",
+      "caption": "행사명과 기본 정보 입력",
+      "at": 16.732
+    },
+    {
+      "id": "skip-fill-basic",
+      "caption": "",
+      "at": 21.715
+    },
+    {
+      "id": "reg-poster",
+      "caption": "포스터를 올리면 바로 미리보기",
+      "at": 22.341
+    },
+    {
+      "id": "skip-to-rounds",
+      "caption": "",
+      "at": 26.248
+    },
+    {
+      "id": "rounds",
+      "caption": "티켓 오픈 시각과 공연 회차 설정",
+      "at": 26.664
+    },
+    {
+      "id": "skip-to-seatmap",
+      "caption": "",
+      "at": 33.272
+    },
+    {
+      "id": "seatmap-open",
+      "caption": "좌석 배치도 편집기",
+      "at": 33.553
+    },
+    {
+      "id": "skip-section-form",
+      "caption": "",
+      "at": 39.446
+    },
+    {
+      "id": "seatmap-sections",
+      "caption": "구역을 추가하면 좌석이 자동 배치",
+      "at": 40.647
+    },
+    {
+      "id": "skip-second-section",
+      "caption": "",
+      "at": 47.685
+    },
+    {
+      "id": "seatmap-price",
+      "caption": "등급별 가격과 예상 매출",
+      "at": 48.62
+    },
+    {
+      "id": "seatmap-apply",
+      "caption": "배치를 적용해 좌석 확정",
+      "at": 57.235
+    },
+    {
+      "id": "skip-to-confirm",
+      "caption": "",
+      "at": 61.698
+    },
+    {
+      "id": "confirm",
+      "caption": "최종 확인 후 심사 요청",
+      "at": 62.454
+    },
+    {
+      "id": "pending",
+      "caption": "새 행사는 관리자 심사 대기",
+      "at": 70.84
+    }
+  ]
+}

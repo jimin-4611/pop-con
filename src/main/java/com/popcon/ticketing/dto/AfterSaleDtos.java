@@ -8,12 +8,12 @@ public final class AfterSaleDtos {
     private AfterSaleDtos() {
     }
 
-    /** 예매 내역 한 건. 기한과 가능 여부는 서버 시각으로 계산해서 내려준다 */
+    /** 예매 내역 한 건. 기한과 가능 여부는 서버 시각으로 계산해서 내려준다. roundNo: [P][T] 회차 (없으면 null) */
     public record ReservationSummary(long reservationId, String reservationNo, long ticketingId, String eventTitle,
                                      String venue, LocalDateTime showStartsAt, String status, int totalAmount,
                                      LocalDateTime createdAt, LocalDateTime cancelDeadline,
                                      LocalDateTime transferDeadline, List<ReservationSeat> seats,
-                                     List<Refund> refunds) {}
+                                     List<Refund> refunds, Integer roundNo) {}
 
     public record ReservationSeat(long reservationItemId, String seatName, int unitPrice, String status,
                                   Long ticketId, String ticketStatus, boolean receivedByTransfer,
@@ -30,7 +30,7 @@ public final class AfterSaleDtos {
     /** QR 화면. payload는 ISSUED일 때만. 30초 구간이 끝나는 시각(windowEndsAt)에 다시 받아 간다 */
     public record TicketQr(long ticketId, String status, String eventTitle, String venue, String seatName,
                            LocalDateTime showStartsAt, LocalDateTime usedAt, String payload,
-                           long windowEndsAt, long serverNow) {}
+                           long windowEndsAt, long serverNow, Integer roundNo) {}
 
     public record CheckinRequest(String payload) {}
 
