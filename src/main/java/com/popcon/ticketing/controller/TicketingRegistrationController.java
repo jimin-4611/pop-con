@@ -1,8 +1,12 @@
 package com.popcon.ticketing.controller;
 
 import com.popcon.member.security.LoginMember;
+import com.popcon.ticketing.dto.TicketingEditDtos.EditView;
+import com.popcon.ticketing.dto.TicketingEditDtos.UpdateRequest;
+import com.popcon.ticketing.dto.TicketingEditDtos.UpdateResult;
 import com.popcon.ticketing.dto.TicketingRegistrationRequest;
 import com.popcon.ticketing.service.TicketingRegistrationService;
+import com.popcon.ticketing.service.TicketingRegistrationService.EditRejected;
 import com.popcon.ticketing.service.TicketingRegistrationService.RegistrationResult;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -30,6 +34,31 @@ public class TicketingRegistrationController {
             throw new TicketingRegistrationService.OrganizerRequired();
         }
         return service.register(member.getMemberId(), request);
+    }
+
+    /** [P-03] 등록한 티켓팅 수정 화면 */
+    @GetMapping("/{ticketingId}")
+    public EditView detail(@AuthenticationPrincipal LoginMember member, @PathVariable long ticketingId) {
+        if (member == null) {
+            throw new TicketingRegistrationService.OrganizerRequired();
+        }
+        return service.detail(member.getMemberId(), ticketingId);
+    }
+
+    /** [P-03] 수정 저장. 저장하면 다시 심사 대기(PENDING)가 된다 */
+    @PutMapping("/{ticketingId}")
+    public UpdateResult update(@AuthenticationPrincipal LoginMember member, @PathVariable long ticketingId,
+                               @Valid @RequestBody UpdateRequest request) {
+        if (member == null) {
+            throw new TicketingRegistrationService.OrganizerRequired();
+        }
+        return service.update(member.getMemberId(), ticketingId, request);
+    }
+
+    @ExceptionHandler(EditRejected.class)
+    public ResponseEntity<Map<String, String>> editRejected(EditRejected error) {
+        return ResponseEntity.status(error.rejection().status)
+                .body(Map.of("message", error.getMessage(), "code", error.rejection().name()));
     }
 
     @ExceptionHandler(TicketingRegistrationService.OrganizerRequired.class)

@@ -17,6 +17,8 @@ public final class NotificationType {
     public static final String TICKET_TRANSFER = "TICKET_TRANSFER";
     /** [T-08] 예매 확정 */
     public static final String BOOKING_CONFIRMED = "BOOKING_CONFIRMED";
+    /** [P] 입장권 구매 취소 */
+    public static final String BOOKING_CANCELLED = "BOOKING_CANCELLED";
     /** [T] 그룹 예매 초대·결과 */
     public static final String GROUP_BOOKING = "GROUP_BOOKING";
     /** [F] 펀딩 소식·결과 */

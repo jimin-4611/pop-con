@@ -8,7 +8,9 @@ import com.popcon.lottery.mapper.LotteryMapper.EntryRow;
 import com.popcon.lottery.mapper.LotteryMapper.LotteryRow;
 import com.popcon.lottery.service.LotteryRules.DrawEntry;
 import com.popcon.notification.domain.NotificationType;
+import com.popcon.notification.service.EventLabel;
 import com.popcon.notification.service.NotificationService;
+import com.popcon.notification.service.NotificationService.Notice;
 import com.popcon.waitlist.mapper.WaitlistMapper;
 import com.popcon.waitlist.mapper.WaitlistMapper.SaleTicketing;
 import com.popcon.waitlist.service.WaitlistLinks;
@@ -22,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -81,7 +84,10 @@ public class LotteryDrawService {
         Map<Long, List<Long>> winners = LotteryRules.draw(drawEntries, seats, random);
 
         LocalDateTime payDeadline = now.plusHours(Policy.LOTTERY_PAY_HOURS);
+        String eventName = EventLabel.withRound(ticketing.title(), ticketing.roundNo());
         String link = WaitlistLinks.MY_WAITLIST;
+        // 응모자 수만큼 알림이 나가므로 한 묶음으로 저장한다 (커밋 뒤 한 트랜잭션, 여러 행 INSERT)
+        List<Notice> notices = new ArrayList<>(entries.size());
         for (EntryRow entry : entries) {
             List<Long> seatIds = winners.get(entry.entryId());
             if (seatIds == null) continue;
@@ -90,16 +96,17 @@ public class LotteryDrawService {
                 throw new IllegalStateException("[L-03] 당첨 좌석을 잡지 못함 lotteryId=" + lotteryId + " seats=" + seatIds);
             }
             mapper.markWon(entry.entryId(), payDeadline, now);
-            notifications.notifyAfterCommit(entry.memberId(), NotificationType.LOTTERY_RESULT, "추첨에 당첨됐어요",
-                    ticketing.title() + " " + seatIds.size() + "매. " + DEADLINE.format(payDeadline)
-                            + "까지 결제해 주세요.", link);
+            notices.add(new Notice(entry.memberId(), NotificationType.LOTTERY_RESULT, "추첨에 당첨됐어요",
+                    eventName + " " + seatIds.size() + "매. " + DEADLINE.format(payDeadline)
+                            + "까지 결제해 주세요.", link));
         }
         mapper.markLost(lotteryId, now);
         for (EntryRow entry : entries) {
             if (winners.containsKey(entry.entryId())) continue;
-            notifications.notifyAfterCommit(entry.memberId(), NotificationType.LOTTERY_RESULT,
-                    "아쉽게도 당첨되지 않았어요", ticketing.title() + " 추첨 결과를 확인해 주세요.", link);
+            notices.add(new Notice(entry.memberId(), NotificationType.LOTTERY_RESULT,
+                    "아쉽게도 당첨되지 않았어요", eventName + " 추첨 결과를 확인해 주세요.", link));
         }
+        notifications.notifyAllAfterCommit(notices);
         mapper.markDrawn(lotteryId, now);
         log.info("[L-03] 추첨 완료 lotteryId={} entries={} winners={} seats={}", lotteryId, entries.size(),
                 winners.size(), seats.size());

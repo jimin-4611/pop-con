@@ -71,6 +71,19 @@
         SELECT <include refid="pledgeColumns"/> FROM funding_pledge WHERE pledge_id = #{pledgeId}
     </select>
 
+    <!-- [F] 결제 결과 반영·취소·만료 전에 후원 행을 잠근다 (펀딩 행 → 후원 행 순서) -->
+    <select id="lockPledge" resultType="com.popcon.funding.mapper.FundingPledgeMapper$PledgeRow">
+        SELECT <include refid="pledgeColumns"/> FROM funding_pledge WHERE pledge_id = #{pledgeId} FOR UPDATE
+    </select>
+
+    <!-- [F] 결제 승인 반영. 결제가 진행 중인 동안은 만료하지 않으므로 만료 시각은 보지 않는다 -->
+    <update id="markPledged">
+        UPDATE funding_pledge
+           SET status = 'PLEDGED', pledged_at = #{now}, hold_expires_at = NULL
+         WHERE pledge_id = #{pledgeId}
+           AND status = 'PENDING'
+    </update>
+
     <update id="confirmPledge">
         UPDATE funding_pledge
            SET status = 'PLEDGED', pledged_at = #{now}, hold_expires_at = NULL
@@ -96,11 +109,15 @@
            AND hold_expires_at &lt;= #{now}
     </update>
 
+    <!-- 결제가 진행 중이거나 승인된 후원은 만료 대상이 아니다 (서비스가 잠근 뒤 다시 확인한다) -->
     <select id="findExpiredPendingIds" resultType="long">
-        SELECT pledge_id
-          FROM funding_pledge
-         WHERE status = 'PENDING' AND hold_expires_at &lt;= #{now}
-         ORDER BY hold_expires_at, pledge_id
+        SELECT fp.pledge_id
+          FROM funding_pledge fp
+         WHERE fp.status = 'PENDING' AND fp.hold_expires_at &lt;= #{now}
+           AND NOT EXISTS (SELECT 1 FROM payment p
+                            WHERE p.order_type = 'FUNDING' AND p.order_id = fp.pledge_id
+                              AND p.status IN ('REQUESTED', 'UNKNOWN', 'APPROVED'))
+         ORDER BY fp.hold_expires_at, fp.pledge_id
          LIMIT #{limit}
     </select>
 

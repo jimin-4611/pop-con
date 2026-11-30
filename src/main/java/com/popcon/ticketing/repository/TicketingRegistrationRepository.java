@@ -27,4 +27,9 @@ public class TicketingRegistrationRepository {
     public void save(Object entity) {
         entityManager.persist(entity);
     }
+
+    /** 같은 트랜잭션에서 MyBatis로 이어 쓰기 전에 JPA가 쥔 변경을 DB로 내보낸다 (AGENTS.md 3장) */
+    public void flush() {
+        entityManager.flush();
+    }
 }

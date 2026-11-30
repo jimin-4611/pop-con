@@ -57,24 +57,28 @@ public class EventService {
         return new PageResponse<>(list, total, condition);
     }
 
-    /** 상세. 조회수는 같은 트랜잭션에서 +1. 공개 행사가 아니면 null */
+    /**
+     * 상세. 조회수는 같은 트랜잭션에서 +1. 공개 행사가 아니면 null.
+     * 조회수 UPDATE는 행 잠금을 커밋까지 쥐므로 다른 조회를 다 끝낸 뒤 마지막에 한다 (인기 행사 동시 조회가 덜 줄 선다)
+     */
     @Transactional
     public EventDetailView findDetail(Long eventId) {
         Event event = eventMapper.findById(eventId);
         if (event == null) {
             return null;
         }
-        eventMapper.increaseViewCount(eventId);
 
         Venue venue = event.getVenueId() == null ? null : eventMapper.findVenueById(event.getVenueId());
         String genreName = event.getGenreId() == null ? null : eventMapper.findGenreName(event.getGenreId());
         String regionLabel = venue == null ? "" : regionLabel(venue);
 
-        return new EventDetailView(event, venue, genreName, regionLabel,
+        EventDetailView view = new EventDetailView(event, venue, genreName, regionLabel,
                 eventMapper.findOperatingHours(eventId),
                 eventMapper.findLinks(eventId),
                 eventMapper.findTags(eventId),
                 EventFormats.badge(event.getStartDate(), event.getEndDate(), today()));
+        eventMapper.increaseViewCount(eventId);
+        return view;
     }
 
     /** 캘린더 한 달 칸 (일요일 시작, 6주 고정 아님: 필요한 주만) */

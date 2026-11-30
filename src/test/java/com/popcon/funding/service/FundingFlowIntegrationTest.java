@@ -32,7 +32,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * [F] 등록 → 심사 → 후원 → 결제 확정 → 취소 → 정산까지 실제 MySQL로 한 바퀴 (모든 매퍼 SQL을 한 번씩 실행).
+ * [F] 등록 → 심사 → 후원 → 결제 확정(결제 건너뛰기·결제 결과 메시지) → 취소·환불 요청 → 정산까지 실제 MySQL로 한 바퀴
+ * (모든 매퍼 SQL을 한 번씩 실행). 결제 서버가 남기는 payment 행은 테스트가 직접 넣는다.
  * FundingPledgeConcurrencyIntegrationTest와 같은 조건(로컬 DB, POPCON_FUNDING_DB_INTEGRATION=true)에서만 돈다.
  * 공유 원격 DB(.env)에는 절대 돌리지 않는다.
  */
@@ -57,9 +58,14 @@ class FundingFlowIntegrationTest {
     private final String tag = "ff" + Long.toString(System.nanoTime(), 36).substring(0, 6);
     private final List<Long> fundingIds = new ArrayList<>();
     private final List<Long> memberIds = new ArrayList<>();
+    private final List<Long> paymentIds = new ArrayList<>();
 
     @AfterEach
     void cleanUp() {
+        for (long paymentId : paymentIds) {
+            jdbc.update("DELETE FROM payment_refund WHERE payment_id = ?", paymentId);
+            jdbc.update("DELETE FROM payment WHERE payment_id = ?", paymentId);
+        }
         for (long fundingId : fundingIds) {
             jdbc.update("DELETE FROM funding_post WHERE funding_id = ?", fundingId);
             jdbc.update("DELETE FROM funding_wish WHERE funding_id = ?", fundingId);
@@ -113,14 +119,15 @@ class FundingFlowIntegrationTest {
         assertThat(queryService.list("BUS", null, "ONGOING", "ENDING", new PageRequest()).getContent())
                 .anyMatch(card -> card.fundingId() == fundingId);
 
-        // 후원 선점 → 테스트 결제 확정
+        // 후원 선점 → 결제 건너뛰기(결제 서버 없는 환경)
         PledgeView p1 = pledgeService.pledge(fan1, fundingId, new PledgeRequest(rewardId, bus1, 2));
         assertThat(p1.status()).isEqualTo("PENDING");
         assertThat(p1.amount()).isEqualTo(60_000);
-        assertThat(pledgeService.confirmTestPayment(fan1, p1.pledgeId()).status()).isEqualTo("PLEDGED");
-        assertThat(pledgeService.confirmTestPayment(fan1, p1.pledgeId()).status()).isEqualTo("PLEDGED");
+        pledgeService.confirmWithoutPayment(fan1, p1.pledgeId());
+        pledgeService.confirmWithoutPayment(fan1, p1.pledgeId());
+        assertThat(pledgeService.myPledge(fan1, p1.pledgeId()).status()).isEqualTo("PLEDGED");
         PledgeView p2 = pledgeService.pledge(fan2, fundingId, new PledgeRequest(rewardId, bus2, 1));
-        pledgeService.confirmTestPayment(fan2, p2.pledgeId());
+        pledgeService.confirmWithoutPayment(fan2, p2.pledgeId());
         PledgeView p3 = pledgeService.pledge(fan2, fundingId, new PledgeRequest(rewardId, bus1, 1));
         assertThat(pledgeService.cancel(fan2, p3.pledgeId()).status()).isEqualTo("CANCELLED");
 
@@ -174,7 +181,8 @@ class FundingFlowIntegrationTest {
 
         long rewardId = queryService.detail(fundingId, fan).rewards().get(0).rewardId();
         PledgeView paid = pledgeService.pledge(fan, fundingId, new PledgeRequest(rewardId, null, 1));
-        pledgeService.confirmTestPayment(fan, paid.pledgeId());
+        long paidPayment = payment(paid.pledgeId(), fan, paid.amount(), "APPROVED");
+        pledgeService.applyPaymentResult(paid.pledgeId(), true);
         PledgeView held = pledgeService.pledge(fan, fundingId, new PledgeRequest(rewardId, null, 2));
 
         // 선점 만료
@@ -186,9 +194,87 @@ class FundingFlowIntegrationTest {
         jdbc.update("UPDATE funding SET ends_at = ? WHERE funding_id = ?", now.minusMinutes(1), fundingId);
         assertThat(settlementService.settle(fundingId, now)).isEqualTo("FAILED");
         assertThat(stringValue("SELECT status FROM funding_pledge WHERE pledge_id = ?", paid.pledgeId())).isEqualTo("REFUNDED");
+        assertThat(stringValue("SELECT reason FROM payment_refund WHERE payment_id = ?", paidPayment)).isEqualTo("FUNDING_FAIL");
+        assertThat(intValue("SELECT amount FROM payment_refund WHERE payment_id = ?", paidPayment)).isEqualTo(10_000);
         assertThat(queryService.list(null, null, "CLOSED", "LATEST", new PageRequest()).getContent())
                 .anyMatch(card -> card.fundingId() == fundingId && card.phase().equals("FAILED"));
         assertThat(partnerService.list(organizer, new PageRequest()).getTotalCount()).isEqualTo(1);
+    }
+
+    @Test
+    void 결제_결과_메시지로_한_번만_확정하고_결제_중에는_만료하지_않으며_취소하면_환불을_남긴다() {
+        long organizer = member("o", "ROLE_PARTNER");
+        jdbc.update("INSERT INTO member_partner_type (member_id, partner_type) VALUES (?, 'ORGANIZER')", organizer);
+        long admin = member("a", "ROLE_ADMIN");
+        long fan = member("u", "ROLE_USER");
+        LocalDateTime now = LocalDateTime.now(Policy.ZONE).withNano(0);
+        FundingForm form = new FundingForm("GOODS", null, "굿즈 펀딩", null, null, null, 1_000_000,
+                now.minusHours(1), now.plusDays(2), List.of(new RewardForm("굿즈", null, 15_000, 10, 4)), null, null,
+                null);
+        SavedFunding draft = partnerService.create(organizer, form);
+        fundingIds.add(draft.fundingId());
+        long fundingId = draft.fundingId();
+        partnerService.submit(organizer, fundingId, draft.version());
+        adminService.approve(admin, fundingId);
+        long rewardId = queryService.detail(fundingId, fan).rewards().get(0).rewardId();
+
+        // 결제 중(REQUESTED)인 선점은 결제 시간이 지나도 만료하지 않고 취소도 막는다
+        PledgeView pledge = pledgeService.pledge(fan, fundingId, new PledgeRequest(rewardId, null, 2));
+        long paymentId = payment(pledge.pledgeId(), fan, pledge.amount(), "REQUESTED");
+        LocalDateTime later = now.plusMinutes(Policy.FUNDING_PLEDGE_HOLD_MINUTES + 1);
+        assertThat(pledgeService.expire(pledge.pledgeId(), later)).isFalse();
+        assertThatThrownBy(() -> pledgeService.cancel(fan, pledge.pledgeId())).hasMessageContaining("결제를 처리하고 있어요");
+
+        // 승인 메시지가 두 번 와도 모인 금액은 한 번만 더한다
+        jdbc.update("UPDATE payment SET status = 'APPROVED' WHERE payment_id = ?", paymentId);
+        pledgeService.applyPaymentResult(pledge.pledgeId(), true);
+        pledgeService.applyPaymentResult(pledge.pledgeId(), true);
+        assertThat(stringValue("SELECT status FROM funding_pledge WHERE pledge_id = ?", pledge.pledgeId())).isEqualTo("PLEDGED");
+        assertThat(queryService.detail(fundingId, null).funding().pledgedAmount()).isEqualTo(30_000);
+
+        // 결제한 후원 취소: 모인 금액에서 빼고 수량을 돌려주며 전액 환불 요청을 한 번 남긴다
+        assertThat(pledgeService.cancel(fan, pledge.pledgeId()).status()).isEqualTo("CANCELLED");
+        assertThat(queryService.detail(fundingId, null).funding().pledgedAmount()).isZero();
+        assertThat(intValue("SELECT sold_qty FROM funding_reward WHERE reward_id = ?", rewardId)).isZero();
+        assertThat(intValue("SELECT COUNT(*) FROM payment_refund WHERE payment_id = ? AND reason = 'CANCEL' AND amount = 30000",
+                paymentId)).isEqualTo(1);
+
+        // 결제 거절: 선점 수량을 돌려주고 후원을 닫는다. 같은 메시지가 다시 와도 수량은 한 번만 돌려준다
+        PledgeView declined = pledgeService.pledge(fan, fundingId, new PledgeRequest(rewardId, null, 1));
+        payment(declined.pledgeId(), fan, declined.amount(), "FAILED");
+        pledgeService.applyPaymentResult(declined.pledgeId(), false);
+        pledgeService.applyPaymentResult(declined.pledgeId(), false);
+        assertThat(stringValue("SELECT status FROM funding_pledge WHERE pledge_id = ?", declined.pledgeId())).isEqualTo("CANCELLED");
+        assertThat(intValue("SELECT sold_qty FROM funding_reward WHERE reward_id = ?", rewardId)).isZero();
+
+        // 승인됐는데 그새 모집이 끝났으면 후원을 닫고 결제를 환불한다 (ORDER_VOID)
+        PledgeView late = pledgeService.pledge(fan, fundingId, new PledgeRequest(rewardId, null, 1));
+        long latePayment = payment(late.pledgeId(), fan, late.amount(), "APPROVED");
+        jdbc.update("UPDATE funding SET ends_at = ? WHERE funding_id = ?", now.minusMinutes(1), fundingId);
+        pledgeService.applyPaymentResult(late.pledgeId(), true);
+        pledgeService.applyPaymentResult(late.pledgeId(), true);
+        assertThat(stringValue("SELECT status FROM funding_pledge WHERE pledge_id = ?", late.pledgeId())).isEqualTo("CANCELLED");
+        assertThat(intValue("SELECT COUNT(*) FROM payment_refund WHERE payment_id = ? AND reason = 'ORDER_VOID'", latePayment))
+                .isEqualTo(1);
+        assertThat(intValue("SELECT sold_qty FROM funding_reward WHERE reward_id = ?", rewardId)).isZero();
+    }
+
+    /** 결제 서버가 남기는 결제 기록 (승인 전 REQUESTED, 결과 APPROVED / FAILED) */
+    private long payment(long pledgeId, long memberId, int amount, String status) {
+        KeyHolder key = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement ps = connection.prepareStatement(
+                    "INSERT INTO payment (order_type, order_id, member_id, amount, status) VALUES ('FUNDING', ?, ?, ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS);
+            ps.setLong(1, pledgeId);
+            ps.setLong(2, memberId);
+            ps.setInt(3, amount);
+            ps.setString(4, status);
+            return ps;
+        }, key);
+        long paymentId = key.getKey().longValue();
+        paymentIds.add(paymentId);
+        return paymentId;
     }
 
     private static FundingForm withVersion(FundingForm f, int version) {

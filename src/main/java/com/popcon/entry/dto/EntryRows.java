@@ -25,10 +25,15 @@ public final class EntryRows {
                              LocalDateTime scheduleStartsAt, String scheduleStatus) {
     }
 
-    /** entry_hold 한 건 + 표시용 행사·권종 값 */
+    /**
+     * entry_hold 한 건 + 표시용 행사·권종 값.
+     * admissionStartsAt: 취소 기한 기준 시각 (회차 시작, 회차가 없는 권종은 행사 시작일 0시).
+     * paidAmount: 승인된 결제 금액 (결제 없이 확정했거나 무료면 null), refundStatus: 환불 요청 상태 (없으면 null)
+     */
     public record Hold(Long holdId, Long ticketTypeId, Long memberId, Integer qty, Integer unitPrice, String status,
                        LocalDateTime expiresAt, LocalDateTime confirmedAt, Long eventId, String eventTitle,
-                       String typeName, LocalDateTime scheduleStartsAt, LocalDateTime createdAt) {
+                       String typeName, LocalDateTime scheduleStartsAt, LocalDateTime createdAt,
+                       LocalDateTime admissionStartsAt, Integer paidAmount, String refundStatus) {
     }
 
     /** 만료 처리 대상 */

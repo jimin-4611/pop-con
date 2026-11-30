@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- [F][B-04][B-05][P] 결제 기록과 환불 요청. 환불은 결제 서버 RefundProcessor가 PG에 취소한다 -->
+<mapper namespace="com.popcon.orderpayment.mapper.OrderPaymentMapper">
+
+    <select id="findPaymentStatus" resultType="string">
+        SELECT status FROM payment WHERE order_type = #{orderType} AND order_id = #{orderId}
+    </select>
+
+    <select id="lockPaymentStatus" resultType="string">
+        SELECT status FROM payment WHERE order_type = #{orderType} AND order_id = #{orderId} FOR SHARE
+    </select>
+
+    <!-- 전액 환불. 이 주문들의 환불 행은 reservation_id·transfer_id를 비운다 (payment_id로 결제를 가리킨다) -->
+    <insert id="insertFullRefunds">
+        INSERT INTO payment_refund (payment_id, reason, amount, fee)
+        SELECT p.payment_id, #{reason}, p.amount, 0
+          FROM payment p
+         WHERE p.order_type = #{orderType}
+           AND p.status = 'APPROVED'
+           AND p.order_id IN
+               <foreach collection="orderIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+           AND NOT EXISTS (SELECT 1 FROM payment_refund r WHERE r.payment_id = p.payment_id)
+         ORDER BY p.payment_id
+    </insert>
+</mapper>

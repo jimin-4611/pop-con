@@ -38,6 +38,7 @@ export interface MyWaitlist {
   title: string;
   venue: string | null;
   showStartsAt: string;
+  roundNo?: number | null;
   qty: number;
   /** 비면 모든 등급 */
   prices: number[];

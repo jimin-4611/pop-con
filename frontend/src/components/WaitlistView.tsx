@@ -8,9 +8,10 @@ import {
   type MyLotteryEntry,
 } from '../api/lottery';
 import type { HoldResponse } from '../api/ticketingBooking';
-import { formatServerTime } from '../api/myTicketing';
+import { formatServerTime, showTimeLabel } from '../api/myTicketing';
 import { formatSeatPrice } from './ticketingSeat';
 import { OfferPaymentPanel } from './OfferPaymentPanel';
+import { startPolling } from '../utils/poll';
 
 /**
  * [W-01~W-07] 내 취소표 대기·구매권, [L-04][L-05] 내 추첨 응모·당첨 결제.
@@ -79,13 +80,13 @@ export function WaitlistView({ signedIn, onLogin, onOpenTicketing }: Props) {
 
   useEffect(() => {
     if (!signedIn) return;
-    const controller = new AbortController();
-    const run = () => load(controller.signal).catch(cause => {
-      if (!controller.signal.aborted) setError(errorText(cause));
+    // 앞 요청이 끝난 뒤 다음 요청, 숨긴 탭은 쉬고 돌아오면 바로 다시 읽는다
+    return startPolling({
+      delayMs: REFRESH_MS,
+      run: signal => load(signal).catch(cause => {
+        if (!signal.aborted) setError(errorText(cause));
+      }),
     });
-    run();
-    const timer = setInterval(run, REFRESH_MS);
-    return () => { controller.abort(); clearInterval(timer); };
   }, [signedIn, load]);
 
   useEffect(() => {
@@ -186,7 +187,7 @@ export function WaitlistView({ signedIn, onLogin, onOpenTicketing }: Props) {
                   <Bell className="h-3.5 w-3.5" /> 취소표 구매권 도착
                 </div>
                 <h3 className="break-words text-lg font-black text-stone-900 sm:text-xl">{waitlist.title} — {active.length}매</h3>
-                <p className="break-words text-xs text-stone-600">{formatServerTime(waitlist.showStartsAt)} · {seatLabel}</p>
+                <p className="break-words text-xs text-stone-600">{showTimeLabel(waitlist.showStartsAt, waitlist.roundNo)} · {seatLabel}</p>
               </div>
               <div className="min-w-[140px] rounded-xl border-2 border-stone-900 bg-white p-3 text-center">
                 <span className="block text-[10px] font-bold tracking-widest text-stone-400">남은 구매 시간</span>
@@ -235,7 +236,7 @@ export function WaitlistView({ signedIn, onLogin, onOpenTicketing }: Props) {
                   <Gift className="h-3.5 w-3.5" /> 추첨 당첨
                 </div>
                 <h3 className="break-words text-lg font-black text-stone-900 sm:text-xl">{entry.title} — {active.length}매</h3>
-                <p className="break-words text-xs text-stone-600">{formatServerTime(entry.showStartsAt)} · {seatLabel}</p>
+                <p className="break-words text-xs text-stone-600">{showTimeLabel(entry.showStartsAt, entry.roundNo)} · {seatLabel}</p>
               </div>
               <div className="min-w-[140px] rounded-xl border-2 border-stone-900 bg-white p-3 text-center">
                 <span className="block text-[10px] font-bold tracking-widest text-stone-400">결제 기한까지</span>
@@ -289,7 +290,7 @@ export function WaitlistView({ signedIn, onLogin, onOpenTicketing }: Props) {
                         {waitlist.title}
                       </button>
                       <p className="break-words text-xs text-stone-500">
-                        {formatServerTime(waitlist.showStartsAt)} · 희망 등급 {pricesLabel(waitlist.prices)} · {waitlist.qty}매
+                        {showTimeLabel(waitlist.showStartsAt, waitlist.roundNo)} · 희망 등급 {pricesLabel(waitlist.prices)} · {waitlist.qty}매
                       </p>
                       <p className="text-[11px] text-stone-400">신청 {formatServerTime(waitlist.createdAt)}</p>
                     </div>
@@ -340,7 +341,7 @@ export function WaitlistView({ signedIn, onLogin, onOpenTicketing }: Props) {
                         {entry.title}
                       </button>
                       <p className="break-words text-xs text-stone-500">
-                        희망 등급 {entry.prices.map((p, i) => `${i + 1}순위 ${formatSeatPrice(p)}`).join(' · ')} · {entry.qty}매
+                        {showTimeLabel(entry.showStartsAt, entry.roundNo)} · 희망 등급 {entry.prices.map((p, i) => `${i + 1}순위 ${formatSeatPrice(p)}`).join(' · ')} · {entry.qty}매
                       </p>
                       <p className="text-[11px] text-stone-400">추첨 {formatServerTime(entry.drawAt)}</p>
                       {entry.seats.length > 0 && (

@@ -11,7 +11,8 @@ import java.util.List;
 public interface MyReservationMapper {
 
     record ReservationRow(long reservationId, long eventId, long ticketingId, String eventTitle, String venue,
-                          LocalDateTime showStartsAt, String status, int totalAmount, LocalDateTime createdAt) {}
+                          LocalDateTime showStartsAt, String status, int totalAmount, LocalDateTime createdAt,
+                          Integer roundNo) {}
 
     record ItemRow(long reservationItemId, long reservationId, long seatId, String seatName, int unitPrice,
                    String status, Long ticketId, String ticketStatus, Boolean receivedByTransfer,

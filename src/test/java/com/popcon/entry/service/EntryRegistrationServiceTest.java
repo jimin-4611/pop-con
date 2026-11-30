@@ -96,6 +96,13 @@ class EntryRegistrationServiceTest {
         verify(mapper, never()).insertVenue(any());
     }
 
+    @Test
+    void 직접_올린_포스터_경로도_받는다() {
+        assertThat(EntryRegistrationService.validPoster(" /uploads/images/2026/11/3f2a9c4e-5b1d-4e8f-9a7b-1c2d3e4f5a6b.png ")).isEqualTo("/uploads/images/2026/11/3f2a9c4e-5b1d-4e8f-9a7b-1c2d3e4f5a6b.png");
+        assertThatThrownBy(() -> EntryRegistrationService.validPoster("/uploads/images/../../etc/passwd"))
+                .isInstanceOf(EntryException.class);
+    }
+
     private static EntryRegistrationRequest request(List<Slot> slots) {
         return new EntryRegistrationRequest(" 겨울 팝업 2026 ", "popup", "설명", "https://example.com/p.jpg",
                 "성수 에스팩토리", "서울 성동구", START, END,

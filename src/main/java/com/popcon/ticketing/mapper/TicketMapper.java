@@ -21,7 +21,7 @@ public interface TicketMapper {
 
     /** QR 화면용 */
     record TicketView(long ticketId, String status, long memberId, String eventTitle, String venue,
-                      String seatName, LocalDateTime showStartsAt, LocalDateTime usedAt) {}
+                      String seatName, LocalDateTime showStartsAt, LocalDateTime usedAt, Integer roundNo) {}
 
     /** 검표 화면용 행사 정보. 관계자 소유 확인과 검표 시간 판단 */
     record CheckinEvent(long ticketingId, long eventId, String title, Long ownerMemberId,

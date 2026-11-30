@@ -2,6 +2,7 @@ package com.popcon.waitlist.service;
 
 import com.popcon.common.constant.Policy;
 import com.popcon.notification.domain.NotificationType;
+import com.popcon.notification.service.EventLabel;
 import com.popcon.notification.service.NotificationService;
 import com.popcon.ticketing.mapper.TicketingBookingMapper;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.LockedSeat;
@@ -71,7 +72,7 @@ public class WaitlistAssignmentListener implements SeatReturnListener {
         // 호출 쪽이 이미 잠근 좌석이라 바로 통과한다. 가격·현재 상태를 읽는다
         Map<Long, LockedSeat> seats = bookingMapper.lockSeatsByIds(seatIds).stream()
                 .collect(Collectors.toMap(LockedSeat::seatId, Function.identity()));
-        List<Long> claimed = new ArrayList<>(settleActiveOffers(seatIds, seats, now));
+        List<Long> claimed = new ArrayList<>(settleActiveOffers(eventId, seatIds, seats, now));
 
         List<SeatCandidate> remaining = seatIds.stream().filter(id -> !claimed.contains(id) && seats.containsKey(id))
                 .map(id -> new SeatCandidate(id, seats.get(id).price())).collect(Collectors.toCollection(ArrayList::new));
@@ -80,7 +81,8 @@ public class WaitlistAssignmentListener implements SeatReturnListener {
     }
 
     /** 1) 반환되는 좌석에 남아 있던 구매권 정리. 같은 대기자에게 다시 잡아 준 좌석을 돌려준다 */
-    private List<Long> settleActiveOffers(List<Long> seatIds, Map<Long, LockedSeat> seats, LocalDateTime now) {
+    private List<Long> settleActiveOffers(long eventId, List<Long> seatIds, Map<Long, LockedSeat> seats,
+                                          LocalDateTime now) {
         List<OfferRow> active = mapper.findActiveOffersBySeats(seatIds);
         if (active.isEmpty()) return List.of();
         List<Long> reclaimed = new ArrayList<>();
@@ -106,10 +108,12 @@ public class WaitlistAssignmentListener implements SeatReturnListener {
             String to = mapper.countPurchasedOffers(waitlistId) > 0 ? "COMPLETED" : "EXPIRED";
             mapper.updateStatus(waitlistId, "OFFERED", to, now);
         }
+        SaleTicketing event = expiredMembers.isEmpty() ? null : mapper.findTicketingByEvent(eventId);
+        String prefix = event == null ? "" : EventLabel.prefix(event.title(), event.roundNo());
         for (long memberId : expiredMembers) {
             sanction.afterExpiry(memberId, now);
             notifications.notifyAfterCommit(memberId, NotificationType.WAITLIST_OFFER, "구매권이 만료됐어요",
-                    "구매 시간(" + Policy.WAITLIST_OFFER_MINUTES + "분) 안에 결제가 끝나지 않아 좌석이 다음 대기자에게 넘어갔어요.",
+                    prefix + "구매 시간(" + Policy.WAITLIST_OFFER_MINUTES + "분) 안에 결제가 끝나지 않아 좌석이 다음 대기자에게 넘어갔어요.",
                     WaitlistLinks.MY_WAITLIST);
         }
         if (!reclaimed.isEmpty()) log.info("[W-03] 구매권 좌석을 같은 대기자에게 다시 잡음 seats={}", reclaimed);
@@ -149,7 +153,7 @@ public class WaitlistAssignmentListener implements SeatReturnListener {
             claimed.addAll(picked);
             notifications.notifyAfterCommit(waiter.memberId(), NotificationType.WAITLIST_OFFER,
                     "취소표 구매권이 도착했어요",
-                    ticketing.title() + " " + picked.size() + "매. " + UNTIL.format(expiresAt) + "까지 ("
+                    EventLabel.withRound(ticketing.title(), ticketing.roundNo()) + " " + picked.size() + "매. " + UNTIL.format(expiresAt) + "까지 ("
                             + Policy.WAITLIST_OFFER_MINUTES + "분) 구매할 수 있어요.",
                     WaitlistLinks.MY_WAITLIST);
             log.info("[W-03] 구매권 배정 waitlistId={} memberId={} seats={} expiresAt={}", waiter.waitlistId(),

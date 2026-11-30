@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { EventDetailDto, badgeColors, fetchEventDetail } from '../api/events';
 import { ScheduleBookingPanel, ScheduleTableRows, useEventScheduleData } from './EventSchedulePanel';
+import { formatScheduleTime } from '../api/entryTickets';
 import { EventReviewSection } from './EventReviewSection';
 import { NearbyCourse } from './NearbyCourse';
 import { EventFundingStrip } from './EventFundingStrip';
@@ -24,7 +25,14 @@ import { EventExtrasSection } from './EventExtrasSection';
 interface EventDetailPageProps {
   event: CultureEvent;
   onBack: () => void;
-  onBookTickets: (event: CultureEvent) => void;
+  /**
+   * ticketingId: 고른 지정석 회차의 티켓팅 (없으면 행사에 연결된 티켓팅을 찾는다).
+   * [T-05][T-18] enter면 티켓팅 상세에서 예매하기를 다시 누르지 않고 바로 대기실 입장을 요청한다
+   */
+  onBookTickets: (event: CultureEvent, ticketingId?: number, options?: { scheduleId?: number; enter?: boolean }) => void;
+  /** 고른 회차 (주소의 schedule=, 뒤로 가기로 돌아와도 유지) */
+  scheduleId?: number | null;
+  onScheduleChange?: (scheduleId: number | null) => void;
   onGroupBooking: (event: CultureEvent) => void;
   onWaitlistApply: (event: CultureEvent) => void;
   isLiked?: boolean;
@@ -52,6 +60,8 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
   onToggleLike,
   onOpenEvent,
   onOpenFunding,
+  scheduleId = null,
+  onScheduleChange,
 }) => {
   const [detail, setDetail] = useState<EventDetailDto | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -88,6 +98,15 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
   const isEntry = event.bookingType === 'slot';
   const scheduleData = useEventScheduleData(event.id, isEntry);
   const entryHandled = isEntry && (scheduleData.entry?.types.length ?? 0) > 0;
+  // [T-05] 지정석 예매 버튼이 갈 회차: 고른 회차, 없으면 예매할 수 있는 가장 빠른 회차
+  const seatSchedules = scheduleData.schedules?.schedules ?? [];
+  const seatTarget = event.bookingType === 'seat'
+    ? [seatSchedules.find(s => s.scheduleId === scheduleId), ...seatSchedules]
+        .find(s => s !== undefined && s.bookable && s.ticketingId !== null) ?? null
+    : null;
+  const bookMain = () => seatTarget
+    ? onBookTickets(event, seatTarget.ticketingId ?? undefined, { scheduleId: seatTarget.scheduleId, enter: true })
+    : onBookTickets(event, scheduleData.schedules?.ticketingId ?? undefined, { enter: event.bookingType === 'seat' });
 
   // 상세를 받기 전에는 목록 카드 정보로 먼저 그린다
   const title = detail?.title ?? event.title;
@@ -253,7 +272,8 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
       <div className="space-y-1 px-1">
         <div className="flex items-center gap-2 text-xs font-bold text-stone-500">
           <ShieldCheck className="w-4 h-4 text-emerald-600" />
-          <span>[C-05] {saleTypeLabel || EMPTY}</span>
+          {/* [C-05] 판매 방식 */}
+          <span>{saleTypeLabel || EMPTY}</span>
         </div>
         <h1 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight leading-tight">{title}</h1>
         {/* 슬로건: 저장 컬럼이 없어 비워 둠 */}
@@ -351,7 +371,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
               <div className="p-3 rounded-xl bg-stone-100 text-xs text-stone-600 space-y-1.5 border border-stone-200/60">
                 <div className="flex items-center gap-1.5 font-bold text-stone-900 text-xs">
                   <AlertCircle className="w-3.5 h-3.5 text-stone-700" />
-                  <span>관람 및 입장 필수 유의사항 [C-10]</span>
+                  <span>관람 및 입장 필수 유의사항</span>
                 </div>
                 <EmptyBox />
               </div>
@@ -517,28 +537,35 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
               {!isOwnSale
                 ? '예매처 안내'
                 : isPerformance
-                ? '전석 지정 좌석 예매 [T-06]'
+                ? '전석 지정 좌석 예매'
                 : isPopup
-                ? '회차별 사전예약 & 패스트트랙 [T-05]'
+                ? '회차별 사전예약 & 패스트트랙'
                 : isMovie
-                ? '상영관 & GV 회차 예매 [T-05]'
-                : '티켓 예매 [T-05]'}
+                ? '상영관 & GV 회차 예매'
+                : '티켓 예매'}
             </span>
           </h2>
         </div>
 
         {/* A. 관람 날짜 선택 / B. 회차 선택 ([P] event_schedule, 입장권은 여기서 바로 예매) */}
-        <ScheduleBookingPanel data={scheduleData} isEntry={isEntry} onBookSeat={() => onBookTickets(event)} />
+        <ScheduleBookingPanel data={scheduleData} isEntry={isEntry} scheduleId={scheduleId}
+          onScheduleChange={(id) => onScheduleChange?.(id)}
+          onBookSeat={(ticketingId, id, enter) => onBookTickets(event, ticketingId, { scheduleId: id, enter })} />
 
         {/* D. Action Buttons */}
         <div className="space-y-2 pt-1">
           {isOwnSale ? (entryHandled ? null : (
             <button
-              onClick={() => onBookTickets(event)}
+              onClick={bookMain}
               className="w-full py-3.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-sm font-black flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer group"
             >
               <Ticket className="w-4 h-4" />
-              <span>{isPerformance ? '좌석배치도 선택 예매하기 [T-06]' : '티켓 예매하기'}</span>
+              <span className="min-w-0 text-left">
+                <span className="block">{event.bookingType === 'seat' ? '좌석 선택 예매하기' : '티켓 예매하기'}</span>
+                {seatTarget && <span className="block text-[11px] font-bold text-stone-300">
+                  {seatTarget.roundNo}회 · {formatScheduleTime(seatTarget.startsAt)}
+                </span>}
+              </span>
               <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
             </button>
           )) : primaryLink ? (
@@ -572,7 +599,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
               title="선착순 지정석 회차에서만 쓸 수 있어요"
             >
               <Users className="w-3.5 h-3.5 flex-shrink-0" />
-              <span className="truncate">그룹 예매 (같이 고르기) [T-20]</span>
+              <span className="truncate">그룹 예매 (같이 고르기)</span>
             </button>
             <button
               onClick={() => onWaitlistApply(event)}
@@ -581,7 +608,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
               title="매진된 회차에서만 신청할 수 있어요"
             >
               <Bell className="w-3.5 h-3.5 flex-shrink-0" />
-              <span className="truncate">취소표 대기 신청 [W-01]</span>
+              <span className="truncate">취소표 대기 신청</span>
             </button>
           </div>
         </div>

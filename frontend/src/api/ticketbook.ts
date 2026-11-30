@@ -43,6 +43,8 @@ export interface TicketbookEntry {
   memo: string | null;
   /** 메모·별점을 남길 수 있으면 true */
   recordEditable: boolean;
+  /** [P][T] 회차로 나눠 파는 행사의 회차 번호 (단일 공연은 null) */
+  roundNo: number | null;
 }
 
 export interface TicketbookPage {

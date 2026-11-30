@@ -22,8 +22,10 @@
            AND (e.owner_member_id IS NULL OR e.owner_member_id &lt;&gt; #{memberId})
            AND NOT EXISTS (SELECT 1 FROM wishlist w
                             WHERE w.member_id = #{memberId} AND w.event_id = e.event_id)
-           AND NOT EXISTS (SELECT 1 FROM reservation r
-                            WHERE r.member_id = #{memberId} AND r.event_id = e.event_id
+           <!-- [P][T] 어느 회차든 예매했으면 그 행사(대표)는 추천하지 않는다 -->
+           AND NOT EXISTS (SELECT 1 FROM reservation r JOIN event re ON re.event_id = r.event_id
+                            WHERE r.member_id = #{memberId}
+                              AND COALESCE(re.parent_event_id, re.event_id) = e.event_id
                               AND r.status IN ('PENDING', 'CONFIRMED'))
          ORDER BY e.view_count DESC, e.event_id DESC
          LIMIT #{limit}
@@ -40,12 +42,12 @@
          WHERE w.member_id = #{memberId} AND e.genre_id IS NOT NULL
          GROUP BY e.genre_id
         UNION ALL
-        SELECT 'BOOK', 'CATEGORY', e.category, COUNT(DISTINCT r.event_id)
+        SELECT 'BOOK', 'CATEGORY', e.category, COUNT(DISTINCT COALESCE(e.parent_event_id, e.event_id))
           FROM reservation r JOIN event e ON e.event_id = r.event_id
          WHERE r.member_id = #{memberId} AND r.status = 'CONFIRMED'
          GROUP BY e.category
         UNION ALL
-        SELECT 'BOOK', 'GENRE', CAST(e.genre_id AS CHAR), COUNT(DISTINCT r.event_id)
+        SELECT 'BOOK', 'GENRE', CAST(e.genre_id AS CHAR), COUNT(DISTINCT COALESCE(e.parent_event_id, e.event_id))
           FROM reservation r JOIN event e ON e.event_id = r.event_id
          WHERE r.member_id = #{memberId} AND r.status = 'CONFIRMED' AND e.genre_id IS NOT NULL
          GROUP BY e.genre_id
@@ -66,7 +68,7 @@
           FROM event e
           LEFT JOIN venue v ON v.venue_id = e.venue_id
          WHERE e.event_id = #{eventId}
-           AND (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/> OR e.status = 'ENDED')
+           AND <include refid="com.popcon.event.mapper.EventMapper.visibleOrEndedCondition"/>
     </select>
 
     <select id="findNearby" resultType="com.popcon.recommend.domain.RecommendCandidate">

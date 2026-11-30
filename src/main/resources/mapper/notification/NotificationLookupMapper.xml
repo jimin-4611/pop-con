@@ -2,16 +2,24 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.popcon.notification.mapper.NotificationLookupMapper">
 
+    <!-- [P][T] 회차 번호: 그 행사(회차)의 티켓팅이 가리키는 event_schedule 행 -->
+    <sql id="roundJoin">
+          LEFT JOIN ticketing tg ON tg.event_id = e.event_id
+          LEFT JOIN event_schedule es ON es.ticketing_id = tg.ticketing_id
+    </sql>
+
     <select id="findEventBrief" resultType="com.popcon.notification.mapper.NotificationLookupMapper$EventBrief">
-        SELECT e.event_id, e.title, e.owner_member_id
+        SELECT e.event_id, e.title, e.owner_member_id, es.round_no
           FROM event e
+        <include refid="roundJoin"/>
          WHERE e.event_id = #{eventId}
     </select>
 
     <select id="findEventBriefByTicket" resultType="com.popcon.notification.mapper.NotificationLookupMapper$EventBrief">
-        SELECT e.event_id, e.title, e.owner_member_id
+        SELECT e.event_id, e.title, e.owner_member_id, es.round_no
           FROM ticket t
           JOIN event e ON e.event_id = t.event_id
+        <include refid="roundJoin"/>
          WHERE t.ticket_id = #{ticketId}
     </select>
 

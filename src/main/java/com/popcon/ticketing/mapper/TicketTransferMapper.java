@@ -26,7 +26,7 @@ public interface TicketTransferMapper {
     record TransferView(long transferId, long ticketId, String status, int price, LocalDateTime expiresAt,
                         long senderMemberId, String senderNickname, long recipientMemberId, String recipientNickname,
                         String eventTitle, String seatName, LocalDateTime showStartsAt, String paymentStatus,
-                        Long newTicketId) {}
+                        Long newTicketId, Integer roundNo) {}
 
     final class NewTransfer {
         public Long transferId;

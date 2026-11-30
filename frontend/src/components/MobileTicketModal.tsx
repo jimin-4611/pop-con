@@ -47,7 +47,7 @@ export const MobileTicketModal: React.FC<MobileTicketModalProps> = ({
     setIsScanned(true);
     setTimeout(() => {
       setIsScanned(false);
-      alert('현장 검표원 태블릿에서 정상 인증되었습니다! 입장 가능합니다. [T-16]');
+      alert('현장 검표원 태블릿에서 정상 인증되었습니다! 입장 가능합니다.');
     }, 800);
   };
 
@@ -56,7 +56,7 @@ export const MobileTicketModal: React.FC<MobileTicketModalProps> = ({
     setTimeout(() => {
       setTransferSent(false);
       setTransferMode(false);
-      alert(toWhom === 'queue' ? '취소표 대기 1번 고객에게 양도 완료되었습니다. [T-21]' : '친구에게 양도 수락 링크가 전송되었습니다. [T-21]');
+      alert(toWhom === 'queue' ? '취소표 대기 1번 고객에게 양도 완료되었습니다.' : '친구에게 양도 수락 링크가 전송되었습니다.');
     }, 600);
   };
 
@@ -68,7 +68,7 @@ export const MobileTicketModal: React.FC<MobileTicketModalProps> = ({
         <div className="p-4 bg-[#faf8f5] border-b-2 border-stone-900 flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             <Ticket className="w-4 h-4 text-stone-900" />
-            <span className="font-black text-xs text-stone-900 tracking-wider">POP-CON MOBILE PASS [T-16]</span>
+            <span className="font-black text-xs text-stone-900 tracking-wider">POP-CON MOBILE PASS</span>
           </div>
           <button
             onClick={onClose}
@@ -139,7 +139,7 @@ export const MobileTicketModal: React.FC<MobileTicketModalProps> = ({
                 className="w-full py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-black text-xs flex items-center justify-center gap-1.5 transition-all active:translate-x-0.5 active:translate-y-0.5"
               >
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span>현장 검표원 QR 스캔 시뮬레이션 [T-16]</span>
+                <span>현장 검표원 QR 스캔 시뮬레이션</span>
               </button>
 
               <button
@@ -147,14 +147,14 @@ export const MobileTicketModal: React.FC<MobileTicketModalProps> = ({
                 className="w-full py-2.5 rounded-xl bg-white hover:bg-stone-50 border border-stone-300 text-stone-700 font-bold text-xs flex items-center justify-center gap-1.5 transition-all"
               >
                 <Send className="w-3.5 h-3.5 text-stone-600" />
-                <span>티켓 양도 보내기 [T-21]</span>
+                <span>티켓 양도 보내기</span>
               </button>
             </div>
           ) : (
             /* T-21 Ticket Transfer Options */
             <div className="p-3 bg-stone-50 border border-stone-200 rounded-xl space-y-2 text-left">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-black text-stone-900">티켓 양도 방식 선택 [T-21]</span>
+                <span className="text-xs font-black text-stone-900">티켓 양도 방식 선택</span>
                 <button
                   onClick={() => setTransferMode(false)}
                   className="text-[10px] text-stone-400 hover:underline"

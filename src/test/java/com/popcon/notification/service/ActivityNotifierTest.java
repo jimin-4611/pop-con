@@ -39,8 +39,8 @@ class ActivityNotifierTest {
         notifications = mock(NotificationService.class);
         lookup = mock(NotificationLookupMapper.class);
         notifier = new ActivityNotifier(notifications, lookup);
-        when(lookup.findEventBrief(10L)).thenReturn(new EventBrief(10L, "레미제라블", 77L));
-        when(lookup.findEventBriefByTicket(500L)).thenReturn(new EventBrief(10L, "레미제라블", 77L));
+        when(lookup.findEventBrief(10L)).thenReturn(new EventBrief(10L, "레미제라블", 77L, null));
+        when(lookup.findEventBriefByTicket(500L)).thenReturn(new EventBrief(10L, "레미제라블", 77L, null));
     }
 
     @Test
@@ -49,6 +49,23 @@ class ActivityNotifierTest {
 
         verify(notifications).notifyAfterCommit(eq(1L), eq(NotificationType.BOOKING_CONFIRMED), eq("예매가 확정됐어요"),
                 contains("「레미제라블」 2매"), eq(ActivityNotifier.LINK_MY_TICKETS));
+    }
+
+    @Test
+    void 회차로_나눠_파는_행사는_예매_양도_알림에_회차를_적고_심사_알림에는_적지_않는다() {
+        when(lookup.findEventBrief(20L)).thenReturn(new EventBrief(20L, "레미제라블", 77L, 2));
+        when(lookup.findEventBriefByTicket(600L)).thenReturn(new EventBrief(20L, "레미제라블", 77L, 2));
+
+        notifier.bookingConfirmed(1L, 20L, 2);
+        notifier.transferRequested(2L, 600L);
+        notifier.ticketingApproved(20L);
+
+        verify(notifications).notifyAfterCommit(eq(1L), eq(NotificationType.BOOKING_CONFIRMED), anyString(),
+                contains("「레미제라블」 2회차 2매"), anyString());
+        verify(notifications).notifyAfterCommit(eq(2L), eq(NotificationType.TICKET_TRANSFER), anyString(),
+                contains("「레미제라블」 2회차 티켓"), anyString());
+        verify(notifications).notifyAfterCommit(eq(77L), eq(NotificationType.EVENT_REVIEW), anyString(),
+                eq("「레미제라블」 티켓팅이 공개됐어요."), anyString());
     }
 
     @Test
@@ -74,7 +91,7 @@ class ActivityNotifierTest {
 
     @Test
     void 주최_회원이_없는_행사는_심사_알림을_남기지_않는다() {
-        when(lookup.findEventBrief(11L)).thenReturn(new EventBrief(11L, "수집 행사", null));
+        when(lookup.findEventBrief(11L)).thenReturn(new EventBrief(11L, "수집 행사", null, null));
 
         notifier.ticketingApproved(11L);
         notifier.ticketingApproved(12L); // 없는 행사

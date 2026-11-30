@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HandCoins, Heart } from 'lucide-react';
 import {
-  cancelPledge, fetchFundingPaymentMode, fetchMyFundingWishes, fetchMyPledges, fundingTime, parseServerTime,
-  PHASE_LABEL, PLEDGE_LABEL, testPayPledge, won, type FundingCard, type Page, type PledgeView,
+  cancelPledge, fetchMyFundingWishes, fetchMyPledges, fundingTime, parseServerTime,
+  PHASE_LABEL, PLEDGE_LABEL, won, type FundingCard, type Page, type PledgeView,
 } from '../api/funding';
+import type { OrderPaymentStatus } from '../api/orderPayment';
+import { OrderPaymentPanel } from './OrderPaymentPanel';
 import { Pagination } from './Pagination';
 import { FundingCardView } from './FundingView';
 
@@ -38,14 +40,7 @@ function PledgeList({ onOpenFunding }: { onOpenFunding: (fundingId: number) => v
   const [data, setData] = useState<Page<PledgeView> | null>(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
-  const [testPayment, setTestPayment] = useState(false);
   const refresh = useCallback(() => setReload(value => value + 1), []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchFundingPaymentMode(controller.signal).then(mode => setTestPayment(mode.testPayment)).catch(() => undefined);
-    return () => controller.abort();
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -63,15 +58,22 @@ function PledgeList({ onOpenFunding }: { onOpenFunding: (fundingId: number) => v
   return (
     <section className="space-y-3">
       {data.content.map(pledge => (
-        <PledgeRow key={pledge.pledgeId} pledge={pledge} testPayment={testPayment} onChanged={refresh} onOpenFunding={onOpenFunding} />
+        <PledgeRow key={pledge.pledgeId} pledge={pledge} onChanged={refresh} onOpenFunding={onOpenFunding} />
       ))}
       <Pagination page={data.page} totalPages={data.totalPages} onChange={setPage} />
     </section>
   );
 }
 
-function PledgeRow({ pledge, testPayment, onChanged, onOpenFunding }: {
-  pledge: PledgeView; testPayment: boolean; onChanged: () => void; onOpenFunding: (fundingId: number) => void;
+const PAYMENT_RESULT_TEXT: Record<string, string> = {
+  CONFIRMED: '후원이 완료됐어요.',
+  FAILED: '결제가 승인되지 않아 후원이 취소됐어요.',
+  EXPIRED: '결제 시간이 지나 후원이 취소됐어요.',
+  CANCELLED: '후원이 취소됐어요. 결제한 금액은 자동으로 환불돼요.',
+};
+
+function PledgeRow({ pledge, onChanged, onOpenFunding }: {
+  pledge: PledgeView; onChanged: () => void; onOpenFunding: (fundingId: number) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -133,14 +135,14 @@ function PledgeRow({ pledge, testPayment, onChanged, onOpenFunding }: {
           </p>
         </div>
       </div>
-      {(holdOpen || cancellable) && (
+      {holdOpen && (
+        <div className="sm:ml-auto sm:max-w-xs">
+          <OrderPaymentPanel kind="funding" orderId={pledge.pledgeId} amount={pledge.amount}
+            onSettled={(result: OrderPaymentStatus) => { setMessage(PAYMENT_RESULT_TEXT[result.displayStatus] ?? ''); onChanged(); }} />
+        </div>
+      )}
+      {cancellable && (
         <div className="flex flex-wrap gap-2 justify-end">
-          {holdOpen && testPayment && (
-            <button type="button" disabled={busy} onClick={() => void run(async () => { await testPayPledge(pledge.pledgeId); return '후원이 완료됐어요.'; })}
-              className="px-3 py-2 rounded-lg bg-stone-900 text-white text-xs font-bold cursor-pointer disabled:opacity-40">
-              테스트 결제로 후원 완료
-            </button>
-          )}
           {cancellable && (
             <button type="button" disabled={busy} onClick={cancel}
               className="px-3 py-2 rounded-lg border border-stone-300 text-xs font-bold cursor-pointer hover:bg-stone-100 disabled:opacity-40">

@@ -764,8 +764,8 @@ CREATE TABLE IF NOT EXISTS stay_review (
 
 -- =====================================================================
 -- 9. 기존 테이블 변경
--- 이 파일은 기존 테이블(01~03)을 바꾸지 않는다. 필요한 변경은 docs/schema-extension-proposal.md의
--- "기존 테이블 변경 제안"에만 적었다 (예: payment.order_type에 ENTRY / FUNDING / STAY 추가).
+-- 이 장은 기존 테이블(01~03)을 바꾸지 않는다. 기존 테이블 변경은 파일 맨 끝 구역(예: "[결제] 주문 유형 추가")에 두고
+-- docs/schema-extension-proposal.md에 같이 적는다.
 -- =====================================================================
 
 -- =====================================================================
@@ -971,8 +971,7 @@ ALTER TABLE taste_tournament_entry
 -- [F] 펀딩 추가 (feature/F-funding). 위 6장 펀딩 테이블을 고친다. 이 구역은 펀딩 담당만 고친다.
 -- 후원은 "선점(PENDING) → 결제 확정(PLEDGED)" 두 단계다. 선점할 때 리워드 수량·버스 좌석을 조건부 UPDATE로 잡고,
 -- 시간 안에 결제하지 않으면 EXPIRED로 바꾸며 수량을 돌려준다 (AGENTS.md 4장 ②).
--- TODO(확인 필요): 결제 서버(payment.order_type)에 FUNDING이 없어 지금은 테스트 확정 API로 PLEDGED를 만든다.
---                  결제 서버에 FUNDING 주문 유형이 생기면 확정은 결제 결과 메시지로 옮긴다.
+-- 결제 확정(PLEDGED)은 결제 서버의 결제 결과 메시지로 한다 (파일 맨 끝 "[결제] 주문 유형 추가"의 payment.order_type = FUNDING).
 -- =====================================================================
 
 ALTER TABLE funding_pledge DROP CHECK chk_funding_pledge_status;
@@ -985,3 +984,76 @@ ALTER TABLE funding_pledge
   ADD KEY idx_funding_pledge_hold (status, hold_expires_at),
   ADD CONSTRAINT chk_funding_pledge_status CHECK (status IN ('PENDING', 'PLEDGED', 'EXPIRED', 'CANCELLED', 'REFUNDED')),
   ADD CONSTRAINT chk_funding_pledge_hold CHECK (status <> 'PENDING' OR hold_expires_at IS NOT NULL);
+
+-- =====================================================================
+-- [P-03] 등록한 티켓팅 수정. 기존 seat_layout 테이블에 컬럼 1개를 더한다. 이 구역은 P-03 담당만 고친다.
+-- 판매 좌석의 기준은 계속 layout_seat·layout_object다. editor_draft는 편집 화면을 다시 여는 데만 쓰고 서버는 좌석으로 믿지 않는다.
+-- TODO(확인 필요): 스키마 담당자 검토 후 기준 스키마(popcorn_schema.sql)에 반영할 것.
+-- =====================================================================
+
+ALTER TABLE seat_layout
+  ADD COLUMN editor_draft JSON NULL
+      COMMENT '[P-03] 좌석 배치 편집기 상태(JSON 객체). 수정 화면 복원용이고 판매 좌석의 기준은 layout_seat·layout_object다. 이 컬럼 전에 만든 배치도는 NULL'
+      AFTER version;
+
+-- =====================================================================
+-- [공통] 성능 인덱스. 기존 테이블에 인덱스만 더한다 (컬럼·제약은 바꾸지 않는다).
+-- TODO(확인 필요): 스키마 담당자 검토 후 기준 스키마(popcorn_schema.sql)에 반영할 것.
+--                  이미 만든 로컬 볼륨에는 이 CREATE INDEX를 직접 실행해야 한다.
+-- =====================================================================
+
+-- [S] 검색 색인 델타 동기화(SearchEventMapper.findChangedIndexRows)가 30초마다
+--     updated_at > ? ORDER BY updated_at, event_id로 읽는다. 인덱스가 없으면 event 전체를 읽고 정렬한다
+CREATE INDEX idx_event_updated ON event (updated_at, event_id);
+
+-- =====================================================================
+-- [결제] 주문 유형 추가 ([F] 펀딩 후원, [B-04][B-05] 숙소 예약, [P] 입장권). 03 파일의 결제 테이블을 고친다.
+-- 펀딩 후원·숙소 예약·입장권도 결제 서버(payment-server)로 PG 테스트 결제를 한다. order_id가 가리키는 행:
+-- FUNDING = funding_pledge.pledge_id / STAY = stay_reservation.stay_reservation_id / ENTRY = entry_hold.hold_id.
+-- 이 주문들의 환불은 payment_refund.payment_id로 결제를 가리키고 reservation_id·transfer_id는 비운다.
+-- 이미 만든 로컬 볼륨에는 이 ALTER를 직접 실행해야 한다.
+-- TODO(확인 필요): 스키마 담당자 검토 후 03 파일과 기준 스키마(popcorn_schema.sql)에 반영할 것.
+-- =====================================================================
+
+ALTER TABLE payment DROP CHECK chk_payment_order_type;
+
+ALTER TABLE payment
+  MODIFY order_type VARCHAR(12) NOT NULL DEFAULT 'RESERVATION'
+      COMMENT 'RESERVATION(order_id = 예매 ID) / TRANSFER(양도 ID) / FUNDING(펀딩 후원 ID) / STAY(숙소 예약 ID) / ENTRY(입장권 구매 ID)',
+  MODIFY order_id BIGINT NOT NULL COMMENT '주문 ID. order_type이 가리키는 테이블의 ID',
+  ADD CONSTRAINT chk_payment_order_type CHECK (order_type IN ('RESERVATION', 'TRANSFER', 'FUNDING', 'STAY', 'ENTRY'));
+
+ALTER TABLE payment_outbox
+  MODIFY event_type VARCHAR(30) NOT NULL
+      COMMENT 'PAYMENT_RESULT(예매) / TRANSFER_PAYMENT_RESULT(양도) / FUNDING_PAYMENT_RESULT / STAY_PAYMENT_RESULT / ENTRY_PAYMENT_RESULT';
+
+ALTER TABLE payment_refund DROP CHECK chk_refund_reason;
+
+ALTER TABLE payment_refund
+  MODIFY reason VARCHAR(16) NOT NULL
+      COMMENT 'CANCEL(예매·후원·숙소 예약 취소) / TRANSFER(양도 성사로 양도인 환불) / TRANSFER_VOID(성사 안 된 양도 결제 환불) / FUNDING_FAIL(펀딩 실패·취소, 버스 운행 취소) / ORDER_VOID(승인됐지만 주문을 확정하지 못한 결제)',
+  ADD CONSTRAINT chk_refund_reason CHECK (reason IN ('CANCEL', 'TRANSFER', 'TRANSFER_VOID', 'FUNDING_FAIL', 'ORDER_VOID'));
+
+-- =====================================================================
+-- [P][T] 회차별 판매. 기존 event·event_schedule 테이블을 고친다. 이 구역은 P/T 티켓팅 담당만 고친다.
+-- 회차 1개 = 행사(event) 1건 + 티켓팅 1건 + 배치도 1개다. 1회차가 대표 행사(parent_event_id NULL)이고 목록·검색·추천·찜에
+-- 나온다. 2회차부터는 대표 행사를 가리키는 숨은 행사다. 선점·매수 제한·대기열·추첨·그룹 예매·양도·티켓은 지금처럼
+-- event_id(= 회차)로 판다. event_schedule.event_id는 항상 대표 행사, ticketing_id는 그 회차의 티켓팅이다.
+-- TODO(확인 필요): 기능설계서는 회차별 판매를 schedule_seat(회차별 좌석 상태)로 설계했다. 지금은 사용자 승인 아래
+--                  회차마다 숨은 행사를 두는 방식으로 대신했다. 스키마 담당자 검토 후 기준 스키마(popcorn_schema.sql)에 반영할 것.
+-- 이미 만든 로컬 볼륨에는 이 ALTER를 직접 실행해야 한다. 예전 단일 공연(회차 행 없음)은 그대로 동작한다 (백필 없음).
+-- =====================================================================
+
+ALTER TABLE event
+  ADD COLUMN parent_event_id BIGINT NULL
+      COMMENT '[P][T] 회차 행사의 대표 행사(1회차) ID. 대표·단일 행사는 NULL. NULL이 아니면 목록·검색·추천·찜에 나오지 않는다'
+      AFTER layout_id,
+  ADD KEY idx_event_parent (parent_event_id, status),
+  ADD CONSTRAINT fk_event_parent FOREIGN KEY (parent_event_id) REFERENCES event (event_id) ON DELETE RESTRICT;
+
+-- 티켓팅 1건은 회차 1개만 판다. UNIQUE가 FK 인덱스를 대신하므로 일반 인덱스는 지운다
+ALTER TABLE event_schedule
+  ADD UNIQUE KEY uk_event_schedule_ticketing (ticketing_id);
+
+ALTER TABLE event_schedule
+  DROP INDEX idx_event_schedule_ticketing;

@@ -1,4 +1,5 @@
 import { apiFetch } from './http';
+import { fetchPages } from '../utils/pages';
 import { CultureEvent, EventCategory, HeroBannerItem } from '../types';
 
 /** 서버 /api/events 카드 응답 (EventSummaryResponse) */
@@ -61,16 +62,16 @@ const PAGE_SIZE = 60; // 서버 PageRequest.MAX_SIZE
 
 /**
  * 진행 중·예정 행사 전체. 화면들이 목록을 브라우저에서 거르므로 한 번에 모두 받는다.
- * TODO(확인 필요): 행사가 수천 건으로 늘면 검색·필터를 서버 쿼리로 옮긴다.
+ * 나머지 페이지는 동시에 몇 개씩만 받고, 끝내 못 받은 페이지는 빼고 보여 준다 (첫 페이지가 실패하면 오류).
+ * TODO(확인 필요): 행사가 수천 건으로 늘면 둘러보기 목록·검색·지역 필터를 서버 페이징(page, size)으로 옮긴다.
  */
 export async function fetchAllEvents(signal?: AbortSignal): Promise<CultureEvent[]> {
-  const first = await apiFetch<PageDto<EventSummaryDto>>(`/api/events?sort=popular&size=${PAGE_SIZE}&page=1`, { signal });
-  const rest = await Promise.all(
-    Array.from({ length: Math.max(0, first.totalPages - 1) }, (_, i) =>
-      apiFetch<PageDto<EventSummaryDto>>(`/api/events?sort=popular&size=${PAGE_SIZE}&page=${i + 2}`, { signal }),
-    ),
-  );
-  const all = [first, ...rest].flatMap((p) => p.content);
+  const pageUrl = (page: number) => `/api/events?sort=popular&size=${PAGE_SIZE}&page=${page}`;
+  const first = await apiFetch<PageDto<EventSummaryDto>>(pageUrl(1), { signal });
+  const rest = await fetchPages(2, first.totalPages,
+    async page => (await apiFetch<PageDto<EventSummaryDto>>(pageUrl(page), { signal })).content, { signal });
+  if (rest.failedPages.length > 0) console.warn('행사 목록 일부 페이지를 받지 못했어요.', rest.failedPages);
+  const all = [...first.content, ...rest.items];
   return all.map((dto, index) => toCultureEvent(dto, index < 10 ? index + 1 : undefined));
 }
 

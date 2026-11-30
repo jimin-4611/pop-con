@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ScanLine, Ticket, Users } from 'lucide-react';
-import { fetchTicketingDetail } from '../api/ticketing';
+import { fetchTicketingDetail, type TicketingRound } from '../api/ticketing';
 import { fetchTicketingWaitingStatus } from '../api/ticketingWaitingRoom';
 import { categoryName, priceLabel } from './ticketingDisplay';
 import { TicketingLayoutInfo } from './TicketingLayoutInfo';
@@ -17,7 +17,21 @@ const dateTime = new Intl.DateTimeFormat('ko-KR', {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Seoul',
 });
 
+const roundTime = new Intl.DateTimeFormat('ko-KR', {
+  month: 'numeric', day: 'numeric', weekday: 'short',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Seoul',
+});
+
 type Detail = Awaited<ReturnType<typeof fetchTicketingDetail>>;
+
+/** [P][T] "2회 · 12/1(월) 19:00 · 잔여 12석" (매진 판정은 공통 규칙 3) */
+function roundChipLabel(round: TicketingRound) {
+  const part = Object.fromEntries(roundTime.formatToParts(new Date(round.startsAt)).map(p => [p.type, p.value]));
+  const status = !round.open ? '판매 종료'
+    : round.available > 0 ? `잔여 ${round.available}석`
+      : round.holding > 0 ? `결제 진행 중 ${round.holding}석` : '매진';
+  return `${round.roundNo}회 · ${part.month}/${part.day}(${part.weekday}) ${part.hour}:${part.minute} · ${status}`;
+}
 
 interface Props {
   ticketingId: string;
@@ -30,9 +44,15 @@ interface Props {
   initialGroup?: string | null;
   /** [T-20] 그룹 예매 화면을 열고 닫을 때 (주소의 group= 동기화) */
   onGroupChange?: (group: string | null) => void;
+  /** [P][T] 다른 회차의 티켓팅으로 이동. replace면 방문 기록을 남기지 않는다 (자동 이동) */
+  onSelectRound?: (ticketingId: number, replace: boolean) => void;
+  /** [T-18] 행사 상세의 예매 버튼으로 들어왔으면 예매하기를 다시 누르지 않아도 바로 대기실에 입장을 요청한다 */
+  enterBooking?: boolean;
+  /** enterBooking을 처리했을 때 (주소의 enter= 정리) */
+  onEnterHandled?: () => void;
 }
 
-export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, onOpenCheckin, initialGroup = null, onGroupChange }: Props) {
+export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, onOpenCheckin, initialGroup = null, onGroupChange, onSelectRound, enterBooking = false, onEnterHandled }: Props) {
   const [detail, setDetail] = useState<Detail>();
   const [now, setNow] = useState<number>();
   const [error, setError] = useState('');
@@ -61,7 +81,8 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
     setAdmitted(false);
     setWaitingRoomOpen(true);
   }, []);
-  const [lottery, setLottery] = useState<LotteryInfo | null>(null);
+  // undefined: 아직 추첨 회차인지 확인 중
+  const [lottery, setLottery] = useState<LotteryInfo | null>();
   const [lotteryVersion, setLotteryVersion] = useState(0);
   const handleAdmitted = useCallback(() => {
     setWaitingRoomOpen(false);
@@ -121,10 +142,35 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
   const lotteryDrawn = isLottery && (lottery?.phase === 'DRAWN' || lottery?.phase === 'COMPLETED');
 
   const event = detail?.event;
+  const rounds = detail?.rounds ?? [];
+  // [P][T] 판매가 끝난 회차로 들어오면 판매 중·오픈 예정인 첫 회차로 옮긴다 (초대 링크는 그 회차 그대로)
+  const current = rounds.find(round => round.ticketingId === event?.id);
+  const redirectTo = current && !current.open && !initialGroup && onSelectRound
+    ? rounds.find(round => round.open)?.ticketingId ?? null
+    : null;
+  useEffect(() => {
+    if (redirectTo !== null) onSelectRound?.(redirectTo, true);
+  }, [redirectTo, onSelectRound]);
   const state = event && now !== undefined
     ? event.ended || now >= Date.parse(event.closesAt) ? 'closed'
       : now < Date.parse(event.opensAt) ? 'upcoming' : 'open'
     : null;
+
+  // [T-18] 바로 예매로 들어온 경우: 판매 중인 선착순 회차면 대기실 입장을 요청한다. 대기실·입장 권한 규칙은 그대로 서버가 판단한다
+  const loginAsked = useRef(false);
+  const enterReady = enterBooking && event !== undefined && state !== null && redirectTo === null;
+  const enterSkipped = state !== 'open' || !bookingEnabled || isLottery;
+  useEffect(() => {
+    if (!enterReady) return;
+    if (enterSkipped) { onEnterHandled?.(); return; }
+    if (lottery === undefined) return;
+    if (!signedIn) {
+      if (!loginAsked.current) { loginAsked.current = true; onLogin(); }
+      return;
+    }
+    onEnterHandled?.();
+    if (!admitted) setWaitingRoomOpen(true);
+  }, [enterReady, enterSkipped, lottery, signedIn, admitted, onLogin, onEnterHandled]);
 
   // [T-18] 새로고침 후에도 서버가 보관한 입장 권한으로 좌석 화면을 복구한다.
   useEffect(() => {
@@ -150,7 +196,7 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
     return () => controller.abort();
   }, [ticketingId, signedIn, state, handleAdmitted]);
 
-  if (groupMode && signedIn && event && state === 'open') {
+  if (groupMode && !isLottery && signedIn && event && state === 'open') {
     return (
       <article className="space-y-5 pb-8">
         <button type="button" onClick={closeGroup}
@@ -171,7 +217,8 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
     );
   }
 
-  if (admitted && signedIn && event && state === 'open') {
+  // [L-01] 추첨 회차는 예전에 받아 둔 입장 권한이 남아 있어도 좌석 화면을 열지 않는다 (서버도 직접 선점을 막는다)
+  if (admitted && !isLottery && signedIn && event && state === 'open') {
     return (
       <article className="space-y-5 pb-8">
         <button type="button" onClick={() => setAdmitted(false)}
@@ -201,7 +248,7 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
       </button>
       {error ? <p role="alert" className="rounded-lg border border-stone-200 bg-white p-4 text-sm">
         {error} <button type="button" className="ml-2 cursor-pointer underline" onClick={() => setRetry(value => value + 1)}>다시 시도</button>
-      </p> : !event || !state ? <p role="status" className="text-sm text-stone-600">티켓팅 정보를 불러오는 중…</p> : <>
+      </p> : !event || !state || redirectTo !== null ? <p role="status" className="text-sm text-stone-600">티켓팅 정보를 불러오는 중…</p> : <>
         <div className="grid items-start gap-5 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,2fr)]">
           {event.imageUrl && <img src={event.imageUrl} alt={`${event.title} 포스터`} referrerPolicy="no-referrer"
             className="mx-auto max-h-96 w-full rounded-xl border border-stone-200 bg-white object-contain" />}
@@ -210,6 +257,23 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
               <p className="mb-1 text-xs font-semibold text-stone-500">{categoryName(event.category)} · 지정석</p>
               <h1 className="break-words text-2xl font-black tracking-tight">{event.title}</h1>
             </div>
+            {rounds.length > 0 && (
+              <div role="group" aria-label="회차 선택" className="flex flex-wrap gap-2">
+                {rounds.map(round => {
+                  const selected = round.ticketingId === event.id;
+                  return (
+                    <button key={round.ticketingId} type="button" aria-pressed={selected}
+                      disabled={!round.open || !onSelectRound}
+                      onClick={() => { if (!selected) onSelectRound?.(round.ticketingId, false); }}
+                      className={`cursor-pointer rounded-lg border px-3 py-2 text-left text-xs font-bold disabled:cursor-default ${selected
+                        ? 'border-stone-900 bg-stone-900 text-white'
+                        : 'border-stone-300 bg-white text-stone-800 hover:border-stone-900 disabled:border-stone-200 disabled:text-stone-400 disabled:hover:border-stone-200'}`}>
+                      {roundChipLabel(round)}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-sm">
               <dt className="text-stone-500">행사 날짜</dt>
               <dd>{event.startDate}{event.endDate !== event.startDate && ` ~ ${event.endDate}`}</dd>
@@ -243,7 +307,8 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, on
                 <p role="status" className="text-xs text-stone-600">판매 중일 때만 그룹 예매에 참여할 수 있어요.</p>
               )}
               </>}
-              {onOpenCheckin && (
+              {/* 검표 API는 예매 기능(cluster 프로필)이 켜진 서버에만 있다 */}
+              {bookingEnabled && onOpenCheckin && (
                 <button type="button" onClick={onOpenCheckin}
                   className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50">
                   <ScanLine size={16} /> 검표 화면 (관계자)

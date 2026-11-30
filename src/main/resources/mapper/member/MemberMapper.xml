@@ -96,10 +96,11 @@
             <if test="status != null">AND m.status = #{status}</if>
             <if test="role != null">AND m.role = #{role}</if>
             <if test="keyword != null">
-                AND (m.login_id LIKE CONCAT('%', #{keyword}, '%')
-                  OR m.name LIKE CONCAT('%', #{keyword}, '%')
-                  OR m.nickname LIKE CONCAT('%', #{keyword}, '%')
-                  OR m.email LIKE CONCAT('%', #{keyword}, '%'))
+                <bind name="keywordLike" value="@com.popcon.common.util.SqlLike@escape(keyword)"/>
+                AND (m.login_id LIKE CONCAT('%', #{keywordLike}, '%') ESCAPE '!'
+                  OR m.name LIKE CONCAT('%', #{keywordLike}, '%') ESCAPE '!'
+                  OR m.nickname LIKE CONCAT('%', #{keywordLike}, '%') ESCAPE '!'
+                  OR m.email LIKE CONCAT('%', #{keywordLike}, '%') ESCAPE '!')
             </if>
         </where>
     </sql>

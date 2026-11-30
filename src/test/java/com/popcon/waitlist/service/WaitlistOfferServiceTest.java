@@ -56,7 +56,7 @@ class WaitlistOfferServiceTest {
                 writer);
         when(mapper.findById(WAITLIST)).thenReturn(new WaitlistRow(WAITLIST, EVENT, MEMBER, 2, "OFFERED", now));
         when(mapper.findTicketingByEvent(EVENT)).thenReturn(new SaleTicketing(1L, EVENT, 9L, "뮤지컬", "APPROVED",
-                now.minusDays(1), now.plusDays(1), 4, 99L, now.plusDays(10)));
+                now.minusDays(1), now.plusDays(1), 4, 99L, now.plusDays(10), null));
     }
 
     private OfferRow offer(long offerId, long seatId, LocalDateTime expiresAt, Long reservationId) {

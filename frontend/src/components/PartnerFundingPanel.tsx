@@ -8,6 +8,7 @@ import {
   type PartnerFundingRow,
 } from '../api/funding';
 import { Pagination } from './Pagination';
+import { ImageUploadField } from './upload/ImageUploadField';
 
 /**
  * [F] 관계자 센터 > 펀딩 관리. 행사 주최(ORGANIZER) 관계자가 펀딩을 만들고(작성 중) 심사를 요청한다.
@@ -322,9 +323,8 @@ function FundingEditor({ fundingId, onBack, onDone }: { fundingId: number | null
           <Field label="목표 금액 (원)">
             <input value={draft.goalAmount} onChange={e => set({ goalAmount: e.target.value.replace(/\D/g, '') })} inputMode="numeric" className={input} />
           </Field>
-          <Field label="대표 이미지 주소 (선택)" hint="https:// 로 시작하는 주소">
-            <input value={draft.imageUrl} onChange={e => set({ imageUrl: e.target.value })} maxLength={500} className={input} />
-          </Field>
+          <ImageUploadField label="대표 이미지 (선택)" value={draft.imageUrl} onChange={imageUrl => set({ imageUrl })}
+            hint="파일을 올리거나 https:// 로 시작하는 주소를 입력해요." inputClassName={input} />
           <Field label="모집 시작">
             <input type="datetime-local" value={draft.startsAt} onChange={e => set({ startsAt: e.target.value })} className={input} />
           </Field>
@@ -393,7 +393,8 @@ function FundingEditor({ fundingId, onBack, onDone }: { fundingId: number | null
         <section className="bg-white border-2 border-stone-900 rounded-2xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
           <h3 className="sm:col-span-2 text-sm font-black">광고 게재 정보</h3>
           <Field label="광고 장소"><input value={draft.adPlace} onChange={e => set({ adPlace: e.target.value })} maxLength={200} placeholder="2호선 삼성역 스크린도어" className={input} /></Field>
-          <Field label="시안 이미지 주소 (선택)"><input value={draft.designUrl} onChange={e => set({ designUrl: e.target.value })} maxLength={500} className={input} /></Field>
+          <ImageUploadField label="시안 이미지 (선택)" value={draft.designUrl} onChange={designUrl => set({ designUrl })}
+            inputClassName={input} />
           <Field label="게재 시작일"><input type="date" value={draft.adStartsOn} onChange={e => set({ adStartsOn: e.target.value })} className={input} /></Field>
           <Field label="게재 종료일"><input type="date" value={draft.adEndsOn} onChange={e => set({ adEndsOn: e.target.value })} className={input} /></Field>
         </section>

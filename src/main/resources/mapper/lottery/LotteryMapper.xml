@@ -105,10 +105,12 @@
          WHERE entry_id = #{entryId} AND member_id = #{memberId} AND status = 'APPLIED'
     </update>
 
+    <!-- 응모 뒤 정지·탈퇴한 회원은 뽑지 않는다 (당첨돼도 결제·포기를 못 해 좌석이 24시간 묶인다). 이들의 응모는 markLost로 LOST -->
     <select id="findAppliedEntries" resultType="com.popcon.lottery.mapper.LotteryMapper$EntryRow">
         SELECT <include refid="entryColumns"/>
           FROM lottery_entry
          WHERE lottery_id = #{lotteryId} AND status = 'APPLIED'
+           AND EXISTS (SELECT 1 FROM member m WHERE m.member_id = lottery_entry.member_id AND m.status = 'ACTIVE')
          ORDER BY entry_id
     </select>
 
@@ -254,11 +256,12 @@
     <select id="findMine" resultType="com.popcon.lottery.mapper.LotteryMapper$MyEntryRow">
         SELECT e.entry_id, e.lottery_id, l.event_id, t.ticketing_id, ev.title, v.name AS venue,
                COALESCE(t.show_starts_at, TIMESTAMP(ev.start_date)) AS show_starts_at,
-               e.qty, e.status, l.draw_at, e.pay_deadline_at, e.created_at
+               e.qty, e.status, l.draw_at, e.pay_deadline_at, e.created_at, es.round_no
           FROM lottery_entry e
           JOIN lottery l ON l.lottery_id = e.lottery_id
           JOIN event ev ON ev.event_id = l.event_id
           JOIN ticketing t ON t.event_id = l.event_id
+          LEFT JOIN event_schedule es ON es.ticketing_id = t.ticketing_id
           LEFT JOIN venue v ON v.venue_id = ev.venue_id
          WHERE e.member_id = #{memberId}
          ORDER BY (e.status IN ('APPLIED', 'WON')) DESC, e.entry_id DESC
@@ -281,10 +284,12 @@
                t.max_per_member, e.owner_member_id,
                l.lottery_id, l.entry_opens_at, l.entry_closes_at, l.draw_at, l.max_qty, l.status AS lottery_status,
                (SELECT COUNT(*) FROM lottery_entry le
-                 WHERE le.lottery_id = l.lottery_id AND le.status &lt;&gt; 'CANCELLED') AS entry_count
+                 WHERE le.lottery_id = l.lottery_id AND le.status &lt;&gt; 'CANCELLED') AS entry_count,
+               es.round_no
           FROM ticketing t
           JOIN event e ON e.event_id = t.event_id
           LEFT JOIN lottery l ON l.event_id = t.event_id
+          LEFT JOIN event_schedule es ON es.ticketing_id = t.ticketing_id
     </sql>
 
     <sql id="manageWhere">

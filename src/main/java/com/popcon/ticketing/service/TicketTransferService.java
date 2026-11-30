@@ -50,10 +50,13 @@ public class TicketTransferService {
     /** [N-03] 양도 알림 */
     private final ActivityNotifier notifier;
 
+    /** 공통 규칙 4: 보유 매수 (선점·그룹 예매 등 다른 곳과 같은 합계) */
+    private final HoldingCountService holdingCount;
+
     public TicketTransferService(TicketTransferMapper mapper, TicketMapper ticketMapper,
                                  TicketingBookingMapper bookingMapper, MyReservationMapper reservationMapper,
                                  TicketIssuer ticketIssuer, ObjectProvider<TicketingSaleHook> saleHooks,
-                                 ActivityNotifier notifier) {
+                                 ActivityNotifier notifier, HoldingCountService holdingCount) {
         this.mapper = mapper;
         this.ticketMapper = ticketMapper;
         this.bookingMapper = bookingMapper;
@@ -61,6 +64,7 @@ public class TicketTransferService {
         this.ticketIssuer = ticketIssuer;
         this.saleHooks = saleHooks;
         this.notifier = notifier;
+        this.holdingCount = holdingCount;
     }
 
     @Transactional
@@ -281,12 +285,13 @@ public class TicketTransferService {
         return transfer;
     }
 
-    /** 규칙 4: 받는 사람의 보유 매수 (확정 + 선점 + 수락 대기 양도) + 이번 양도 */
-    private void checkRecipientLimit(long recipientId, TicketEvent event, int adding) {
+    /**
+     * 규칙 4: 받는 사람의 보유 매수 + 이번 양도. 보유 매수는 선점·그룹 예매와 같은 HoldingCountService로 센다
+     * (확정 + 선점 + 수락 대기 양도 + 그룹 예매 자리 + 구매권·당첨 좌석)
+     */
+    void checkRecipientLimit(long recipientId, TicketEvent event, int adding) {
         bookingMapper.lockMember(recipientId);
-        int owned = bookingMapper.countActiveSeats(recipientId, event.eventId())
-                + bookingMapper.countIncomingTransfers(recipientId, event.eventId())
-                + saleHooks.orderedStream().mapToInt(hook -> hook.extraHoldingSeats(event.eventId(), recipientId)).sum();
+        int owned = holdingCount.ownedSeats(recipientId, event.eventId());
         if (owned + adding > event.maxPerMember()) {
             throw new BookingException(HttpStatus.CONFLICT,
                     "받는 분이 이 행사의 1인 한도(" + event.maxPerMember() + "매)를 넘게 돼요.");

@@ -2,13 +2,23 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Bus, CalendarDays, HandCoins, Heart, Loader2, Megaphone, MessageCircle, Minus, Plus, Trash2 } from 'lucide-react';
 import { ApiError } from '../api/http';
 import {
-  cancelPledge, createPledge, dDay, deleteFundingPost, fetchFunding, fetchFundingPaymentMode, fetchFundingPosts,
+  cancelPledge, createPledge, dDay, deleteFundingPost, fetchFunding, fetchFundingPosts,
   fundingDate, fundingPercent, fundingTime, parseServerTime, PHASE_LABEL, postFundingComment, setFundingWish,
-  testPayPledge, won, type FundingDetail, type FundingPost, type Page, type PledgeView,
+  won, type FundingDetail, type FundingPost, type Page, type PledgeView,
 } from '../api/funding';
+import type { OrderPaymentStatus } from '../api/orderPayment';
+import { OrderPaymentPanel } from './OrderPaymentPanel';
 import { Pagination } from './Pagination';
 
-/** [F] 펀딩 상세: 소개·리워드 선택·후원(선점 → 테스트 결제)·소식·응원 댓글·찜 */
+/** [F] 펀딩 상세: 소개·리워드 선택·후원(선점 → 결제)·소식·응원 댓글·찜 */
+
+/** 결제 결과(OrderPaymentStatus.displayStatus)별 안내 */
+const PLEDGE_RESULT_TEXT: Record<string, string> = {
+  CONFIRMED: '후원이 완료됐어요. 내 펀딩 후원에서 확인할 수 있어요.',
+  FAILED: '결제가 승인되지 않아 후원이 취소됐어요. 잡아 둔 수량은 반환됐어요.',
+  EXPIRED: '결제 시간이 지나 후원이 취소됐어요.',
+  CANCELLED: '후원이 취소됐어요. 결제한 금액은 자동으로 환불돼요.',
+};
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : '요청을 처리하지 못했어요.');
 
@@ -30,7 +40,6 @@ export function FundingDetailPage({ fundingId, signedIn, onLogin, onBack }: Prop
   const [busId, setBusId] = useState<number | null>(null);
   const [qty, setQty] = useState(1);
   const [pledge, setPledge] = useState<PledgeView | null>(null);
-  const [testPayment, setTestPayment] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [tab, setTab] = useState<'story' | 'NOTICE' | 'COMMENT'>('story');
@@ -48,13 +57,6 @@ export function FundingDetailPage({ fundingId, signedIn, onLogin, onBack }: Prop
     }).catch(e => { if (!controller.signal.aborted) setLoadError(errorText(e)); });
     return () => controller.abort();
   }, [fundingId, reload]);
-
-  useEffect(() => {
-    if (!signedIn) return;
-    const controller = new AbortController();
-    fetchFundingPaymentMode(controller.signal).then(mode => setTestPayment(mode.testPayment)).catch(() => undefined);
-    return () => controller.abort();
-  }, [signedIn]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -112,12 +114,11 @@ export function FundingDetailPage({ fundingId, signedIn, onLogin, onBack }: Prop
     });
   };
 
-  const pay = (target: PledgeView) => run(async () => {
-    const result = await testPayPledge(target.pledgeId);
-    setPledge(result);
-    setMessage('후원이 완료됐어요. 내 펀딩 후원에서 확인할 수 있어요.');
+  const settled = (status: OrderPaymentStatus) => {
+    setPledge(null);
+    setMessage(PLEDGE_RESULT_TEXT[status.displayStatus] ?? '');
     refresh();
-  });
+  };
 
   const release = (target: PledgeView) => run(async () => {
     await cancelPledge(target.pledgeId);
@@ -261,7 +262,7 @@ export function FundingDetailPage({ fundingId, signedIn, onLogin, onBack }: Prop
         </div>
 
         {pledge && pledge.status === 'PENDING' ? (
-          <PledgeHold pledge={pledge} serverNow={serverNow} testPayment={testPayment} busy={busy} onPay={pay} onRelease={release} />
+          <PledgeHold pledge={pledge} serverNow={serverNow} busy={busy} onSettled={settled} onRelease={release} />
         ) : (
           <button type="button" onClick={startPledge} disabled={busy || (signedIn && !canPledge)}
             className="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 border-2 border-stone-900 text-sm font-black text-stone-950 cursor-pointer disabled:opacity-40 disabled:cursor-default">
@@ -311,10 +312,10 @@ function BackButton({ onBack }: { onBack: () => void }) {
   );
 }
 
-/** 선점한 후원: 서버가 준 만료 시각까지 카운트다운하고 결제(테스트) 또는 취소 */
-export function PledgeHold({ pledge, serverNow, testPayment, busy, onPay, onRelease }: {
-  pledge: PledgeView; serverNow: number; testPayment: boolean; busy: boolean;
-  onPay: (pledge: PledgeView) => void; onRelease: (pledge: PledgeView) => void;
+/** 선점한 후원: 서버가 준 만료 시각까지 카운트다운하고 결제 또는 취소 */
+export function PledgeHold({ pledge, serverNow, busy, onSettled, onRelease }: {
+  pledge: PledgeView; serverNow: number; busy: boolean;
+  onSettled: (status: OrderPaymentStatus) => void; onRelease: (pledge: PledgeView) => void;
 }) {
   const left = pledge.holdExpiresAt ? Math.max(0, parseServerTime(pledge.holdExpiresAt) - serverNow) : 0;
   const minutes = Math.floor(left / 60_000);
@@ -331,17 +332,12 @@ export function PledgeHold({ pledge, serverNow, testPayment, busy, onPay, onRele
         </span>
       </div>
       <p className="text-[11px] text-amber-900">시간 안에 결제하지 않으면 잡아 둔 수량이 다른 팬에게 돌아가요.</p>
-      {/* TODO(확인 필요): 결제 서버에 FUNDING 주문 유형이 생기면 토스 결제창으로 바꾼다 */}
-      <div className="flex gap-2">
-        <button type="button" disabled={busy || expired || !testPayment} onClick={() => onPay(pledge)}
-          className="flex-1 py-2.5 rounded-xl bg-stone-900 text-white text-xs font-black cursor-pointer disabled:opacity-40 disabled:cursor-default">
-          {testPayment ? '테스트 결제로 후원 완료' : '결제 준비 중'}
-        </button>
-        <button type="button" disabled={busy} onClick={() => onRelease(pledge)}
-          className="px-3 py-2.5 rounded-xl border-2 border-stone-300 bg-white text-xs font-black cursor-pointer disabled:opacity-40">
-          취소
-        </button>
-      </div>
+      <OrderPaymentPanel kind="funding" orderId={pledge.pledgeId} amount={pledge.amount} expired={expired}
+        onSettled={onSettled} />
+      <button type="button" disabled={busy} onClick={() => onRelease(pledge)}
+        className="w-full py-2 rounded-xl border-2 border-stone-300 bg-white text-xs font-black cursor-pointer disabled:opacity-40">
+        후원 취소
+      </button>
     </div>
   );
 }

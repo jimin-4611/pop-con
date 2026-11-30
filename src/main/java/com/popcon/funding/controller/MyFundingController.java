@@ -56,24 +56,12 @@ public class MyFundingController {
         return FundingApiController.noStore(pledgeService.myPledge(memberId(member), pledgeId));
     }
 
-    /** 화면이 테스트 결제 버튼을 보여 줄지 */
-    @GetMapping("/api/my/funding-payment")
-    public Map<String, Boolean> paymentMode() {
-        return Map.of("testPayment", pledgeService.isTestPaymentEnabled());
-    }
-
-    /** 후원 선점. 금액은 받지 않는다 */
+    /** 후원 선점. 금액은 받지 않는다. 결제는 /api/my/order-payments/funding/{pledgeId} (OrderPaymentController) */
     @PostMapping("/api/my/fundings/{fundingId}/pledges")
     @ResponseStatus(HttpStatus.CREATED)
     public PledgeView createPledge(@PathVariable("fundingId") long fundingId, @RequestBody PledgeRequest request,
                                    @AuthenticationPrincipal LoginMember member) {
         return pledgeService.pledge(memberId(member), fundingId, request);
-    }
-
-    /** TODO(확인 필요): 결제 서버 FUNDING 연동 전 테스트 결제 확정 */
-    @PostMapping("/api/my/funding-pledges/{pledgeId}/test-pay")
-    public PledgeView testPay(@PathVariable("pledgeId") long pledgeId, @AuthenticationPrincipal LoginMember member) {
-        return pledgeService.confirmTestPayment(memberId(member), pledgeId);
     }
 
     @PostMapping("/api/my/funding-pledges/{pledgeId}/cancel")

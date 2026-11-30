@@ -1,21 +1,53 @@
-import { useState, type ReactNode } from 'react';
+import { memo, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type { TicketingLayout } from '../api/ticketing';
 import { formatSeatPrice } from './ticketingSeat';
-import { seatPalette, tilePalette } from './ticketingMapPalette';
+import { priceTierClass, seatPalette, tilePalette } from './ticketingMapPalette';
 import { TicketingMapViewport } from './TicketingMapViewport';
 
-const cellWidth = 76;
-const cellHeight = 44;
+const roomyCell = { width: 76, height: 44 };
+const compactCell = { width: 20, height: 20 };
+/** [T-02] 이보다 좌석이 많으면 좌석 번호만 보이는 촘촘한 배치도로 그린다 */
+const compactSeatCount = 120;
 const countLabel = (count: number) => `${count.toLocaleString('ko-KR')}석`;
 
 const facilityLabels: Record<string, string> = {
   STAGE: '무대', WALL: '가벽', ENTRANCE: '입구', EXIT: '출구',
   PATH: '통로', PATH_ARROW_R: '→', PATH_ARROW_D: '↓', PATH_ARROW_L: '←', PATH_ARROW_U: '↑',
   QUEUE: '대기선', BOOTH_MERCH: 'MD', BOOTH_PHOTO: '포토존', BOOTH_KIOSK: '발권기',
-  CAFE_TABLE: '카페 테이블', BOOTH_GACHA: '가챠', RESTROOM: '화장실',
+  CAFE_TABLE: '카페 테이블', BOOTH_GACHA: '가챠', RESTROOM: '화장실', CONSOLE: '콘솔',
 };
 
+function seatNumber(name: string) {
+  return name.match(/(\d+)번$/)?.[1] ?? name.trim().split(/\s+/).at(-1)?.slice(0, 3) ?? '';
+}
+
 type Seat = TicketingLayout['seats'][number];
+
+/** 좌석마다 바뀌지 않는 표시 값. 배치도(layout)가 같으면 다시 계산하지 않는다 (좌석 수천 개를 자주 다시 그리므로) */
+interface SeatView {
+  seat: Seat;
+  price: string;
+  number: string;
+  tierClass: string;
+  paletteClass: string;
+  style: CSSProperties;
+}
+
+function buildSeatViews(layout: TicketingLayout) {
+  const prices = new Map<number, number>();
+  for (const seat of layout.seats) prices.set(seat.price, (prices.get(seat.price) ?? 0) + 1);
+  const priceGroups = [...prices.entries()].sort(([left], [right]) => left - right);
+  const tierOf = new Map(priceGroups.map(([price], index) => [price, priceGroups.length - 1 - index]));
+  const views: SeatView[] = layout.seats.map(seat => ({
+    seat,
+    price: formatSeatPrice(seat.price),
+    number: seatNumber(seat.name),
+    tierClass: priceTierClass(tierOf.get(seat.price) ?? 0),
+    paletteClass: seatPalette(seat.name),
+    style: { gridColumn: seat.x, gridRow: seat.y },
+  }));
+  return { views, priceGroups, tierOf };
+}
 
 interface Props {
   layout: TicketingLayout | null;
@@ -24,30 +56,39 @@ interface Props {
   unavailableSeatIds?: ReadonlySet<number>;
   /** 선택 요약 아래에 붙일 버튼 등. 없으면 "아직 선점되지 않아요" 안내만 보인다 */
   selectionAction?: (seats: Seat[]) => ReactNode;
+  /** 고른 좌석을 부모가 들고 있을 때 (자동 배정 등). 없으면 이 컴포넌트가 들고 있다 */
+  pickedSeatIds?: readonly number[];
+  onPickedSeatIdsChange?: (ids: number[]) => void;
 }
 
-export function TicketingLayoutInfo({ layout, selectionLimit, unavailableSeatIds, selectionAction }: Props) {
+/** 부모가 남은 시간 등으로 자주 다시 그려도, 받은 값이 같으면 좌석 버튼을 다시 만들지 않는다 */
+export const TicketingLayoutInfo = memo(function TicketingLayoutInfo({ layout, selectionLimit, unavailableSeatIds, selectionAction, pickedSeatIds, onPickedSeatIdsChange }: Props) {
   const [inspectedSeatId, setInspectedSeatId] = useState<number>();
-  const [pickedIds, setPickedIds] = useState<number[]>([]);
+  const [ownPickedIds, setOwnPickedIds] = useState<number[]>([]);
+  const pickedIds = pickedSeatIds ?? ownPickedIds;
+  const setPickedIds = onPickedSeatIdsChange ?? setOwnPickedIds;
   const [selectionMessage, setSelectionMessage] = useState('');
-  if (!layout || (!layout.seats.length && !layout.facilities.length)) return null;
+  const computed = useMemo(() => layout ? buildSeatViews(layout) : null, [layout]);
+  if (!layout || !computed || (!layout.seats.length && !layout.facilities.length)) return null;
 
+  const { views, priceGroups, tierOf } = computed;
   const inspected = layout.seats.find(seat => seat.id === inspectedSeatId);
   const isUnavailable = (id: number) => unavailableSeatIds?.has(id) ?? false;
   // 고른 뒤 다른 사람이 먼저 가져간 좌석은 선택에서 빠진다
+  const picked = new Set(pickedIds);
   const selectedSeats = selectionLimit === undefined ? []
-    : layout.seats.filter(seat => pickedIds.includes(seat.id) && !isUnavailable(seat.id));
+    : layout.seats.filter(seat => picked.has(seat.id) && !isUnavailable(seat.id));
+  const selectedIds = new Set(selectedSeats.map(seat => seat.id));
   const selectedTotal = selectedSeats.reduce((total, seat) => total + seat.price, 0);
-  const prices = new Map<number, number>();
-  for (const seat of layout.seats) prices.set(seat.price, (prices.get(seat.price) ?? 0) + 1);
-  const priceGroups = [...prices.entries()].sort(([left], [right]) => left - right);
+  const compact = layout.seats.length > compactSeatCount;
+  const { width: cellWidth, height: cellHeight } = compact ? compactCell : roomyCell;
 
   function pickSeat(id: number) {
     if (selectionLimit === undefined) {
       setInspectedSeatId(id);
     } else if (isUnavailable(id)) {
       return;
-    } else if (pickedIds.includes(id)) {
+    } else if (picked.has(id)) {
       setPickedIds(pickedIds.filter(pickedId => pickedId !== id));
       setSelectionMessage('');
     } else if (selectedSeats.length >= selectionLimit) {
@@ -78,31 +119,45 @@ export function TicketingLayoutInfo({ layout, selectionLimit, unavailableSeatIds
           {layout.facilities.map(facility => (
             <span key={facility.id} title={facility.name}
               style={{ gridColumn: `${facility.x} / span ${facility.width}`, gridRow: `${facility.y} / span ${facility.height}` }}
-              className={`m-0.5 grid min-w-0 place-items-center overflow-hidden rounded border px-0.5 text-[10px] font-semibold ${tilePalette(facility.type)
+              className={`grid min-w-0 place-items-center overflow-hidden rounded border font-semibold ${compact ? 'm-px text-[8px] leading-none' : 'm-0.5 px-0.5 text-[10px]'} ${tilePalette(facility.type)
                 ?? 'border-stone-300 bg-stone-200 text-stone-700'}`}>
               <span className="max-w-full truncate">{facilityLabels[facility.type] ?? facility.name}</span>
             </span>
           ))}
-          {layout.seats.map(seat => {
+          {views.map(({ seat, price, number, tierClass, paletteClass, style }) => {
             const unavailable = isUnavailable(seat.id);
+            const priceText = unavailable ? '선택 불가' : price;
+            const pressed = selectionLimit === undefined ? inspectedSeatId === seat.id : selectedIds.has(seat.id);
+            if (compact) return (
+              <button key={seat.id} type="button" disabled={unavailable}
+                title={`${seat.name} · ${priceText}`}
+                aria-label={`${seat.name}, ${priceText}`}
+                aria-pressed={pressed}
+                onClick={() => pickSeat(seat.id)}
+                style={style}
+                className={`m-px grid min-w-0 place-items-center overflow-hidden rounded-sm border text-[8px] font-bold leading-none tabular-nums aria-pressed:border-stone-900 aria-pressed:bg-stone-900 aria-pressed:text-white ${unavailable
+                  ? 'cursor-not-allowed border-stone-400 bg-stone-300 text-stone-500' : `cursor-pointer hover:brightness-95 ${tierClass}`}`}>
+                {number}
+              </button>
+            );
             return (
               <button key={seat.id} type="button" disabled={unavailable}
-                title={`${seat.name} · ${unavailable ? '선택 불가' : formatSeatPrice(seat.price)}`}
-                aria-label={`${seat.name}, ${unavailable ? '선택 불가' : formatSeatPrice(seat.price)}`}
-                aria-pressed={selectionLimit === undefined ? inspectedSeatId === seat.id : selectedSeats.some(picked => picked.id === seat.id)}
+                title={`${seat.name} · ${priceText}`}
+                aria-label={`${seat.name}, ${priceText}`}
+                aria-pressed={pressed}
                 onClick={() => pickSeat(seat.id)}
-                style={{ gridColumn: seat.x, gridRow: seat.y }}
+                style={style}
                 className={`m-0.5 flex min-w-0 flex-col justify-center overflow-hidden rounded border px-1 text-[10px] leading-tight aria-pressed:ring-2 aria-pressed:ring-stone-900 ${unavailable
-                  ? 'cursor-not-allowed border-stone-400 bg-stone-300 text-stone-500 line-through' : `cursor-pointer hover:brightness-95 ${seatPalette(seat.name)}`}`}>
+                  ? 'cursor-not-allowed border-stone-400 bg-stone-300 text-stone-500 line-through' : `cursor-pointer hover:brightness-95 ${paletteClass}`}`}>
                 <span className="block w-full truncate font-bold">{seat.name}</span>
-                <span className="block w-full truncate tabular-nums">{unavailable ? '선택 불가' : formatSeatPrice(seat.price)}</span>
+                <span className="block w-full truncate tabular-nums">{priceText}</span>
               </button>
             );
           })}
         </div>
       </TicketingMapViewport>
       <div className="flex gap-4 text-xs text-stone-600">
-        <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded border border-amber-300 bg-amber-100" />좌석</span>
+        {!compact && <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded border border-amber-300 bg-amber-100" />좌석</span>}
         <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded border border-stone-300 bg-stone-200" />시설</span>
         {unavailableSeatIds && <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded border border-stone-400 bg-stone-300" />선택 불가</span>}
       </div>
@@ -123,7 +178,8 @@ export function TicketingLayoutInfo({ layout, selectionLimit, unavailableSeatIds
         <h3 className="mb-2 text-sm font-semibold">가격별 좌석 수</h3>
         <ul className="flex flex-wrap gap-2">
           {priceGroups.map(([price, count]) => (
-            <li key={price} className="rounded-md border border-stone-200 px-2.5 py-1 text-sm">
+            <li key={price} className="inline-flex items-center gap-1.5 rounded-md border border-stone-200 px-2.5 py-1 text-sm">
+              {compact && <span aria-hidden className={`size-3 rounded-sm border ${priceTierClass(tierOf.get(price) ?? 0)}`} />}
               {formatSeatPrice(price)} <span className="ml-1 text-stone-500">{countLabel(count)}</span>
             </li>
           ))}
@@ -131,4 +187,4 @@ export function TicketingLayoutInfo({ layout, selectionLimit, unavailableSeatIds
       </div>}
     </section>
   );
-}
+});

@@ -14,6 +14,9 @@ public interface TicketingListingMapper {
 
     TicketingListingRow findPublishedById(@Param("id") long id);
 
+    /** [P][T] 대표 행사의 회차 (회차 번호 순). 회차 없는 예전 공연은 빈 목록 */
+    List<TicketingListingRow.RoundRow> findRounds(@Param("headEventId") long headEventId);
+
     TicketingLayout.Size findLayoutSize(@Param("layoutId") long layoutId);
 
     List<TicketingLayout.Seat> findSeats(@Param("layoutId") long layoutId);

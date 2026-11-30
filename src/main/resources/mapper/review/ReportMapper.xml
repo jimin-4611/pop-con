@@ -67,6 +67,14 @@
            AND status IN ('APPROVED', 'PENDING')
     </update>
 
+    <!-- [P][T] 대표 행사를 숨기면 2회차부터의 숨은 회차 행사도 같은 트랜잭션에서 숨긴다 -->
+    <update id="hideRounds">
+        UPDATE event
+           SET status = 'HIDDEN', reject_reason = #{reason}
+         WHERE parent_event_id = #{eventId}
+           AND status IN ('APPROVED', 'PENDING')
+    </update>
+
     <select id="findEventOwner" resultType="long">
         SELECT owner_member_id FROM event WHERE event_id = #{eventId}
     </select>

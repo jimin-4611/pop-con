@@ -156,7 +156,7 @@ public class LotteryService {
         return new MyEntries(now(), rows.stream().map(row -> new MyEntry(row.entryId(), row.lotteryId(), row.eventId(),
                 row.ticketingId(), row.title(), row.venue(), row.showStartsAt(), row.qty(),
                 grades.getOrDefault(row.entryId(), List.of()), row.status(), row.drawAt(), row.payDeadlineAt(),
-                row.createdAt(), seats.getOrDefault(row.entryId(), List.of()))).toList());
+                row.createdAt(), seats.getOrDefault(row.entryId(), List.of()), row.roundNo())).toList());
     }
 
     // ---- 내부 ----
@@ -212,7 +212,7 @@ public class LotteryService {
                 .map(LotteryService::toSeat).toList();
         return new MyEntry(entry.entryId(), lottery.lotteryId(), lottery.eventId(), ticketing.ticketingId(),
                 ticketing.title(), null, ticketing.showStartsAt(), entry.qty(), prices, entry.status(),
-                lottery.drawAt(), entry.payDeadlineAt(), entry.createdAt(), seats);
+                lottery.drawAt(), entry.payDeadlineAt(), entry.createdAt(), seats, ticketing.roundNo());
     }
 
     private static WinSeat toSeat(WinSeatView view) {

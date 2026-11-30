@@ -6,11 +6,11 @@ import com.popcon.funding.dto.FundingDtos.AdForm;
 import com.popcon.funding.dto.FundingDtos.BusForm;
 import com.popcon.funding.dto.FundingDtos.FundingForm;
 import com.popcon.funding.dto.FundingDtos.RewardForm;
+import com.popcon.upload.domain.ImageUrls;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 
 /**
  * [F] 펀딩 등록·수정 입력 검사 (DB 없이 끝나는 것만). 통과하면 앞뒤 공백을 지운 값으로 돌려준다.
@@ -32,8 +32,6 @@ final class FundingFormValidator {
     /** 1인 최대 수량을 비워 두면 funding_reward.max_per_member 기본값 */
     static final int DEFAULT_MAX_PER_MEMBER = 4;
 
-    private static final Pattern HTTP_URL = Pattern.compile("^https?://[^\\s<>\"']+$");
-
     private FundingFormValidator() {
     }
 
@@ -48,7 +46,7 @@ final class FundingFormValidator {
         String title = required(form.title(), TITLE_MAX, "펀딩 제목");
         String summary = optional(form.summary(), SUMMARY_MAX, "한 줄 소개");
         String description = optional(form.description(), DESCRIPTION_MAX, "상세 소개");
-        String imageUrl = url(form.imageUrl(), "대표 이미지 주소");
+        String imageUrl = imageUrl(form.imageUrl(), "대표 이미지 주소");
 
         Integer goal = form.goalAmount();
         if (goal == null || goal < 1 || goal > Policy.FUNDING_MAX_GOAL_AMOUNT) {
@@ -144,7 +142,7 @@ final class FundingFormValidator {
         if (ad.adEndsOn().isBefore(ad.adStartsOn())) {
             throw FundingException.badRequest("광고 게재 종료일은 시작일보다 빠를 수 없어요.");
         }
-        return new AdForm(place, ad.adStartsOn(), ad.adEndsOn(), url(ad.designUrl(), "시안 이미지 주소"));
+        return new AdForm(place, ad.adStartsOn(), ad.adEndsOn(), imageUrl(ad.designUrl(), "시안 이미지 주소"));
     }
 
     static String trim(String value) {
@@ -168,12 +166,12 @@ final class FundingFormValidator {
         return trimmed;
     }
 
-    /** 외부 이미지 주소는 http(s)만 받는다 (javascript: 등 차단) */
-    private static String url(String value, String label) {
+    /** 이미지 주소는 http(s) 주소 또는 우리 업로드 경로만 받는다 (javascript: 등 차단) */
+    private static String imageUrl(String value, String label) {
         String trimmed = trim(value);
         if (trimmed == null) return null;
-        if (trimmed.length() > URL_MAX || !HTTP_URL.matcher(trimmed).matches()) {
-            throw FundingException.badRequest(label + "는 http:// 또는 https://로 시작해야 해요.");
+        if (trimmed.length() > URL_MAX || !ImageUrls.isAllowed(trimmed)) {
+            throw FundingException.badRequest(label + "는 http:// 또는 https:// 주소이거나 직접 올린 이미지여야 해요.");
         }
         return trimmed;
     }

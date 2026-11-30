@@ -125,8 +125,23 @@ public class ReservationStateService {
                 notifier.bookingConfirmed(reservation.memberId(), reservation.eventId(), seatIds.size());
                 log.info("[T-08] 예매 확정 orderId={} seats={}", reservation.reservationId(), seatIds);
             }
-            // TODO(확인 필요): 결제는 승인됐는데 예매가 이미 만료·취소된 경우의 자동 환불 정책
-            default -> log.error("[T-08] 승인된 결제의 예매가 {} 상태. 환불 확인 필요 orderId={}",
+            // 결제는 승인됐는데 예매가 이미 만료·취소됨 (좌석은 이미 다른 사람에게 갔을 수 있다) → 전액 환불
+            default -> voidApprovedPayment(reservation);
+        }
+    }
+
+    /**
+     * [T-08] 확정할 수 없는 승인 결제를 전액 환불한다 (payment_refund ORDER_VOID → 결제 서버가 PG 취소·재시도).
+     * 보통 흐름에서는 결제 진행 중인 예매를 만료·취소하지 않아 생기지 않는다. 운영 중 수동 처리나 데이터 불일치 대비.
+     * TODO(확인 필요): 설계서에 없는 경우라 회원 안내 문구·관리자 알림 방식은 팀 확인 필요. 지금은 오류 로그로 남긴다
+     */
+    private void voidApprovedPayment(LockedReservation reservation) {
+        int refunds = mapper.insertVoidRefund(reservation.reservationId());
+        if (refunds > 0) {
+            log.error("[T-08] 승인된 결제의 예매가 {} 상태라 전액 환불을 요청함 orderId={}",
+                    reservation.status(), reservation.reservationId());
+        } else {
+            log.warn("[T-08] 승인 메시지가 다시 옴. {} 상태 예매의 환불은 이미 요청됐거나 대상이 아님 orderId={}",
                     reservation.status(), reservation.reservationId());
         }
     }

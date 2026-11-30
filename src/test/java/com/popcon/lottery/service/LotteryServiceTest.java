@@ -56,7 +56,7 @@ class LotteryServiceTest {
         holdingCounter = mock(MemberHoldingCounter.class);
         service = new LotteryService(mapper, saleMapper, bookingMapper, holdingCounter);
         when(saleMapper.findTicketing(TICKETING)).thenReturn(new SaleTicketing(TICKETING, EVENT, LAYOUT, "콘서트",
-                "APPROVED", now.minusDays(1), now.plusDays(3), 4, 99L, now.plusDays(10)));
+                "APPROVED", now.minusDays(1), now.plusDays(3), 4, 99L, now.plusDays(10), 2));
         when(saleMapper.findMemberGate(MEMBER)).thenReturn(new MemberGate(MEMBER, "ACTIVE", true, null));
         when(mapper.findPriceCounts(LAYOUT)).thenReturn(List.of(new PriceCount(90000, 10), new PriceCount(50000, 20)));
         openLottery(now.minusHours(1), now.plusHours(1));
@@ -78,6 +78,7 @@ class LotteryServiceTest {
         var entry = service.enter(TICKETING, MEMBER, new EntryRequest(2, List.of(90000, 50000)));
 
         assertThat(entry.entryId()).isEqualTo(77L);
+        assertThat(entry.roundNo()).isEqualTo(2); // [P][T] 응모 직후 응답에도 회차 번호
         InOrder order = inOrder(bookingMapper, mapper);
         order.verify(bookingMapper).lockMember(MEMBER);
         order.verify(mapper).lockLotteryShared(LOTTERY);

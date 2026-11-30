@@ -43,6 +43,11 @@ public interface TicketingBookingMapper {
     /** 같은 회원의 동시 선점 요청을 줄 세워 매수 제한을 지킨다 */
     Long lockMember(@Param("memberId") long memberId);
 
+    /** [T-06][T-20] 예매할 수 있는 회원인지 보는 값 (계정 상태, 이메일 인증). lockMember 뒤에 읽는다 */
+    record BookingMember(long memberId, String status, boolean emailVerified) {}
+
+    BookingMember findBookingMember(@Param("memberId") long memberId);
+
     /** 이 행사에서 회원이 이미 가진 매수 (선점 중 + 확정) */
     int countActiveSeats(@Param("memberId") long memberId, @Param("eventId") long eventId);
 
@@ -50,7 +55,18 @@ public interface TicketingBookingMapper {
     int countIncomingTransfers(@Param("memberId") long memberId, @Param("eventId") long eventId);
 
     /** ① 비관적 락: seat_id 오름차순 SELECT ... FOR UPDATE */
+    /** [T-08] 확정할 수 없는 승인 결제의 전액 환불 요청 (ORDER_VOID). @return 남긴 건수 (이미 있으면 0) */
+    int insertVoidRefund(@Param("reservationId") long reservationId);
+
+    /** [T-06] 선점용 잠금 (NOWAIT: 다른 요청이 잡고 있으면 바로 실패) */
     List<LockedSeat> lockSeats(@Param("layoutId") long layoutId, @Param("seatIds") List<Long> seatIds);
+
+    /** [T-06] 대체 좌석 추천용 (잠금 없음) */
+    List<com.popcon.ticketing.domain.SeatPosition> findSeatPositions(@Param("layoutId") long layoutId, @Param("seatIds") List<Long> seatIds);
+
+    List<com.popcon.ticketing.domain.SeatPosition> findAvailableSeatsNear(@Param("layoutId") long layoutId, @Param("prices") List<Integer> prices,
+                                              @Param("row") double row, @Param("column") double column,
+                                              @Param("limit") int limit);
 
     int insertReservation(NewReservation reservation);
 

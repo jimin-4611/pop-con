@@ -60,7 +60,7 @@ public class SellerService {
         }
         seller.setName(LinkRules.requiredText(request.name(), NAME_MAX, "판매처 이름"));
         seller.setDescription(LinkRules.optionalText(request.description(), DESCRIPTION_MAX, "소개"));
-        seller.setLogoUrl(LinkRules.optionalUrl(request.logoUrl(), "로고 이미지 주소"));
+        seller.setLogoUrl(LinkRules.optionalImageUrl(request.logoUrl(), "로고 이미지 주소"));
         seller.setHomepageUrl(LinkRules.optionalUrl(request.homepageUrl(), "홈페이지 주소"));
         if (created) {
             mapper.insert(seller);
@@ -132,7 +132,7 @@ public class SellerService {
 
     private void apply(ProductLink link, ProductRequest request) {
         link.setTitle(LinkRules.requiredText(request.title(), TITLE_MAX, "상품 이름"));
-        link.setImageUrl(LinkRules.optionalUrl(request.imageUrl(), "상품 이미지 주소"));
+        link.setImageUrl(LinkRules.optionalImageUrl(request.imageUrl(), "상품 이미지 주소"));
         if (request.price() != null && request.price() < 0) {
             throw new SellerException(HttpStatus.BAD_REQUEST, "가격은 0원 이상이어야 해요.");
         }

@@ -20,11 +20,13 @@ public final class TicketbookDtos {
      * @param checkedIn      한 장이라도 입장 처리(USED)됐으면 true
      * @param viewedAt       입장 시각, 없으면 공연 시작 시각
      * @param recordEditable 메모·별점을 남길 수 있으면 true (공연이 시작됐거나 입장한 뒤)
+     * @param roundNo        [P][T] 회차로 나눠 파는 행사의 회차 번호. 단일 공연은 null
      */
     public record Entry(long eventId, String title, String category, String genreName, String posterUrl,
                         String venueName, String regionName, LocalDateTime showStartsAt, int ticketCount,
                         String seatNames, long totalPrice, EntryStatus status, boolean checkedIn,
-                        LocalDateTime viewedAt, Integer rating, String memo, boolean recordEditable) {
+                        LocalDateTime viewedAt, Integer rating, String memo, boolean recordEditable,
+                        Integer roundNo) {
     }
 
     /** 한 해의 티켓북. years는 티켓이 있는 연도 (선택 목록용) */

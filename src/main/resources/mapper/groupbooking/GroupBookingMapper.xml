@@ -47,10 +47,11 @@
     </select>
 
     <select id="findHeader" resultType="com.popcon.groupbooking.mapper.GroupBookingMapper$GroupHeader">
-        SELECT g.group_booking_id, t.ticketing_id, e.title AS event_title
+        SELECT g.group_booking_id, t.ticketing_id, e.title AS event_title, es.round_no
           FROM group_booking g
           JOIN event e ON e.event_id = g.event_id
           JOIN ticketing t ON t.event_id = g.event_id
+          LEFT JOIN event_schedule es ON es.ticketing_id = t.ticketing_id
          WHERE g.group_booking_id = #{groupBookingId}
     </select>
 
@@ -84,9 +85,11 @@
          WHERE group_booking_id = #{groupBookingId} AND member_id = #{memberId}
     </select>
 
+    <!-- [T-20] 잠금 읽기: 참여는 초대 코드 조회(일반 SELECT) 뒤에 그룹을 잠그므로, 일반 SELECT로 세면 동시 참여가 정원을 넘을 수 있다 -->
     <select id="countJoined" resultType="int">
         SELECT COUNT(*) FROM group_booking_member
          WHERE group_booking_id = #{groupBookingId} AND status IN ('JOINED', 'PAID')
+           FOR UPDATE
     </select>
 
     <update id="leaveMember">
@@ -137,9 +140,12 @@
          WHERE group_booking_id = #{groupBookingId} AND reservation_id = #{reservationId} AND status = 'JOINED'
     </update>
 
+    <!-- [T-20] 잠금 읽기: 그룹 잠금 전에 트랜잭션 스냅샷이 잡혀 있으면(결제 확정 메시지 처리) 다른 멤버의 PAID가 안 보여
+         모두 결제해도 그룹이 PAYING에 남았다. 잠금 읽기는 최신 커밋 값을 본다 -->
     <select id="countUnpaid" resultType="int">
         SELECT COUNT(*) FROM group_booking_member
          WHERE group_booking_id = #{groupBookingId} AND status = 'JOINED'
+           FOR UPDATE
     </select>
 
     <update id="pullExpiry">

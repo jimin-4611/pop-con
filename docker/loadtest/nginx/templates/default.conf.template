@@ -52,7 +52,9 @@ server {
 server {
     listen 80;
     server_name _;
-    client_max_body_size 2m;
+    # Spring multipart 한도(max-request-size 6MB, 이미지·배치도 사진 5MB)와 맞춘다.
+    # 더 작으면 2~5MB 사진이 Spring의 한국어 413 안내 대신 NGINX 오류 화면을 받는다
+    client_max_body_size 6m;
 
     proxy_http_version 1.1;
     proxy_set_header Connection "";
@@ -100,6 +102,15 @@ server {
         add_header Cache-Control "public, max-age=3600" always;
         add_header X-Cache-Status $upstream_cache_status always;
         add_header X-Upstream $upstream_addr always;
+    }
+
+    # [N-05] 알림 SSE: 연결이 최대 10분 열려 있다 (Policy.NOTIFICATION_STREAM_MINUTES).
+    # 기본 30초 읽기 제한이면 조용한 연결을 끊어 탭마다 30초마다 다시 붙는다. Spring은 20초마다 연결 유지 신호를 보낸다
+    location = /api/my/notifications/stream {
+        limit_req zone=per_ip_api burst=${NGINX_API_BURST} nodelay;
+        proxy_pass http://popcon_app;
+        proxy_buffering off;
+        proxy_read_timeout 11m;
     }
 
     location /api/ {

@@ -17,7 +17,8 @@ public final class WaitlistDtos {
     /** 내 대기 한 건. rank는 WAITING일 때 내 순번(1부터), 아니면 null */
     public record MyWaitlist(long waitlistId, long eventId, long ticketingId, String title, String venue,
                              LocalDateTime showStartsAt, int qty, List<Integer> prices, String status,
-                             Integer rank, LocalDateTime createdAt, LocalDateTime closedAt, List<Offer> offers) {}
+                             Integer rank, LocalDateTime createdAt, LocalDateTime closedAt, List<Offer> offers,
+                             Integer roundNo) {}
 
     public record Offer(long offerId, long seatId, String seatName, int price, String status,
                         LocalDateTime expiresAt, Long reservationId) {}

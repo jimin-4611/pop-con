@@ -8,4 +8,4 @@ public record TicketingReviewRow(
         String organizer, String venue, String address, String description, String posterUrl,
         LocalDate startDate, LocalDate endDate, LocalDateTime bookingOpensAt, LocalDateTime bookingClosesAt,
         Integer minPrice, Integer maxPrice, int maxPerMember, long seatCount,
-        LocalDateTime createdAt, LocalDateTime approvedAt, String rejectReason) {}
+        LocalDateTime createdAt, LocalDateTime approvedAt, String rejectReason, long roundCount) {}

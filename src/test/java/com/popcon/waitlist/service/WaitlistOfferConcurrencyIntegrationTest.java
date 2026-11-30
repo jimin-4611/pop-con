@@ -5,7 +5,7 @@ import com.popcon.ticketing.dto.BookingDtos.HoldResponse;
 import com.popcon.ticketing.service.BookingException;
 import com.popcon.ticketing.service.SeatReturnService;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   ./gradlew test --tests '*WaitlistOfferConcurrency*'
  * 만든 대기·구매권·예매는 끝나면 지운다. 공유 원격 DB에서는 돌리지 않는다.
  */
-@Disabled("실제 MySQL(04-extension-schema.sql 적용)이 필요하다. 로컬 부하 테스트 DB에서만 @Disabled를 지우고 실행")
+@EnabledIfEnvironmentVariable(named = "POPCON_DB_INTEGRATION", matches = "true") // 로컬 DB에서만. 공유 원격 DB에서는 돌리지 않는다
 @SpringBootTest(properties = {
         "spring.rabbitmq.listener.simple.auto-startup=false",
         "spring.rabbitmq.listener.direct.auto-startup=false",

@@ -86,6 +86,29 @@ class SellerServiceTest {
     }
 
     @Test
+    void 상품_이미지는_직접_올린_경로도_받지만_구매_페이지는_외부_주소만_받는다() {
+        sellerPartner();
+        when(mapper.findByMemberId(MEMBER)).thenReturn(seller());
+        String uploaded = "/uploads/images/2026/11/3f2a9c4e-5b1d-4e8f-9a7b-1c2d3e4f5a6b.png";
+        doAnswer(invocation -> {
+            invocation.<ProductLink>getArgument(0).setLinkId(40L);
+            return 1;
+        }).when(mapper).insertProduct(any());
+        ProductLink saved = new ProductLink();
+        saved.setLinkId(40L);
+        saved.setTitle("응원봉");
+        saved.setImageUrl(uploaded);
+        saved.setStatus(ProductLink.VISIBLE);
+        when(mapper.findProducts(eq(SELLER), any())).thenReturn(List.of(saved));
+
+        service.createProduct(MEMBER, new ProductRequest("응원봉", uploaded, 35000, "https://shop.example.com/1", true, List.of()));
+        assertThatThrownBy(() -> service.createProduct(MEMBER, product(uploaded, List.of())))
+                .isInstanceOfSatisfying(SellerException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+
+        verify(mapper).insertProduct(any());
+    }
+
+    @Test
     void 판매처_정보를_먼저_등록해야_상품을_올릴_수_있다() {
         sellerPartner();
         when(mapper.findByMemberId(MEMBER)).thenReturn(null);

@@ -44,7 +44,7 @@
         VALUES (#{eventId}, #{scheduleId}, #{name}, #{price}, #{totalQty}, #{maxPerMember}, #{sortOrder})
     </insert>
 
-    <!-- 컬럼 순서 = PartnerEventRow 생성자 순서 -->
+    <!-- 컬럼 순서 = PartnerEventRow 생성자 순서. [P][T] 회차 행사는 대표(1회차)만 보이고 schedule_count가 회차 수다 -->
     <select id="findPartnerEvents" resultType="com.popcon.entry.dto.EntryRows$PartnerEventRow">
         SELECT e.event_id, e.title, e.category, e.sale_type, e.status, e.start_date, e.end_date,
                e.poster_url, e.reject_reason, e.created_at, e.approved_at,
@@ -54,12 +54,13 @@
                (SELECT CAST(SUM(tt.sold_qty) AS SIGNED) FROM entry_ticket_type tt WHERE tt.event_id = e.event_id) AS sold_qty
           FROM event e
          WHERE e.owner_member_id = #{ownerId}
+           AND e.parent_event_id IS NULL
          ORDER BY e.created_at DESC, e.event_id DESC
          LIMIT #{size} OFFSET #{offset}
     </select>
 
     <select id="countPartnerEvents" resultType="long">
-        SELECT COUNT(*) FROM event WHERE owner_member_id = #{ownerId}
+        SELECT COUNT(*) FROM event WHERE owner_member_id = #{ownerId} AND parent_event_id IS NULL
     </select>
 
     <sql id="entryReviewScope">

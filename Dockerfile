@@ -27,6 +27,8 @@ RUN java -Djarmode=tools -jar /app.jar extract --layers --launcher --destination
 
 FROM eclipse-temurin:21-jre-jammy 
 WORKDIR /app
+# [공통] 이미지 업로드 폴더. 이름 있는 볼륨은 처음 붙을 때 이 폴더의 소유자를 따르므로 실행 사용자 것으로 만들어 둔다
+RUN mkdir -p /app/uploads && chown 10001:10001 /app/uploads
 # 거의 안 바뀜: 외부 라이브러리 (수십 MB) → 코드만 고치면 이 층은 그대로 재사용된다
 COPY --from=build /extracted/dependencies/ ./
 COPY --from=build /extracted/spring-boot-loader/ ./

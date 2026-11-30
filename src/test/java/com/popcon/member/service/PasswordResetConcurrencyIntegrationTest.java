@@ -3,7 +3,7 @@ package com.popcon.member.service;
 import com.popcon.member.domain.EmailVerification;
 import com.popcon.member.service.AccountRecoveryService.ResetResult;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 로컬 docker DB(compose team-dev)를 띄운 뒤 @Disabled를 지우고 MYSQL_HOST=127.0.0.1 등으로 돌린다.
  * 테스트 회원은 끝나면 지운다.
  */
-@Disabled("로컬 DB(docker team-dev)가 있을 때만 수동으로 돌린다. 공유 원격 DB에는 돌리지 않는다")
+@EnabledIfEnvironmentVariable(named = "POPCON_DB_INTEGRATION", matches = "true") // 로컬 DB에서만. 공유 원격 DB에서는 돌리지 않는다
 @SpringBootTest(properties = "popcon.email-verification.enabled=false")
 @ActiveProfiles("local")
 @Timeout(60)

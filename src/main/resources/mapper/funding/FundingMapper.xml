@@ -68,6 +68,7 @@
           FROM event
          WHERE event_id = #{eventId}
            AND (status IN ('APPROVED', 'ENDED') OR (source IN ('API', 'CRAWL') AND status = 'PENDING'))
+           AND parent_event_id IS NULL
     </select>
 
     <select id="findPublicPage" resultType="com.popcon.funding.dto.FundingDtos$FundingCard">

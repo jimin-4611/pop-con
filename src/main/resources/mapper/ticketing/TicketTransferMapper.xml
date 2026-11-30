@@ -102,11 +102,12 @@
                tt.recipient_member_id, rm.nickname AS recipient_nickname,
                e.title AS event_title, s.name AS seat_name,
                COALESCE(tg.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at,
-               p.status AS payment_status, tt.new_ticket_id
+               p.status AS payment_status, tt.new_ticket_id, es.round_no
           FROM ticket_transfer tt
           JOIN ticket tk ON tk.ticket_id = tt.ticket_id
           JOIN event e ON e.event_id = tk.event_id
           JOIN ticketing tg ON tg.event_id = e.event_id
+          LEFT JOIN event_schedule es ON es.ticketing_id = tg.ticketing_id
           JOIN layout_seat s ON s.seat_id = tk.seat_id
           JOIN member sm ON sm.member_id = tt.sender_member_id
           JOIN member rm ON rm.member_id = tt.recipient_member_id

@@ -15,26 +15,30 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Duration;
 import java.time.LocalDateTime;
 
-/** [T-18] 티켓팅 대기실. 실습 방과 키를 분리하고 판매 시간은 DB를 기준으로 판단한다. */
+/**
+ * [T-18] 티켓팅 대기실. 실습 방과 키를 분리하고 판매 시간은 DB를 기준으로 판단한다.
+ * 오픈 직후 정해진 인원을 바로 들여보내고, 이후 배치 인원은 서버 부하로 정한 입장 속도({@link AdmissionRateService})를 따른다.
+ */
 @Service
 public class TicketingWaitingRoomService {
-    private static final int INITIAL_LIMIT = 50;
-    private static final int BATCH_LIMIT = 8;
-    private static final long BATCH_INTERVAL = Duration.ofSeconds(8).toMillis();
-    private static final long ADMISSION_TTL = Duration.ofMinutes(10).toMillis();
-    private static final long HEARTBEAT_TIMEOUT = Duration.ofSeconds(45).toMillis();
+    private static final int INITIAL_LIMIT = Policy.WAITING_ROOM_INITIAL_ADMISSION;
+    private static final long BATCH_INTERVAL = Policy.WAITING_ROOM_ADMIT_INTERVAL_MILLIS;
+    private static final long ADMISSION_TTL = Duration.ofMinutes(Policy.WAITING_ROOM_ADMISSION_MINUTES).toMillis();
+    private static final long HEARTBEAT_TIMEOUT = Duration.ofSeconds(Policy.WAITING_ROOM_HEARTBEAT_TIMEOUT_SECONDS).toMillis();
     private static final long SCHEDULER_DELAY = 1_000L;
 
     private final TicketingWaitingRoomMapper mapper;
     private final TicketingWaitingRoomRepository repository;
     /** [L] 공통 규칙 6: 추첨 회차는 대기실을 쓰지 않는다 (빈이 없으면 예전과 같다) */
     private final ObjectProvider<TicketingSaleHook> saleHooks;
+    private final AdmissionRateService admissionRate;
 
     public TicketingWaitingRoomService(TicketingWaitingRoomMapper mapper, TicketingWaitingRoomRepository repository,
-                                       ObjectProvider<TicketingSaleHook> saleHooks) {
+                                       ObjectProvider<TicketingSaleHook> saleHooks, AdmissionRateService admissionRate) {
         this.mapper = mapper;
         this.repository = repository;
         this.saleHooks = saleHooks;
+        this.admissionRate = admissionRate;
     }
 
     public TicketingWaitingStatus join(long ticketingId, long memberId) {
@@ -53,7 +57,18 @@ public class TicketingWaitingRoomService {
 
         var snapshot = repository.status(ticketingId, memberId, now, true, closesAt,
                 ADMISSION_TTL, HEARTBEAT_TIMEOUT);
-        if (snapshot.state() == State.WAITING) repository.rememberRoom(ticketingId, closesAt);
+        if (snapshot.state() == State.WAITING) {
+            repository.rememberRoom(ticketingId, closesAt);
+            // 지금 입장 몫 안에 드는 회원은 스케줄러(1초)와 첫 상태 확인을 기다리지 않게 바로 입장시킨다.
+            // 순서와 한도는 스케줄러와 같은 admit 스크립트가 지키므로 앞사람을 건너뛰지 않는다
+            int batch = admissionRate.batchPerRoom();
+            if (waitMillis(snapshot, now, batch) == 0) {
+                repository.admit(ticketingId, now, INITIAL_LIMIT, batch, BATCH_INTERVAL,
+                        ADMISSION_TTL, HEARTBEAT_TIMEOUT, closesAt);
+                snapshot = repository.status(ticketingId, memberId, now, false, 0,
+                        ADMISSION_TTL, HEARTBEAT_TIMEOUT);
+            }
+        }
         return response(snapshot, now);
     }
 
@@ -66,27 +81,39 @@ public class TicketingWaitingRoomService {
     @Scheduled(fixedDelay = SCHEDULER_DELAY)
     public void admitQueuedMembers() {
         long now = System.currentTimeMillis();
-        var rooms = repository.activeRoomIds(now);
+        // 활성 대기실은 판매 종료까지 남아 있다. 줄 선 사람이 없는 방은 빼서, 한가할 때 매초 DB를 조회하지 않게 한다
+        var rooms = repository.activeRoomIds(now).stream()
+                .filter(id -> repository.waitingCount(Long.parseLong(id)) > 0)
+                .collect(java.util.stream.Collectors.toSet());
         if (rooms.isEmpty()) return;
 
+        int batch = admissionRate.batchPerRoom();
         for (var room : mapper.findOpenRooms(LocalDateTime.now(Policy.ZONE))) {
             if (!rooms.contains(Long.toString(room.ticketingId()))) continue;
-            repository.admit(room.ticketingId(), System.currentTimeMillis(), INITIAL_LIMIT, BATCH_LIMIT,
+            repository.admit(room.ticketingId(), System.currentTimeMillis(), INITIAL_LIMIT, batch,
                     BATCH_INTERVAL, ADMISSION_TTL, HEARTBEAT_TIMEOUT, epochMillis(room.closesAt()));
         }
     }
 
-    private static TicketingWaitingStatus response(Snapshot snapshot, long now) {
+    private TicketingWaitingStatus response(Snapshot snapshot, long now) {
         if (snapshot.state() != State.WAITING) return TicketingWaitingStatus.terminal(snapshot.state());
 
         long rank = snapshot.rank();
-        int pollSeconds = rank < 10 ? 5 : rank < 100 ? 10 : 20;
-        long initialRemaining = Math.max(0, INITIAL_LIMIT - snapshot.initialAdmitted());
-        long waitMillis = initialRemaining > 0
-                ? (rank < initialRemaining ? 0 : (1 + (rank - initialRemaining) / BATCH_LIMIT) * BATCH_INTERVAL)
-                : Math.max(0, snapshot.nextAt() - now) + (rank / BATCH_LIMIT) * BATCH_INTERVAL;
-        long estimatedSeconds = (waitMillis + SCHEDULER_DELAY + 999) / 1_000;
+        // 입장 속도가 바뀌면 예상 시간도 바뀐다. 지금 속도 기준으로 다시 계산한다
+        long estimatedSeconds = (waitMillis(snapshot, now, admissionRate.batchPerRoom()) + SCHEDULER_DELAY + 999) / 1_000;
+        // 뒤쪽은 서버 부하를 줄이려 드물게, 입장이 가까우면 예상 시각에 맞춰 (최소 1초) 다시 묻게 한다
+        long tierSeconds = rank < 10 ? 5 : rank < 100 ? 10 : 20;
+        int pollSeconds = (int) Math.max(1, Math.min(tierSeconds, estimatedSeconds));
         return new TicketingWaitingStatus(State.WAITING, rank, pollSeconds, estimatedSeconds);
+    }
+
+    /** 다음 admit 실행에서 입장하면 0 (첫 입장 몫이 남았거나, 배치 시각이 됐고 이번 배치 안의 순번) */
+    private static long waitMillis(Snapshot snapshot, long now, int batch) {
+        long rank = snapshot.rank();
+        long initialRemaining = Math.max(0, INITIAL_LIMIT - snapshot.initialAdmitted());
+        return initialRemaining > 0
+                ? (rank < initialRemaining ? 0 : (1 + (rank - initialRemaining) / batch) * BATCH_INTERVAL)
+                : Math.max(0, snapshot.nextAt() - now) + (rank / batch) * BATCH_INTERVAL;
     }
 
     private static long epochMillis(LocalDateTime dateTime) {

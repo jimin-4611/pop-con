@@ -36,6 +36,8 @@ public interface ReportMapper {
     /** 신고로 행사 숨김 (공개 중인 행사만). reject_reason에 사유를 남긴다 */
     int hideEvent(@Param("eventId") long eventId, @Param("reason") String reason);
 
+    int hideRounds(@Param("eventId") long eventId, @Param("reason") String reason);
+
     /** 행사 등록 관계자 (알림용). 수집 행사는 null */
     Long findEventOwner(@Param("eventId") long eventId);
 }

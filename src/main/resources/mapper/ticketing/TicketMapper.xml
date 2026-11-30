@@ -55,10 +55,11 @@
 
     <select id="findView" resultType="com.popcon.ticketing.mapper.TicketMapper$TicketView">
         SELECT t.ticket_id, t.status, t.member_id, e.title AS event_title, v.name AS venue, s.name AS seat_name,
-               COALESCE(tg.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at, t.used_at
+               COALESCE(tg.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at, t.used_at, es.round_no
           FROM ticket t
           JOIN event e ON e.event_id = t.event_id
           JOIN ticketing tg ON tg.event_id = t.event_id
+          LEFT JOIN event_schedule es ON es.ticketing_id = tg.ticketing_id
           JOIN layout_seat s ON s.seat_id = t.seat_id
           LEFT JOIN venue v ON v.venue_id = e.venue_id
          WHERE t.ticket_id = #{ticketId}

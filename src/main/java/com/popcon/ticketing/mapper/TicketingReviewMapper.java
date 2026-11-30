@@ -17,4 +17,8 @@ public interface TicketingReviewMapper {
     int approve(@Param("eventId") long eventId, @Param("approvedAt") LocalDateTime approvedAt);
 
     int reject(@Param("eventId") long eventId, @Param("reason") String reason);
+
+    int approveRounds(@Param("eventId") long eventId, @Param("approvedAt") LocalDateTime approvedAt);
+
+    int rejectRounds(@Param("eventId") long eventId, @Param("reason") String reason);
 }

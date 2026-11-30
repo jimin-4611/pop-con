@@ -20,4 +20,6 @@ server:
 
 mybatis:
   configuration:
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    # 개발 중 실행 SQL을 콘솔에서 본다 (AGENTS.md 3장). StdOutImpl은 파라미터·결과 행까지 찍어
+    # 재설정·인증 토큰과 비밀번호 해시도 로그에 남으므로, Docker로 띄우는 환경(compose.yaml)은 MYBATIS_LOG_IMPL로 끈다
+    log-impl: ${MYBATIS_LOG_IMPL:org.apache.ibatis.logging.stdout.StdOutImpl}

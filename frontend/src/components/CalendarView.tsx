@@ -343,8 +343,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent, onOpenT
           )}
           </div>
 
-          {/* [C-04] 그날 예매할 수 있는 티켓팅이 있을 때만. 여러 개면 고르게 한다.
-              TODO(확인 필요): 티켓팅 페이지가 날짜·회차를 받게 되면 선택한 날짜를 함께 넘긴다 */}
+          {/* [C-04] 그날 예매할 수 있는 티켓팅이 있을 때만. 여러 개면 고르게 한다 (회차마다 그 회차 티켓팅으로 간다) */}
           <div className="flex-shrink-0 space-y-1.5">
             {pickerOpen && dayBookable.length > 1 && (
               <ul className="rounded-xl border border-stone-200 divide-y divide-stone-100 max-h-40 overflow-y-auto">
@@ -356,7 +355,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent, onOpenT
                       className="w-full text-left px-3 py-2 text-xs font-bold text-stone-800 hover:bg-stone-50 flex items-center justify-between gap-2 cursor-pointer"
                     >
                       <span className="truncate">{b.title}</span>
-                      {b.startsAt && <span className="font-mono text-stone-500 flex-shrink-0">{b.startsAt.slice(11, 16)}</span>}
+                      {b.startsAt && (
+                        <span className="font-mono text-stone-500 flex-shrink-0">
+                          {b.roundNo != null && `${b.roundNo}회 `}{b.startsAt.slice(11, 16)}
+                        </span>
+                      )}
                     </button>
                   </li>
                 ))}

@@ -138,7 +138,9 @@ public class ReportService {
             }
         } else if (Report.TargetType.EVENT.name().equals(report.targetType())) {
             long eventId = report.targetId();
-            if (reportMapper.hideEvent(eventId, "신고 처리로 숨김 (신고 #" + reportId + ")") == 1) {
+            String reason = "신고 처리로 숨김 (신고 #" + reportId + ")";
+            if (reportMapper.hideEvent(eventId, reason) == 1) {
+                reportMapper.hideRounds(eventId, reason);
                 events.publishEvent(new EventIndexChangedEvent(eventId));
                 Long owner = reportMapper.findEventOwner(eventId);
                 if (owner != null) {

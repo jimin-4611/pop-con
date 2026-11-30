@@ -1,0 +1,46 @@
+{
+  "name": "admin",
+  "duration": 57.595,
+  "marks": [
+    {
+      "id": "skip-login",
+      "caption": "",
+      "at": 0
+    },
+    {
+      "id": "dashboard",
+      "caption": "관리자 대시보드로 현황 파악",
+      "at": 7.43
+    },
+    {
+      "id": "event-review",
+      "caption": "등록된 행사를 검토하고 승인",
+      "at": 12.401
+    },
+    {
+      "id": "member-suspend",
+      "caption": "신고 누적 회원 계정 정지",
+      "at": 18.637
+    },
+    {
+      "id": "member-release",
+      "caption": "소명 확인 후 정지 해제",
+      "at": 28.077
+    },
+    {
+      "id": "partner-approve",
+      "caption": "관계자 신청을 검토하고 승인",
+      "at": 36.776
+    },
+    {
+      "id": "report-hide",
+      "caption": "광고성 리뷰 신고를 숨김 처리",
+      "at": 43.648
+    },
+    {
+      "id": "activity",
+      "caption": "모든 조치는 처리 이력으로 기록",
+      "at": 51.609
+    }
+  ]
+}

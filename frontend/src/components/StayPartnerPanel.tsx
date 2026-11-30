@@ -10,6 +10,7 @@ import {
 } from '../api/sellerStay';
 import { formatPhone } from '../utils/phone';
 import { Pagination } from './Pagination';
+import { ImageListUploadField } from './upload/ImageListUploadField';
 
 /**
  * [B-01] 숙소 등록(사진·객실 유형)·심사 요청, [B-02] 날짜별 객실 재고, 들어온 예약 보기 (관계자 유형 STAY).
@@ -22,6 +23,7 @@ const primary = 'flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl
 const ghost = 'inline-flex items-center gap-1 rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-bold hover:bg-stone-100 cursor-pointer disabled:opacity-40 disabled:cursor-default';
 const card = 'bg-white border-2 border-stone-900 rounded-2xl p-4 sm:p-5';
 const INVENTORY_VIEW_DAYS = 31;
+const STAY_IMAGE_MAX = 10; // 서버 Policy.STAY_IMAGE_MAX
 
 const STATUS_TONE: Record<StayStatus, string> = {
   DRAFT: 'bg-stone-100 text-stone-700',
@@ -190,7 +192,7 @@ function StayForm({ initial, onSaved, onConflict }: {
   onConflict?: () => void;
 }) {
   const [form, setForm] = useState<StayInput>(() => toInput(initial));
-  const [images, setImages] = useState(() => (initial?.imageUrls ?? []).join('\n'));
+  const [images, setImages] = useState<string[]>(() => initial?.imageUrls ?? []);
   const [lat, setLat] = useState(initial?.lat != null ? String(initial.lat) : '');
   const [lng, setLng] = useState(initial?.lng != null ? String(initial.lng) : '');
   const [sidoList, setSidoList] = useState<RegionOption[]>([]);
@@ -213,7 +215,7 @@ function StayForm({ initial, onSaved, onConflict }: {
       ...form,
       lat: toNumber(lat),
       lng: toNumber(lng),
-      imageUrls: images.split('\n').map(line => line.trim()).filter(Boolean),
+      imageUrls: images.map(url => url.trim()).filter(Boolean),
     };
     if ((body.lat != null && Number.isNaN(body.lat)) || (body.lng != null && Number.isNaN(body.lng))) {
       setError('위도·경도는 숫자로 입력해 주세요.');
@@ -278,9 +280,11 @@ function StayForm({ initial, onSaved, onConflict }: {
         <label className={`${label} sm:col-span-2`}><span>숙소 소개</span>
           <textarea className={input} rows={3} value={form.description} maxLength={5000} onChange={e => set({ description: e.target.value })} />
         </label>
-        <label className={`${label} sm:col-span-2`}><span>사진 주소 (한 줄에 하나, 첫 줄이 대표 사진, 최대 10장)</span>
-          <textarea className={`${input} font-mono text-xs`} rows={3} value={images} placeholder="https://..." onChange={e => setImages(e.target.value)} />
-        </label>
+        <div className="sm:col-span-2">
+          <ImageListUploadField label="사진" values={images} onChange={setImages} max={STAY_IMAGE_MAX}
+            hint="첫 번째 사진이 대표 사진이에요. 화살표 버튼으로 순서를 바꿀 수 있어요."
+            labelClassName="block text-xs font-bold text-stone-700" inputClassName={input} />
+        </div>
       </div>
       {error && <p role="alert" className="text-sm font-bold text-rose-700">{error}</p>}
       <div className="flex justify-end">

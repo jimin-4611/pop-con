@@ -1,29 +1,68 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.popcon.ticketing.mapper.TicketingListingMapper">
-    <sql id="publishedTicketing">
+    <!-- 컬럼 순서 = TicketingListingRow 생성자 순서. opensAt·closesAt은 각 select가 고른다 -->
+    <sql id="ticketingColumns">
         SELECT t.ticketing_id AS id, e.title, e.category, v.name AS venue, v.address,
                e.description, e.poster_url AS image_url, e.min_price, e.max_price,
-               t.booking_opens_at AS opens_at, t.booking_closes_at AS closes_at, t.max_per_member,
-               e.start_date, e.end_date, (e.status = 'ENDED') AS ended, t.seat_layout_id AS layout_id,
-               e.event_id
+    </sql>
+
+    <!-- [P][T] 회차 묶음: 대표 행사(1회차) ID, 회차 번호, 공연 시각, 묶음의 회차 수 (회차 없는 예전 공연은 1) -->
+    <sql id="ticketingTail">
+               t.max_per_member, e.start_date, e.end_date, (e.status = 'ENDED') AS ended, t.seat_layout_id AS layout_id,
+               e.event_id, COALESCE(e.parent_event_id, e.event_id) AS head_event_id, s.round_no,
+               t.show_starts_at, t.show_ends_at,
+               GREATEST(1, (SELECT COUNT(*) FROM event_schedule rc
+                             WHERE rc.event_id = COALESCE(e.parent_event_id, e.event_id)
+                               AND rc.ticketing_id IS NOT NULL)) AS round_count
           FROM ticketing t
           JOIN event e ON e.event_id = t.event_id
           LEFT JOIN venue v ON v.venue_id = e.venue_id
+          LEFT JOIN event_schedule s ON s.ticketing_id = t.ticketing_id
          WHERE e.status IN ('APPROVED', 'ENDED')
            AND e.sale_type = 'SEAT'
     </sql>
 
+    <!-- 대표 행사만 싣는다. 오픈은 가장 이른 회차, 마감은 가장 늦은 회차 기준이라 남은 회차가 하나라도 열려 있으면 보인다 -->
     <select id="findOpenOrUpcoming" resultType="com.popcon.ticketing.dto.TicketingListingRow">
-        <include refid="publishedTicketing"/>
-           AND e.status = 'APPROVED'
-           AND t.booking_closes_at &gt; #{now}
-         ORDER BY t.booking_opens_at, t.ticketing_id
+        SELECT * FROM (
+            <include refid="ticketingColumns"/>
+               (SELECT MIN(gt.booking_opens_at) FROM ticketing gt JOIN event ge ON ge.event_id = gt.event_id
+                 WHERE ge.event_id = e.event_id OR ge.parent_event_id = e.event_id) AS opens_at,
+               (SELECT MAX(gt.booking_closes_at) FROM ticketing gt JOIN event ge ON ge.event_id = gt.event_id
+                 WHERE ge.event_id = e.event_id OR ge.parent_event_id = e.event_id) AS closes_at,
+            <include refid="ticketingTail"/>
+               AND e.status = 'APPROVED'
+               AND e.parent_event_id IS NULL
+        ) heads
+         WHERE heads.closes_at &gt; #{now}
+         ORDER BY heads.opens_at, heads.id
     </select>
 
+    <!-- 회차 행사의 티켓팅도 연다 (회차 고르기는 회차마다 티켓팅 ID가 다르다) -->
     <select id="findPublishedById" resultType="com.popcon.ticketing.dto.TicketingListingRow">
-        <include refid="publishedTicketing"/>
+        <include refid="ticketingColumns"/>
+               t.booking_opens_at AS opens_at, t.booking_closes_at AS closes_at,
+        <include refid="ticketingTail"/>
            AND t.ticketing_id = #{id}
+    </select>
+
+    <!-- [P][T] 회차 고르기: 회차마다 남은 좌석·선점 중 좌석을 한 번에 센다 (회차별로 따로 묻지 않는다) -->
+    <select id="findRounds" resultType="com.popcon.ticketing.dto.TicketingListingRow$RoundRow">
+        SELECT s.ticketing_id, s.round_no, s.starts_at, s.ends_at,
+               t.booking_opens_at AS opens_at, t.booking_closes_at AS closes_at,
+               CAST(COALESCE(SUM(ls.status = 'AVAILABLE'), 0) AS SIGNED) AS available,
+               CAST(COALESCE(SUM(ls.status = 'HOLD'), 0) AS SIGNED) AS holding
+          FROM event_schedule s
+          JOIN ticketing t ON t.ticketing_id = s.ticketing_id
+          JOIN event e ON e.event_id = t.event_id
+          LEFT JOIN layout_seat ls ON ls.layout_id = t.seat_layout_id
+         WHERE s.event_id = #{headEventId}
+           AND s.status = 'SCHEDULED'
+           AND e.status IN ('APPROVED', 'ENDED')
+         GROUP BY s.schedule_id, s.ticketing_id, s.round_no, s.starts_at, s.ends_at,
+                  t.booking_opens_at, t.booking_closes_at
+         ORDER BY s.round_no
     </select>
 
     <select id="findLayoutSize" resultType="com.popcon.ticketing.dto.TicketingLayout$Size">

@@ -3,6 +3,12 @@ import { Clock3, LoaderCircle, Ticket, Users, X } from 'lucide-react';
 import {
   fetchTicketingWaitingStatus, joinTicketingWaitingRoom, type TicketingWaitingStatus,
 } from '../api/ticketingWaitingRoom';
+import { startPolling } from '../utils/poll';
+import { backgroundPollEnv } from '../utils/backgroundTimer';
+
+/** 대기 요청 하나의 제한 시간과, 그 시간에 끊겼을 때 다시 보내기까지 */
+const WAITING_REQUEST_TIMEOUT_MS = 8000;
+const WAITING_RETRY_MS = 3000;
 
 const terminalMessage = {
   IDLE: '대기 정보가 만료됐어요. 다시 입장해 주세요.',
@@ -37,38 +43,44 @@ export function TicketingWaitingRoomDialog({ ticketingId, title, onClose, onAdmi
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let joined = false;
+    let stopped = false;
     setError('');
     setStatus(undefined);
 
-    async function poll(join: boolean) {
-      try {
-        const result = await (join ? joinTicketingWaitingRoom : fetchTicketingWaitingStatus)(ticketingId, controller.signal);
-        if (controller.signal.aborted) return;
-        if (result.state === 'ADMITTED') {
-          onAdmitted();
-          return;
-        }
-        setStatus(result);
-        if (result.state === 'WAITING' && result.pollAfterSeconds !== null) {
+    // 숨겨진 탭에서도 신호가 45초 안에 가도록 워커 타이머로 예약하고, 탭으로 돌아오면 바로 한 번 더 확인한다
+    const stop = startPolling({
+      env: backgroundPollEnv,
+      pauseWhenHidden: false,
+      timeoutMs: WAITING_REQUEST_TIMEOUT_MS,
+      delayMs: WAITING_RETRY_MS,
+      run: async signal => {
+        try {
+          const result = await (joined ? fetchTicketingWaitingStatus : joinTicketingWaitingRoom)(ticketingId, signal);
+          joined = true;
+          if (stopped) return null;
+          if (result.state === 'ADMITTED') {
+            onAdmitted();
+            return null;
+          }
+          setStatus(result);
+          if (result.state !== 'WAITING' || result.pollAfterSeconds === null) return null;
           if (result.rank !== null) {
             const rank = result.rank;
             setInitialRank(current => current === undefined ? rank : Math.max(current, rank));
           }
-          timer = setTimeout(() => void poll(false), result.pollAfterSeconds * 1000);
-        }
-      } catch (cause) {
-        if (!controller.signal.aborted) {
+          return result.pollAfterSeconds * 1000;
+        } catch (cause) {
+          // 제한 시간으로 끊긴 요청은 잠시 뒤 다시 보낸다
+          if (stopped || signal.aborted) return undefined;
           setError(cause instanceof Error ? cause.message : '대기 정보를 불러오지 못했어요.');
+          return null;
         }
-      }
-    }
-
-    void poll(true);
+      },
+    });
     return () => {
-      controller.abort();
-      clearTimeout(timer);
+      stopped = true;
+      stop();
     };
   }, [ticketingId, attempt, onAdmitted]);
 

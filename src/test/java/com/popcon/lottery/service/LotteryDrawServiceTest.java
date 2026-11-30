@@ -48,7 +48,7 @@ class LotteryDrawServiceTest {
         notifications = mock(NotificationService.class);
         service = new LotteryDrawService(mapper, saleMapper, notifications, new Random(1));
         when(saleMapper.findTicketingByEvent(EVENT)).thenReturn(new SaleTicketing(1L, EVENT, LAYOUT, "콘서트",
-                "APPROVED", now.minusDays(3), now.plusDays(3), 4, 99L, now.plusDays(5)));
+                "APPROVED", now.minusDays(3), now.plusDays(3), 4, 99L, now.plusDays(5), 2));
         when(mapper.holdSeatsForWinner(anyList(), anyLong(), any()))
                 .thenAnswer(invocation -> ((List<?>) invocation.getArgument(0)).size());
     }
@@ -78,10 +78,17 @@ class LotteryDrawServiceTest {
         order.verify(mapper).lockAvailableSeats(LAYOUT);
         order.verify(mapper).markLost(LOTTERY, now);
         order.verify(mapper).markDrawn(LOTTERY, now);
-        verify(notifications).notifyAfterCommit(anyLong(), eq(NotificationType.LOTTERY_RESULT), eq("추첨에 당첨됐어요"),
-                anyString(), anyString());
-        verify(notifications).notifyAfterCommit(anyLong(), eq(NotificationType.LOTTERY_RESULT),
-                eq("아쉽게도 당첨되지 않았어요"), anyString(), anyString());
+        // 당첨·낙첨 알림은 응모자 수만큼이라 한 묶음으로 저장한다 (회원마다 트랜잭션을 따로 열지 않는다)
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<NotificationService.Notice>> notices =
+                org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(notifications).notifyAllAfterCommit(notices.capture());
+        verify(notifications, never()).notifyAfterCommit(anyLong(), any(), any(), any(), any());
+        assertThat(notices.getValue()).extracting(NotificationService.Notice::memberId).containsExactlyInAnyOrder(101L, 102L);
+        assertThat(notices.getValue()).extracting(NotificationService.Notice::title)
+                .containsExactlyInAnyOrder("추첨에 당첨됐어요", "아쉽게도 당첨되지 않았어요");
+        assertThat(notices.getValue()).allMatch(n -> NotificationType.LOTTERY_RESULT.equals(n.type()));
+        assertThat(notices.getValue()).allMatch(n -> n.body().startsWith("콘서트 2회차 ")); // [P][T] 어느 회차인지
     }
 
     @Test

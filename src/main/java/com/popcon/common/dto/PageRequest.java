@@ -8,6 +8,12 @@ public class PageRequest {
 
     public static final int DEFAULT_SIZE = 12;
     public static final int MAX_SIZE = 60;
+    /**
+     * 페이지 번호 상한. 크면 (page - 1) * size가 int를 넘어 음수 OFFSET(SQL 오류)이 되거나, DB가 앞쪽 행을 모두 읽고 버린다.
+     * 상한을 넘으면 상한 페이지로 보정한다 (빈 목록).
+     * TODO(확인 필요): 기능설계서에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int MAX_PAGE = 10_000;
 
     private int page = 1;
     private int size = DEFAULT_SIZE;
@@ -25,7 +31,7 @@ public class PageRequest {
     }
 
     public void setPage(int page) {
-        this.page = Math.max(page, 1);
+        this.page = Math.min(Math.max(page, 1), MAX_PAGE);
     }
 
     public int getSize() {

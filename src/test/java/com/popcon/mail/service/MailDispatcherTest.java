@@ -10,9 +10,24 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 
-import java.util.Properties;
+import com.popcon.mail.config.MailAsyncConfig;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
+import java.time.Duration;
+import java.util.List;
+import java.util.Properties;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -69,6 +84,38 @@ class MailDispatcherTest {
 
         verify(sender, never()).send(any(MimeMessage.class));
         verify(mapper, never()).markSent(any(), any());
+    }
+
+    /** 느린 SMTP가 스케줄러 스레드(선점 만료·대기실 입장과 공유)를 붙잡지 않는다 */
+    @Test
+    void 재시도는_호출한_스레드를_붙잡지_않고_앞_실행이_끝나기_전에는_겹쳐_돌지_않는다() throws Exception {
+        CountDownLatch sending = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        when(mapper.findRetryTargetIds(any(), anyInt())).thenReturn(List.of(1L));
+        when(mapper.findById(1L)).thenReturn(mail(MailOutbox.PENDING));
+        doAnswer(invocation -> {
+            sending.countDown();
+            release.await(5, TimeUnit.SECONDS);
+            return null;
+        }).when(sender).send(any(MimeMessage.class));
+
+        new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(TaskExecutionAutoConfiguration.class))
+                .withUserConfiguration(MailAsyncConfig.class, MailDispatcher.class)
+                .withBean(MailOutboxMapper.class, () -> mapper)
+                .withBean(JavaMailSender.class, () -> sender)
+                .withPropertyValues("spring.mail.username=popcon@example.test")
+                .run(context -> {
+                    MailDispatcher dispatcher = context.getBean(MailDispatcher.class);
+                    assertTimeoutPreemptively(Duration.ofSeconds(1), dispatcher::retryPending);
+                    assertThat(sending.await(5, TimeUnit.SECONDS)).isTrue();
+
+                    dispatcher.retryPending();
+                    verify(mapper, after(300).times(1)).findRetryTargetIds(any(), anyInt());
+
+                    release.countDown();
+                    verify(mapper, timeout(2000)).markSent(eq(1L), any());
+                });
     }
 
     private MailOutbox mail(String status) {

@@ -2,7 +2,7 @@ package com.popcon.stay.service;
 
 import com.popcon.stay.mapper.StayReservationMapper;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   ./gradlew test --tests '*StayInventoryConcurrency*'
  * 테스트용 숙소·객실·재고 행을 만들고 끝나면 지운다. 숙소 주인은 아무 회원 1명(member_id가 가장 작은 회원)을 쓴다.
  */
-@Disabled("실제 MySQL이 있어야 한다 (설명은 클래스 주석). 공유 원격 DB에서는 돌리지 않는다")
+@EnabledIfEnvironmentVariable(named = "POPCON_DB_INTEGRATION", matches = "true") // 로컬 DB에서만. 공유 원격 DB에서는 돌리지 않는다
 @SpringBootTest(properties = {
         "spring.rabbitmq.listener.simple.auto-startup=false",
         "spring.rabbitmq.listener.direct.auto-startup=false",

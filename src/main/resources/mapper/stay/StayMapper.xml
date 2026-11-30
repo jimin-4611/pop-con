@@ -201,7 +201,7 @@
           FROM event e
           LEFT JOIN venue v ON v.venue_id = e.venue_id
          WHERE e.event_id = #{eventId}
-           AND (<include refid="com.popcon.event.mapper.EventMapper.visibleCondition"/> OR e.status = 'ENDED')
+           AND <include refid="com.popcon.event.mapper.EventMapper.visibleOrEndedCondition"/>
     </select>
 
     <sql id="nearbyColumns">

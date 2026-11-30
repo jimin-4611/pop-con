@@ -7,6 +7,14 @@
         VALUES (#{memberId}, #{type}, #{title}, #{body}, #{linkUrl})
     </insert>
 
+    <insert id="insertAll" useGeneratedKeys="true" keyProperty="notificationId">
+        INSERT INTO notification (member_id, type, title, body, link_url)
+        VALUES
+        <foreach collection="list" item="n" separator=",">
+            (#{n.memberId}, #{n.type}, #{n.title}, #{n.body}, #{n.linkUrl})
+        </foreach>
+    </insert>
+
     <select id="findByMember" resultType="com.popcon.notification.domain.Notification">
         SELECT notification_id, member_id, type, title, body, link_url, read_at, created_at
           FROM notification

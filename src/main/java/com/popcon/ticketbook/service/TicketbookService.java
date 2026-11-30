@@ -159,7 +159,7 @@ public class TicketbookService {
                 row.venueName(), row.regionName(), row.showStartsAt(), row.ticketCount(), row.seatNames(),
                 row.totalPrice(), status, checkedIn, viewedAt,
                 record == null ? null : record.rating(), record == null ? null : record.memo(),
-                isRecordEditable(row.firstUsedAt(), row.showStartsAt(), now));
+                isRecordEditable(row.firstUsedAt(), row.showStartsAt(), now), row.roundNo());
     }
 
     /** 입장했거나 공연이 시작됐으면 메모를 남길 수 있다 */

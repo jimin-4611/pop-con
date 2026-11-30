@@ -90,6 +90,6 @@ class RecapCalculatorTest {
     static Entry entry(long eventId, String category, String venue, String region, LocalDateTime startsAt,
                        int tickets, long price, Integer rating, EntryStatus status) {
         return new Entry(eventId, "행사" + eventId, category, null, null, venue, region, startsAt, tickets,
-                "A1", price, status, false, startsAt, rating, null, status == EntryStatus.VIEWED);
+                "A1", price, status, false, startsAt, rating, null, status == EntryStatus.VIEWED, null);
     }
 }

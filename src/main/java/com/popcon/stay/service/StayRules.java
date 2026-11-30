@@ -1,13 +1,11 @@
 package com.popcon.stay.service;
 
 import com.popcon.common.constant.Policy;
+import com.popcon.upload.domain.ImageUrls;
 import org.springframework.http.HttpStatus;
 
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.Locale;
 import java.util.Set;
 
 /** [B] 입력값 검사와 날짜 규칙 */
@@ -39,21 +37,11 @@ final class StayRules {
         return value;
     }
 
-    /** 사진 주소: http/https만 (화면 img src로 그대로 쓰인다) */
+    /** 사진 주소: http(s) 주소 또는 우리 업로드 경로 (화면 img src로 그대로 쓰인다) */
     static String imageUrl(String value) {
         String url = optionalText(value, URL_MAX, "사진 주소");
         if (url == null) return null;
-        boolean ok = url.chars().noneMatch(c -> c < 0x20 || c == 0x7f || c == ' ');
-        if (ok) {
-            try {
-                URI uri = new URI(url);
-                String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-                ok = (scheme.equals("http") || scheme.equals("https")) && uri.getHost() != null;
-            } catch (URISyntaxException e) {
-                ok = false;
-            }
-        }
-        if (!ok) throw bad("사진 주소는 http:// 또는 https:// 로 시작해야 해요.");
+        if (!ImageUrls.isAllowed(url)) throw bad("사진 주소는 http:// 또는 https:// 주소이거나 직접 올린 사진이어야 해요.");
         return url;
     }
 

@@ -26,7 +26,7 @@ public final class LotteryDtos {
     public record MyEntry(long entryId, long lotteryId, long eventId, long ticketingId, String title, String venue,
                           LocalDateTime showStartsAt, int qty, List<Integer> prices, String status,
                           LocalDateTime drawAt, LocalDateTime payDeadlineAt, LocalDateTime createdAt,
-                          List<WinSeat> seats) {}
+                          List<WinSeat> seats, Integer roundNo) {}
 
     public record WinSeat(long winSeatId, long seatId, String seatName, int price, String status, Long reservationId) {}
 
@@ -41,5 +41,5 @@ public final class LotteryDtos {
                                    LocalDateTime opensAt, LocalDateTime closesAt, LocalDateTime showStartsAt,
                                    int maxPerMember, Long lotteryId, LocalDateTime entryOpensAt,
                                    LocalDateTime entryClosesAt, LocalDateTime drawAt, Integer maxQty,
-                                   String phase, int entryCount, boolean editable) {}
+                                   String phase, int entryCount, boolean editable, Integer roundNo) {}
 }

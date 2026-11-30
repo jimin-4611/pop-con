@@ -10,7 +10,8 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface NotificationLookupMapper {
 
-    record EventBrief(long eventId, String title, Long ownerMemberId) {}
+    /** roundNo: [P][T] 회차로 나눠 파는 행사의 회차 번호 (회차가 없으면 null) */
+    record EventBrief(long eventId, String title, Long ownerMemberId, Integer roundNo) {}
 
     /** 상태와 관계없이 행사 한 건. 없으면 null */
     EventBrief findEventBrief(@Param("eventId") long eventId);

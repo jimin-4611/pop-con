@@ -40,6 +40,8 @@ public class NotificationService {
     static final int TITLE_MAX = 100;
     static final int BODY_MAX = 500;
     static final int LINK_MAX = 300;
+    /** 여러 행 INSERT 한 문장에 넣는 알림 수 */
+    static final int INSERT_CHUNK = 500;
 
     private final NotificationMapper mapper;
     private final TransactionTemplate newTransaction;
@@ -81,6 +83,36 @@ public class NotificationService {
         }
     }
 
+    /** 여러 회원에게 보낼 알림 한 건 ({@link #notifyAllAfterCommit}) */
+    public record Notice(long memberId, String type, String title, String body, String linkUrl) {}
+
+    /**
+     * 여러 회원에게 한꺼번에 알림을 남긴다 (추첨 결과, 펀딩 후원자 전체 등). 저장 시점은 {@link #notifyAfterCommit}과 같다.
+     * 회원마다 트랜잭션·INSERT를 따로 하지 않고, 커밋 뒤 새 트랜잭션 하나에서 {@link #INSERT_CHUNK}행씩 여러 행 INSERT 한다.
+     * 받는 사람이 수천 명이어도 커밋 뒤 작업(스케줄러·요청 스레드)이 오래 붙잡히지 않게 하려는 것이다.
+     *
+     * @throws IllegalArgumentException 값이 잘못된 알림이 하나라도 있으면 (호출 쪽 버그, 아무것도 저장하지 않는다)
+     */
+    public void notifyAllAfterCommit(List<Notice> notices) {
+        if (notices.isEmpty()) return;
+        List<Notification> rows = notices.stream()
+                .map(n -> build(n.memberId(), n.type(), n.title(), n.body(), n.linkUrl())).toList();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    try {
+                        saveAll(rows);
+                    } catch (RuntimeException e) {
+                        log.error("[N] 커밋 후 알림 묶음 저장 실패 count={} type={}", rows.size(), rows.getFirst().getType(), e);
+                    }
+                }
+            });
+        } else {
+            saveAll(rows);
+        }
+    }
+
     /** 최신순 알림 목록 (공통 페이징) */
     public PageResponse<Notification> findPage(long memberId, PageRequest page) {
         List<Notification> rows = mapper.findByMember(memberId, page);
@@ -108,6 +140,20 @@ public class NotificationService {
         if (notification.getNotificationId() != null) {
             events.publishEvent(new NotificationCreatedEvent(notification.getNotificationId(),
                     notification.getMemberId(), notification.getType()));
+        }
+    }
+
+    private void saveAll(List<Notification> rows) {
+        newTransaction.executeWithoutResult(status -> {
+            for (int from = 0; from < rows.size(); from += INSERT_CHUNK) {
+                mapper.insertAll(rows.subList(from, Math.min(from + INSERT_CHUNK, rows.size())));
+            }
+        });
+        for (Notification notification : rows) {
+            if (notification.getNotificationId() != null) {
+                events.publishEvent(new NotificationCreatedEvent(notification.getNotificationId(),
+                        notification.getMemberId(), notification.getType()));
+            }
         }
     }
 

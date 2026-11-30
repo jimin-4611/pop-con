@@ -30,6 +30,9 @@ out/
 *.tsbuildinfo
 node_modules/
 
+# [공통] 이미지 업로드 로컬 저장 폴더 (popcon.upload.dir 기본값)
+/uploads/
+
 # 로그·OS 파일
 *.log
 .DS_Store

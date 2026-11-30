@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Gift, Loader2, QrCode, Send, Ticket, Undo2 } from 'lucide-react';
+import { Gift, Loader2, QrCode, Send, Ticket, TicketCheck, Undo2 } from 'lucide-react';
 import {
   acceptTransfer, cancelReservation, checkoutTransfer, createTransfer, fetchIncomingTransfers, fetchMyReservations,
-  fetchTransfer, formatServerTime, transferAction, won, type Page, type ReservationSeat, type ReservationSummary,
+  fetchTransfer, formatServerTime, showTimeLabel, transferAction, won, type Page, type ReservationSeat, type ReservationSummary,
   type TransferView,
 } from '../api/myTicketing';
 import { isPaymentWindowClosed, openTossPayment } from '../api/payment';
+import { cancelEntryPurchase, fetchMyEntryPurchases, formatScheduleTime, type EntryHold } from '../api/entryTickets';
 import { Pagination } from './Pagination';
 import { TicketQrModal } from './TicketQrModal';
 import { transferToWaitlist } from '../api/waitlist';
+import { POLL_REQUEST_TIMEOUT_MS, startPolling } from '../utils/poll';
 
-/** [T-09] 예매 내역, [T-10] 취소, [T-16] 모바일 티켓, [T-21] 양도 보내기·받기 */
+/** [T-09] 예매 내역, [T-10] 취소, [T-16] 모바일 티켓, [T-21] 양도 보내기·받기, [P] 입장권 구매 내역·취소 */
 
 const errorText = (e: unknown) => e instanceof Error ? e.message : '요청을 처리하지 못했어요.';
+/** 환불·양도 결제 진행 중 다시 읽는 간격과 최대 횟수 (약 5분, 그 뒤엔 새로고침으로 확인) */
+const BUSY_REFRESH_MS = 3000;
+const BUSY_REFRESH_LIMIT = 100;
 const refundReason = { CANCEL: '취소 환불', TRANSFER: '양도 성사 환불', TRANSFER_VOID: '양도 결제 환불' } as const;
 
 function seatState(seat: ReservationSeat) {
@@ -33,27 +38,41 @@ export function MyTicketsPage() {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Page<ReservationSummary> | null>(null);
   const [incoming, setIncoming] = useState<TransferView[]>([]);
+  const [entries, setEntries] = useState<EntryHold[] | null>(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const [qrTicketId, setQrTicketId] = useState<number>();
   const refresh = useCallback(() => setReload(value => value + 1), []);
 
+  const load = useCallback((signal: AbortSignal) =>
+    // 입장권 구매 목록은 좌석 예매와 따로 읽어, 한쪽이 실패해도 다른 쪽은 보여 준다
+    Promise.all([
+      Promise.all([fetchMyReservations(page, signal), fetchIncomingTransfers(signal)])
+        .then(([reservations, transfers]) => { setData(reservations); setIncoming(transfers); }),
+      fetchMyEntryPurchases(signal).then(setEntries),
+    ]).then(() => setError('')), [page]);
+
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([fetchMyReservations(page, controller.signal), fetchIncomingTransfers(controller.signal)])
-      .then(([reservations, transfers]) => { setData(reservations); setIncoming(transfers); setError(''); })
-      .catch(e => { if (!controller.signal.aborted) setError(errorText(e)); });
+    load(controller.signal).catch(e => { if (!controller.signal.aborted) setError(errorText(e)); });
     return () => controller.abort();
-  }, [page, reload]);
+  }, [load, reload]);
 
-  // 환불·양도 결제가 진행 중이면 몇 초마다 다시 읽는다
+  // 환불·양도 결제가 진행 중이면 몇 초마다 다시 읽는다. 받은 양도의 결제 확인도 여기서 한 번에 한다
+  // (앞 요청이 끝난 뒤 다음 요청, 숨긴 탭은 쉼, 오래 걸리면 멈춤)
   const busy = data?.content.some(r => r.refunds.some(f => f.status === 'REQUESTED')
-    || r.seats.some(s => s.transferStatus === 'PAYING')) || incoming.some(t => t.status === 'PAYING');
+    || r.seats.some(s => s.transferStatus === 'PAYING')) || incoming.some(t => t.status === 'PAYING')
+    || entries?.some(e => e.refundStatus === 'REQUESTED');
   useEffect(() => {
     if (!busy) return;
-    const timer = setInterval(refresh, 3000);
-    return () => clearInterval(timer);
-  }, [busy, refresh]);
+    return startPolling({
+      immediate: false,
+      delayMs: BUSY_REFRESH_MS,
+      maxAttempts: BUSY_REFRESH_LIMIT,
+      timeoutMs: POLL_REQUEST_TIMEOUT_MS,
+      run: signal => load(signal),
+    });
+  }, [busy, load]);
 
   return (
     <article className="space-y-6 pb-10">
@@ -78,6 +97,13 @@ export function MyTicketsPage() {
             <ReservationCard key={reservation.reservationId} reservation={reservation} onChanged={refresh} onShowQr={setQrTicketId} />
           ))}
         {data && <Pagination page={data.page} totalPages={data.totalPages} onChange={setPage} />}
+      </section>
+
+      <section id="entry-purchases" aria-labelledby="entry-purchases-title" className="space-y-3">
+        <h2 id="entry-purchases-title" className="flex items-center gap-2 text-base font-bold"><TicketCheck size={18} /> 입장권</h2>
+        {!entries ? <p role="status" className="text-sm text-stone-600">불러오는 중…</p>
+          : entries.length === 0 ? <p className="rounded-xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-600">구매한 입장권이 없어요.</p>
+          : entries.map(purchase => <EntryPurchaseCard key={purchase.holdId} purchase={purchase} onChanged={refresh} />)}
       </section>
 
       {qrTicketId !== undefined && <TicketQrModal ticketId={qrTicketId} onClose={() => { setQrTicketId(undefined); refresh(); }} />}
@@ -127,7 +153,7 @@ function ReservationCard({ reservation, onChanged, onShowQr }: {
         <div className="min-w-0">
           <p className="text-xs font-semibold text-stone-500">예매 번호 {reservation.reservationNo}</p>
           <h3 className="break-words text-base font-bold">{reservation.eventTitle}</h3>
-          <p className="text-sm text-stone-600">{formatServerTime(reservation.showStartsAt)} · {reservation.venue ?? '장소 미정'}</p>
+          <p className="text-sm text-stone-600">{showTimeLabel(reservation.showStartsAt, reservation.roundNo)} · {reservation.venue ?? '장소 미정'}</p>
         </div>
         <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${reservation.status === 'CONFIRMED' ? 'bg-emerald-100 text-emerald-900' : 'bg-stone-100 text-stone-600'}`}>
           {reservation.status === 'CONFIRMED' ? '예매 확정' : '취소·양도 완료'}
@@ -236,6 +262,71 @@ ${won(seat.unitPrice)}이 전액 환불되고 티켓은 무효가 돼요. 되돌
   );
 }
 
+const ENTRY_STATUS: Record<EntryHold['status'], { text: string; tone: string }> = {
+  HOLD: { text: '결제 대기', tone: 'bg-amber-100 text-amber-900' },
+  CONFIRMED: { text: '구매 확정', tone: 'bg-emerald-100 text-emerald-900' },
+  CANCELLED: { text: '취소됨', tone: 'bg-stone-100 text-stone-600' },
+  RELEASED: { text: '취소됨', tone: 'bg-stone-100 text-stone-600' },
+  EXPIRED: { text: '시간 초과', tone: 'bg-stone-100 text-stone-600' },
+};
+
+/** [P] 입장권 구매 한 건. 확정 구매는 입장 24시간 전까지 통째로 취소하고, 결제 금액은 전액 환불된다 */
+function EntryPurchaseCard({ purchase, onChanged }: { purchase: EntryHold; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const status = ENTRY_STATUS[purchase.status];
+
+  async function cancel() {
+    const refund = purchase.refundAmount > 0
+      ? `결제 금액 ${won(purchase.refundAmount)}이 전액 환불돼요.`
+      : '결제한 금액이 없어 환불은 없어요.';
+    if (!window.confirm(`${purchase.eventTitle} · ${purchase.typeName} ${purchase.qty}매를 취소할까요?\n${refund} 취소는 되돌릴 수 없어요.`)) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await cancelEntryPurchase(purchase.holdId);
+      setMessage(result.refundAmount > 0 ? `취소했어요. ${won(result.refundAmount)} 환불 처리 중이에요.` : '취소했어요.');
+      onChanged();
+    } catch (e) {
+      setMessage(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2 rounded-xl border border-stone-200 bg-white p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="break-words text-base font-bold">{purchase.eventTitle}</h3>
+          <p className="text-sm text-stone-600">
+            {purchase.scheduleStartsAt ? formatScheduleTime(purchase.scheduleStartsAt) : '운영 기간 중 입장'} · {purchase.typeName} {purchase.qty}매 · {won(purchase.amount)}
+          </p>
+        </div>
+        <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${status.tone}`}>{status.text}</span>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
+        <span>
+          {purchase.status === 'HOLD' ? `${formatServerTime(purchase.expiresAt)}까지 결제하면 확정돼요.`
+            : purchase.cancelDeadline ? `취소 기한 ${formatServerTime(purchase.cancelDeadline)}` : ''}
+          {purchase.refundStatus && (
+            <span className={purchase.refundStatus === 'DONE' ? 'text-emerald-700' : 'text-amber-700'}>
+              {' '}· 환불 {won(purchase.refundAmount)} {purchase.refundStatus === 'DONE' ? '완료' : '처리 중'}
+            </span>
+          )}
+        </span>
+        {purchase.cancellable && (
+          <button type="button" disabled={busy} onClick={cancel}
+            className="cursor-pointer rounded-lg border border-rose-300 px-3 py-1.5 text-sm font-semibold text-rose-800 hover:bg-rose-50 disabled:cursor-default disabled:opacity-50">
+            {busy ? <Loader2 size={14} className="inline animate-spin" /> : null} 구매 취소
+          </button>
+        )}
+      </div>
+      {message && <p role="status" className="text-sm text-stone-800">{message}</p>}
+    </div>
+  );
+}
+
 /** 받은 양도: 수락 = 정가 결제. 결제가 끝나면(양도 성사) 내 예매 내역에 새 티켓이 생긴다 */
 function IncomingTransfer({ transfer, onDone }: { transfer: TransferView; onDone: () => void }) {
   const [state, setState] = useState(transfer);
@@ -243,25 +334,15 @@ function IncomingTransfer({ transfer, onDone }: { transfer: TransferView; onDone
   const [message, setMessage] = useState('');
   const paying = state.status === 'PAYING';
 
+  // 결제 중 상태 확인은 부모(MyTicketsPage)가 목록을 다시 읽으며 한다. 결제가 끝나 바뀌면 안내한다
+  const [previousStatus, setPreviousStatus] = useState(transfer.status);
   useEffect(() => setState(transfer), [transfer]);
-
-  // 결제 중이면 성사될 때까지 상태를 확인
-  useEffect(() => {
-    if (!paying) return;
-    const timer = setInterval(async () => {
-      try {
-        const latest = await fetchTransfer(state.transferId);
-        setState(latest);
-        if (latest.status !== 'PAYING') {
-          setMessage(latest.status === 'COMPLETED' ? '양도받았어요. 예매 내역에서 티켓을 확인하세요.' : '양도가 성사되지 않았어요.');
-          onDone();
-        }
-      } catch {
-        // 다음 주기에 다시 확인
-      }
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [paying, state.transferId, onDone]);
+  if (previousStatus !== transfer.status) {
+    setPreviousStatus(transfer.status);
+    if (previousStatus === 'PAYING') {
+      setMessage(transfer.status === 'COMPLETED' ? '양도받았어요. 예매 내역에서 티켓을 확인하세요.' : '양도가 성사되지 않았어요.');
+    }
+  }
 
   async function act(action: 'accept' | 'decline') {
     if (action === 'accept' && !window.confirm(`${state.seatName} 좌석을 ${won(state.price)}에 결제하고 양도받을까요? (테스트 결제)`)) return;
@@ -277,8 +358,12 @@ function IncomingTransfer({ transfer, onDone }: { transfer: TransferView; onDone
       // [T-21] 결제 준비 → 토스면 결제창(이 페이지로 돌아와 PaymentReturnDialog가 승인), 모의 PG면 바로 승인
       const checkout = await checkoutTransfer(state.transferId);
       if (checkout.paymentStatus) setState(await fetchTransfer(state.transferId));
-      else if (checkout.provider === 'TOSS') await openTossPayment(checkout, 'transfer', state.transferId);
-      else setState(await acceptTransfer(state.transferId));
+      else if (checkout.provider === 'TOSS') {
+        await openTossPayment(checkout, 'transfer', state.transferId);
+        return;
+      } else setState(await acceptTransfer(state.transferId));
+      // 결제 중이 되면 부모 목록이 다시 읽으며 성사를 확인한다
+      onDone();
     } catch (e) {
       // 결제창을 닫았으면 화면은 수락 전으로 둔다 (서버의 결제 없는 수락 상태는 다시 수락하면 이어지고, 시간이 지나면 되돌아간다)
       if (isPaymentWindowClosed(e)) setMessage('결제를 취소했어요. 기한 안에 다시 수락할 수 있어요.');
@@ -295,7 +380,7 @@ function IncomingTransfer({ transfer, onDone }: { transfer: TransferView; onDone
     <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4">
       <p className="text-sm"><strong>{state.senderNickname}</strong>님이 티켓을 양도하려고 해요.</p>
       <p className="break-words font-bold">{state.eventTitle} · {state.seatName}</p>
-      <p className="text-sm text-stone-700">{formatServerTime(state.showStartsAt)} · 양도가 {won(state.price)} · {formatServerTime(state.expiresAt)}까지 수락</p>
+      <p className="text-sm text-stone-700">{showTimeLabel(state.showStartsAt, state.roundNo)} · 양도가 {won(state.price)} · {formatServerTime(state.expiresAt)}까지 수락</p>
       {paying ? (
         <p role="status" className="flex items-center gap-2 text-sm font-semibold"><Loader2 size={16} className="animate-spin" /> 결제 승인과 양도 처리 중…</p>
       ) : state.status === 'PENDING' && (

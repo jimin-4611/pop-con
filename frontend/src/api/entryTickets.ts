@@ -35,6 +35,8 @@ export interface BookableOnDate {
   ticketingId: number;
   scheduleId: number | null;
   startsAt: string | null;
+  /** [P][T] 지정석 회차 번호 (eventId·title은 대표 행사, ticketingId는 그 회차) */
+  roundNo: number | null;
 }
 
 export function fetchBookableOn(date: string, signal?: AbortSignal): Promise<BookableOnDate[]> {
@@ -59,8 +61,6 @@ export interface EntryTicketType {
 
 export interface EntryTickets {
   serverNow: string;
-  /** 테스트 환경 결제 건너뛰기가 켜져 있어 유료 입장권도 바로 확정할 수 있다 */
-  paymentReady: boolean;
   types: EntryTicketType[];
 }
 
@@ -76,7 +76,16 @@ export interface EntryHold {
   status: 'HOLD' | 'CONFIRMED' | 'RELEASED' | 'EXPIRED' | 'CANCELLED';
   /** 서버 시각 기준 선점 만료 (화면 카운트다운 기준) */
   expiresAt: string;
+  /** 결제 없이 바로 확정할 수 있는지 (무료 입장권). 유료는 결제(OrderPaymentPanel)로 확정한다 */
   confirmable: boolean;
+  /** 지금 취소할 수 있는지 (확정 구매, 취소 기한 전) */
+  cancellable: boolean;
+  /** 취소 기한 (입장 24시간 전). 확정·취소된 구매만 */
+  cancelDeadline: string | null;
+  /** 취소하면(했으면) 돌려받는 금액. 무료·결제 없이 확정한 구매는 0 */
+  refundAmount: number;
+  /** 환불 요청 상태. 환불이 없으면 null */
+  refundStatus: 'REQUESTED' | 'DONE' | null;
 }
 
 export function fetchEntryTickets(eventId: number, signal?: AbortSignal): Promise<EntryTickets> {
@@ -87,12 +96,23 @@ export function holdEntryTicket(ticketTypeId: number, qty: number): Promise<Entr
   return apiFetch<EntryHold>('/api/booking/entry/holds', { method: 'POST', body: JSON.stringify({ ticketTypeId, qty }) });
 }
 
+/** 무료 입장권 확정 */
 export function confirmEntryHold(holdId: number): Promise<EntryHold> {
   return apiFetch<EntryHold>(`/api/booking/entry/holds/${holdId}/confirm`, { method: 'POST' });
 }
 
 export function releaseEntryHold(holdId: number): Promise<void> {
   return apiFetch<void>(`/api/booking/entry/holds/${holdId}`, { method: 'DELETE' });
+}
+
+/** [P] 내 입장권 구매 (결제 대기·확정·취소), 최근 순 */
+export function fetchMyEntryPurchases(signal?: AbortSignal): Promise<EntryHold[]> {
+  return apiFetch<EntryHold[]>('/api/my/entry-purchases', { signal });
+}
+
+/** [P] 확정 구매 취소 (구매 단위). 결제한 구매는 전액 환불된다 */
+export function cancelEntryPurchase(holdId: number): Promise<EntryHold> {
+  return apiFetch<EntryHold>(`/api/my/entry-purchases/${holdId}/cancel`, { method: 'POST' });
 }
 
 /** [P] 일반예매(인원 예약) 등록 */

@@ -6,9 +6,10 @@
     <sql id="saleTicketing">
         SELECT t.ticketing_id, t.event_id, t.seat_layout_id AS layout_id, e.title, e.status AS event_status,
                t.booking_opens_at AS opens_at, t.booking_closes_at AS closes_at, t.max_per_member, e.owner_member_id,
-               COALESCE(t.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at
+               COALESCE(t.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at, es.round_no
           FROM ticketing t
           JOIN event e ON e.event_id = t.event_id
+          LEFT JOIN event_schedule es ON es.ticketing_id = t.ticketing_id
     </sql>
 
     <select id="findTicketing" resultType="com.popcon.waitlist.mapper.WaitlistMapper$SaleTicketing">
@@ -240,10 +241,11 @@
     <select id="findMine" resultType="com.popcon.waitlist.mapper.WaitlistMapper$MyWaitlistRow">
         SELECT w.waitlist_id, w.event_id, t.ticketing_id, e.title, v.name AS venue,
                COALESCE(t.show_starts_at, TIMESTAMP(e.start_date)) AS show_starts_at,
-               w.qty, w.status, w.created_at, w.closed_at
+               w.qty, w.status, w.created_at, w.closed_at, es.round_no
           FROM waitlist w
           JOIN event e ON e.event_id = w.event_id
           JOIN ticketing t ON t.event_id = w.event_id
+          LEFT JOIN event_schedule es ON es.ticketing_id = t.ticketing_id
           LEFT JOIN venue v ON v.venue_id = e.venue_id
          WHERE w.member_id = #{memberId}
          ORDER BY (w.status IN ('WAITING', 'OFFERED')) DESC, w.waitlist_id DESC
@@ -260,8 +262,10 @@
          ORDER BY o.waitlist_id, o.seat_id, o.offer_id
     </select>
 
+    <!-- [W-04] 잠금 읽기로 최신 커밋 값을 본다. 일반 SELECT는 트랜잭션 첫 조회 때의 스냅샷(REPEATABLE READ)을 읽어,
+         동시 구매에서 먼저 커밋된 예매를 못 보고 예매를 또 만들었다 (WaitlistOfferConcurrencyIntegrationTest) -->
     <select id="findReservationStatus" resultType="string">
-        SELECT status FROM reservation WHERE reservation_id = #{reservationId}
+        SELECT status FROM reservation WHERE reservation_id = #{reservationId} FOR UPDATE
     </select>
 
     <select id="findLotteryStatus" resultType="string">

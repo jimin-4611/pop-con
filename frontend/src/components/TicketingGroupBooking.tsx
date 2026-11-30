@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { CheckCircle2, Clock, Copy, CreditCard, Crown, Loader2, LogOut, Share2, Users, XCircle } from 'lucide-react';
 import type { TicketingLayout } from '../api/ticketing';
 import { ApiError } from '../api/http';
@@ -12,6 +12,8 @@ import {
 import { isPaymentWindowClosed, openTossPayment } from '../api/payment';
 import { formatSeatPrice } from './ticketingSeat';
 import { TicketingLayoutInfo } from './TicketingLayoutInfo';
+import { POLL_REQUEST_TIMEOUT_MS, startPolling } from '../utils/poll';
+import { nextUnavailable } from '../utils/seatStatus';
 
 /**
  * [T-20] 그룹 예매 방. 방장이 만들고 초대 링크로 모인 뒤(최대 4명), 방장이 대기실(T-18)을 거쳐 인원수만큼 붙은 좌석을 고르면
@@ -53,7 +55,6 @@ export function TicketingGroupBooking({ ticketingId, layout, inviteCode, admitte
   const [message, setMessage] = useState('');
   const [loadError, setLoadError] = useState('');
   const [deadline, setDeadline] = useState<number | null>(null);
-  const [now, setNow] = useState(Date.now());
 
   const applyGroup = useCallback((next: GroupView | null | undefined) => {
     setGroup(next ?? null);
@@ -90,20 +91,15 @@ export function TicketingGroupBooking({ ticketingId, layout, inviteCode, admitte
   const live = group ? activeStatuses.includes(group.status) && group.myStatus !== 'LEFT' : false;
   useEffect(() => {
     if (!groupId || !live) return;
-    const controller = new AbortController();
-    const timer = setInterval(() => {
-      fetchGroupBooking(groupId, controller.signal).then(applyGroup).catch(() => undefined);
-    }, ROOM_POLL_MS);
-    return () => { controller.abort(); clearInterval(timer); };
+    return startPolling({
+      immediate: false,
+      delayMs: ROOM_POLL_MS,
+      timeoutMs: POLL_REQUEST_TIMEOUT_MS,
+      run: signal => fetchGroupBooking(groupId, signal).then(applyGroup),
+    });
   }, [groupId, live, applyGroup]);
 
-  useEffect(() => {
-    if (!live) return;
-    const timer = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(timer);
-  }, [live]);
-
-  async function run(action: () => Promise<GroupView | null>) {
+  const run = useCallback(async (action: () => Promise<GroupView | null>) => {
     setBusy(true);
     setMessage('');
     try {
@@ -114,7 +110,12 @@ export function TicketingGroupBooking({ ticketingId, layout, inviteCode, admitte
     } finally {
       setBusy(false);
     }
-  }
+  }, [applyGroup, onRequestAdmission]);
+
+  // 좌석 배치도(memo)에 넘기는 함수는 방 정보를 다시 받아도 그대로 둔다
+  const selectSeats = useCallback((seatIds: number[]) => {
+    if (groupId) void run(() => selectGroupSeats(groupId, seatIds));
+  }, [groupId, run]);
 
   if (group === undefined) {
     return <p role="status" className="text-sm text-stone-600">그룹 예매 정보를 불러오는 중…</p>;
@@ -148,7 +149,6 @@ export function TicketingGroupBooking({ ticketingId, layout, inviteCode, admitte
   }
 
   const finished = !activeStatuses.includes(group.status);
-  const remaining = deadline === null ? null : deadline - now;
   const joinedCount = group.members.filter(member => member.status === 'JOINED' || member.status === 'PAID').length;
 
   return (
@@ -156,11 +156,7 @@ export function TicketingGroupBooking({ ticketingId, layout, inviteCode, admitte
       <div className="space-y-4 rounded-xl border border-stone-200 bg-white p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="flex items-center gap-2 text-base font-bold"><Users size={18} /> 그룹 예매 {joinedCount}/{group.maxMembers}명</h2>
-          {live && remaining !== null && (
-            <p className={`flex items-center gap-1 text-sm font-semibold tabular-nums ${remaining < 60_000 ? 'text-rose-700' : 'text-stone-700'}`}>
-              <Clock size={14} /> 남은 시간 {formatRemaining(remaining)}
-            </p>
-          )}
+          {live && deadline !== null && <Countdown deadline={deadline} />}
         </div>
         <StatusLine group={group} />
         <MemberList group={group} />
@@ -169,8 +165,7 @@ export function TicketingGroupBooking({ ticketingId, layout, inviteCode, admitte
 
       {group.status === 'OPEN' && group.leader && (
         <LeaderSeatPicker group={group} ticketingId={ticketingId} layout={layout} admitted={admitted} busy={busy}
-          joinedCount={joinedCount} onRequestAdmission={onRequestAdmission}
-          onSelect={seatIds => run(() => selectGroupSeats(group.groupBookingId, seatIds))} />
+          joinedCount={joinedCount} onRequestAdmission={onRequestAdmission} onSelect={selectSeats} />
       )}
       {group.status === 'OPEN' && !group.leader && (
         <p className="rounded-xl border border-stone-200 bg-white p-4 text-sm text-stone-600">
@@ -214,6 +209,21 @@ export function TicketingGroupBooking({ ticketingId, layout, inviteCode, admitte
         티켓팅 상세로
       </button>
     </section>
+  );
+}
+
+/** 남은 시간. 이 작은 부분만 자주 다시 그린다 (그룹 화면 전체·좌석 배치도는 다시 그리지 않게) */
+function Countdown({ deadline }: { deadline: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, []);
+  const remaining = deadline - now;
+  return (
+    <p className={`flex items-center gap-1 text-sm font-semibold tabular-nums ${remaining < 60_000 ? 'text-rose-700' : 'text-stone-700'}`}>
+      <Clock size={14} /> 남은 시간 {formatRemaining(remaining)}
+    </p>
   );
 }
 
@@ -337,19 +347,27 @@ function LeaderSeatPicker({ group, ticketingId, layout, admitted, busy, joinedCo
 
   useEffect(() => {
     if (!admitted || !enough) return;
-    const controller = new AbortController();
-    const load = () => fetchSeatStatuses(ticketingId, controller.signal).then(result => {
-      setSeatError('');
-      setUnavailable(new Set(result.filter(seat => seat.status !== 'AVAILABLE').map(seat => seat.seatId)));
-    }).catch(error => {
-      if (controller.signal.aborted) return;
-      setSeatError(errorMessage(error));
-      if (requiresReentry(error)) onRequestAdmission();
+    return startPolling({
+      delayMs: SEAT_REFRESH_MS,
+      timeoutMs: POLL_REQUEST_TIMEOUT_MS,
+      run: signal => fetchSeatStatuses(ticketingId, signal).then(result => {
+        setSeatError('');
+        setUnavailable(previous => nextUnavailable(previous, result));
+      }).catch(error => {
+        if (signal.aborted) return;
+        setSeatError(errorMessage(error));
+        if (requiresReentry(error)) onRequestAdmission();
+      }),
     });
-    load();
-    const timer = setInterval(load, SEAT_REFRESH_MS);
-    return () => { controller.abort(); clearInterval(timer); };
   }, [admitted, enough, ticketingId, onRequestAdmission]);
+
+  const selectionAction = useCallback((seats: { id: number }[]): ReactNode => (
+    <button type="button" disabled={busy || seats.length !== joinedCount} onClick={() => onSelect(seats.map(seat => seat.id))}
+      className={primaryButton}>
+      {busy && <Loader2 size={16} className="animate-spin" />}
+      {seats.length === joinedCount ? `${joinedCount}석 함께 선점하기` : `${joinedCount}석을 골라 주세요 (${seats.length}/${joinedCount})`}
+    </button>
+  ), [busy, joinedCount, onSelect]);
 
   if (!enough) {
     return <p className="rounded-xl border border-stone-200 bg-white p-4 text-sm text-stone-600">
@@ -372,13 +390,7 @@ function LeaderSeatPicker({ group, ticketingId, layout, admitted, busy, joinedCo
       </p>
       {seatError && <p role="alert" className="text-sm text-rose-800">{seatError}</p>}
       <TicketingLayoutInfo layout={layout} selectionLimit={joinedCount} unavailableSeatIds={unavailable}
-        selectionAction={seats => (
-          <button type="button" disabled={busy || seats.length !== joinedCount} onClick={() => onSelect(seats.map(seat => seat.id))}
-            className={primaryButton}>
-            {busy && <Loader2 size={16} className="animate-spin" />}
-            {seats.length === joinedCount ? `${joinedCount}석 함께 선점하기` : `${joinedCount}석을 골라 주세요 (${seats.length}/${joinedCount})`}
-          </button>
-        )} />
+        selectionAction={selectionAction} />
     </div>
   );
 }

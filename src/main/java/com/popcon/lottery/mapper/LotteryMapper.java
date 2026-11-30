@@ -1,5 +1,6 @@
 package com.popcon.lottery.mapper;
 
+import org.apache.ibatis.annotations.AutomapConstructor;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -32,16 +33,30 @@ public interface LotteryMapper {
 
     record MyEntryRow(long entryId, long lotteryId, long eventId, long ticketingId, String title, String venue,
                       LocalDateTime showStartsAt, int qty, String status, LocalDateTime drawAt,
-                      LocalDateTime payDeadlineAt, LocalDateTime createdAt) {}
+                      LocalDateTime payDeadlineAt, LocalDateTime createdAt, Integer roundNo) {}
 
     record WinSeatView(long winSeatId, long entryId, long seatId, String seatName, int price, String status,
                        Long reservationId) {}
 
-    /** 관계자·관리자 추첨 설정 화면의 티켓팅 한 줄 */
+    /** 관계자·관리자 추첨 설정 화면의 티켓팅 한 줄. roundNo: [P][T] 회차 (없으면 null) */
     record ManageRow(long ticketingId, long eventId, String title, String eventStatus, LocalDateTime opensAt,
                      LocalDateTime closesAt, LocalDateTime showStartsAt, int maxPerMember, Long ownerMemberId,
                      Long lotteryId, LocalDateTime entryOpensAt, LocalDateTime entryClosesAt, LocalDateTime drawAt,
-                     Integer maxQty, String lotteryStatus, int entryCount) {}
+                     Integer maxQty, String lotteryStatus, int entryCount, Integer roundNo) {
+
+        @AutomapConstructor
+        public ManageRow {
+        }
+
+        public ManageRow(long ticketingId, long eventId, String title, String eventStatus, LocalDateTime opensAt,
+                         LocalDateTime closesAt, LocalDateTime showStartsAt, int maxPerMember, Long ownerMemberId,
+                         Long lotteryId, LocalDateTime entryOpensAt, LocalDateTime entryClosesAt,
+                         LocalDateTime drawAt, Integer maxQty, String lotteryStatus, int entryCount) {
+            this(ticketingId, eventId, title, eventStatus, opensAt, closesAt, showStartsAt, maxPerMember,
+                    ownerMemberId, lotteryId, entryOpensAt, entryClosesAt, drawAt, maxQty, lotteryStatus, entryCount,
+                    null);
+        }
+    }
 
     final class NewLottery {
         public Long lotteryId;

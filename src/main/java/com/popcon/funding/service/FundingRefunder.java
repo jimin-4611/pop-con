@@ -5,6 +5,9 @@ import com.popcon.funding.mapper.FundingPledgeMapper;
 import com.popcon.funding.mapper.FundingPledgeMapper.Backer;
 import com.popcon.notification.domain.NotificationType;
 import com.popcon.notification.service.NotificationService;
+import com.popcon.orderpayment.domain.OrderPaymentType;
+import com.popcon.orderpayment.service.OrderPaymentLedger;
+import com.popcon.orderpayment.service.OrderPaymentLedger.RefundReason;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,17 +20,19 @@ import java.util.Map;
 /**
  * [F] 펀딩 실패·취소, 버스 운행 취소 때 결제 확정 후원을 REFUNDED로 바꾸고 후원자에게 알린다.
  * 호출하는 서비스 트랜잭션 안에서만 쓴다 (펀딩 행을 먼저 잠근 뒤). 알림은 커밋 후에 저장된다 (공통 규칙 9).
- * <p>TODO(확인 필요): 결제 서버에 FUNDING 주문 유형이 없어 실제 PG 환불(payment_refund)을 만들지 않고 상태만 바꾼다.
- * 결제 연동 뒤에는 여기서 payment_refund 행을 넣고 결제 서버 환불 처리기에 맡긴다.
+ * 결제 서버로 결제한 후원은 같은 트랜잭션에 전액 환불 요청(payment_refund FUNDING_FAIL)을 남기고, 결제 서버 환불 처리기가 PG에 취소한다.
  */
 @Service
 public class FundingRefunder {
     private final FundingPledgeMapper pledgeMapper;
     private final NotificationService notifications;
+    private final OrderPaymentLedger payments;
 
-    public FundingRefunder(FundingPledgeMapper pledgeMapper, NotificationService notifications) {
+    public FundingRefunder(FundingPledgeMapper pledgeMapper, NotificationService notifications,
+                           OrderPaymentLedger payments) {
         this.pledgeMapper = pledgeMapper;
         this.notifications = notifications;
+        this.payments = payments;
     }
 
     /** 펀딩의 결제 확정 후원 전부 환불. 환불한 건수 */
@@ -45,7 +50,9 @@ public class FundingRefunder {
 
     private int refund(FundingRow funding, List<Backer> backers, LocalDateTime now, String title, String bodyPrefix) {
         if (backers.isEmpty()) return 0;
-        int refunded = pledgeMapper.refundPledges(backers.stream().map(Backer::pledgeId).toList(), now);
+        List<Long> pledgeIds = backers.stream().map(Backer::pledgeId).toList();
+        int refunded = pledgeMapper.refundPledges(pledgeIds, now);
+        payments.requestRefund(OrderPaymentType.FUNDING, pledgeIds, RefundReason.FUNDING_FAIL);
         // 한 회원이 여러 건 후원했으면 알림은 한 번, 금액은 합쳐서
         Map<Long, Long> amountByMember = new LinkedHashMap<>();
         for (Backer backer : backers) amountByMember.merge(backer.memberId(), (long) backer.amount(), Long::sum);

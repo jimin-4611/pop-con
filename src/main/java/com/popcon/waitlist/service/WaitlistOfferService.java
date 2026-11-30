@@ -2,6 +2,7 @@ package com.popcon.waitlist.service;
 
 import com.popcon.common.constant.Policy;
 import com.popcon.notification.domain.NotificationType;
+import com.popcon.notification.service.EventLabel;
 import com.popcon.notification.service.NotificationService;
 import com.popcon.ticketing.dto.BookingDtos.HoldResponse;
 import com.popcon.ticketing.mapper.TicketingBookingMapper;
@@ -20,7 +21,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -124,7 +127,8 @@ public class WaitlistOfferService {
         if (!end(waitlist, peek, "EXPIRED", "EXPIRED", now)) return false;
         sanction.afterExpiry(waitlist.memberId(), now);
         notifications.notifyAfterCommit(waitlist.memberId(), NotificationType.WAITLIST_OFFER, "구매권이 만료됐어요",
-                "구매 시간(" + Policy.WAITLIST_OFFER_MINUTES + "분)이 지나 좌석이 다음 대기자에게 넘어갔어요.",
+                eventPrefix(waitlist.eventId())
+                        + "구매 시간(" + Policy.WAITLIST_OFFER_MINUTES + "분)이 지나 좌석이 다음 대기자에게 넘어갔어요.",
                 WaitlistLinks.MY_WAITLIST);
         log.info("[W-07] 구매권 만료 waitlistId={} memberId={}", waitlistId, waitlist.memberId());
         return true;
@@ -148,7 +152,8 @@ public class WaitlistOfferService {
             log.info("[W-01] 직접 예매로 대기 자동 취소 memberId={} eventId={} reservationId={}", memberId, eventId,
                     reservationId);
             notifications.notifyAfterCommit(memberId, NotificationType.WAITLIST_OFFER, "취소표 대기를 취소했어요",
-                    "같은 행사를 직접 예매해서 대기 신청이 자동으로 취소됐어요.", WaitlistLinks.MY_WAITLIST);
+                    eventPrefix(eventId) + "같은 행사를 직접 예매해서 대기 신청이 자동으로 취소됐어요.",
+                    WaitlistLinks.MY_WAITLIST);
         }
     }
 
@@ -156,16 +161,24 @@ public class WaitlistOfferService {
     @Transactional
     public int closeForSaleEnd(List<WaitlistRow> rows, LocalDateTime now) {
         int closed = 0;
+        Map<Long, String> prefixes = new HashMap<>();
         for (WaitlistRow row : rows) {
             if (mapper.updateStatus(row.waitlistId(), "WAITING", "CLOSED", now) == 0) continue;
             closed++;
             notifications.notifyAfterCommit(row.memberId(), NotificationType.WAITLIST_OFFER, "취소표 대기가 마감됐어요",
-                    "판매가 종료돼 대기 신청이 마감됐어요.", WaitlistLinks.MY_WAITLIST);
+                    prefixes.computeIfAbsent(row.eventId(), this::eventPrefix) + "판매가 종료돼 대기 신청이 마감됐어요.",
+                    WaitlistLinks.MY_WAITLIST);
         }
         return closed;
     }
 
     // ---- 내부 ----
+
+    /** [P][T] 알림 본문 앞의 "행사 n회차 · " (회차 행사면 어느 회차인지) */
+    private String eventPrefix(long eventId) {
+        SaleTicketing ticketing = mapper.findTicketingByEvent(eventId);
+        return ticketing == null ? "" : EventLabel.prefix(ticketing.title(), ticketing.roundNo());
+    }
 
     /**
      * 구매권을 끝내고 좌석을 반환한다. 좌석 → 구매권 순으로 잠근 뒤 다시 확인한다.

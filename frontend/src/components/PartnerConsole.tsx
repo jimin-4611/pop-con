@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { BadgeCheck, BedDouble, Building2, CalendarDays, CalendarPlus, Clock, HandCoins, IdCard, Plus, RefreshCw, ShoppingBag, Store, XCircle } from 'lucide-react';
+import { ArrowRight, BadgeCheck, BedDouble, Building2, CalendarDays, CalendarPlus, Clock, HandCoins, IdCard, RefreshCw, ShoppingBag, Store, Ticket, XCircle } from 'lucide-react';
 import { ApiError } from '../api/http';
 import { PartnerProfile, PartnerType, fetchPartnerProfile } from '../api/partner';
 import { CurrentUser } from '../types';
 import { formatPhone } from '../utils/phone';
 import { PartnerEventsPanel } from './PartnerEventsPanel';
+import { REGISTRATION_MODES, type RegistrationMode } from './registrationModel';
 
 import { LotteryManagePanel } from './LotteryManagePanel';
 import { PartnerFundingPanel } from './PartnerFundingPanel';
@@ -16,7 +17,7 @@ import { StayPartnerPanel } from './StayPartnerPanel';
  * 행사 등록은 '행사등록' 화면(EventRegistrationPage, /api/partner/ticketing)으로 보낸다.
  */
 
-type SectionId = 'profile' | 'events' | 'my-events' | 'fundings' | 'lottery' | 'seller' | 'stay';
+export type SectionId = 'profile' | 'events' | 'my-events' | 'fundings' | 'lottery' | 'seller' | 'stay';
 
 // [E-01][B-01] 판매 링크·숙소 메뉴는 그 유형을 승인받은 관계자에게만 보인다 (partnerType)
 const SECTIONS: { id: SectionId; label: string; icon: typeof Store; partnerType?: PartnerType }[] = [
@@ -36,6 +37,8 @@ const TYPE_INFO: Record<PartnerType, { label: string; opens: string; ready: bool
   SELLER: { label: '판매처', opens: '판매 링크 등록', ready: true, section: 'seller' },
 };
 
+const MODE_ICONS = { ticketing: Ticket, general: CalendarDays };
+
 function formatDate(value: string | null): string {
   return value ? value.replace('T', ' ').slice(0, 16) : '-';
 }
@@ -50,14 +53,18 @@ function Notice({ icon: Icon, title, children }: { icon: typeof Store; title: st
   );
 }
 
-export function PartnerConsole({ user, onOpenRegistration, onOpenEvent }: {
+export function PartnerConsole({ user, onOpenRegistration, onOpenEvent, onEditTicketing, initialSection = 'events' }: {
   user: CurrentUser | null;
-  onOpenRegistration: () => void;
+  /** [P] 예매 방식을 고르면 행사등록 화면의 첫 단계로 바로 연다. 없으면 방식 선택부터 */
+  onOpenRegistration: (mode?: RegistrationMode) => void;
+  /** [P-03] 등록한 지정석 티켓팅 수정 화면 열기 */
+  onEditTicketing?: (ticketingId: number) => void;
   /** [P] 내 행사 → 행사 상세. 화면 목록에 없으면 false */
   onOpenEvent?: (eventId: number) => boolean;
+  initialSection?: SectionId;
 }) {
   const isPartner = user?.role === 'organizer';
-  const [section, setSection] = useState<SectionId>('events');
+  const [section, setSection] = useState<SectionId>(initialSection);
   const [profile, setProfile] = useState<PartnerProfile | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -175,22 +182,34 @@ export function PartnerConsole({ user, onOpenRegistration, onOpenEvent }: {
 
           {section === 'events' && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-white border-2 border-stone-900 rounded-2xl p-4">
+              <div className="space-y-3 bg-white border-2 border-stone-900 rounded-2xl p-4">
                 <div className="min-w-0">
-                  <h2 className="text-sm font-black text-stone-900">행사 등록</h2>
+                  <h2 id="partner-registration-title" className="text-sm font-black text-stone-900">행사 등록</h2>
                   <p className="text-xs text-stone-500">
-                    기본 정보·장소·좌석 배치·티켓팅 설정을 입력하면 관리자 심사 후 공개됩니다.
+                    예매 방식을 고르면 바로 입력을 시작해요. 관리자 심사 후 공개됩니다.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={!canRegister}
-                  onClick={onOpenRegistration}
-                  className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 border-2 border-stone-900 text-sm font-black text-stone-950 cursor-pointer disabled:opacity-40 disabled:cursor-default"
-                >
-                  <Plus className="w-4 h-4" />
-                  새 행사 등록
-                </button>
+                <div role="group" aria-labelledby="partner-registration-title" className="grid gap-3 sm:grid-cols-2">
+                  {REGISTRATION_MODES.map(({ mode, label, hint }) => {
+                    const Icon = MODE_ICONS[mode];
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        disabled={!canRegister}
+                        onClick={() => onOpenRegistration(mode)}
+                        className="min-w-0 text-left rounded-2xl border-2 border-stone-200 bg-white p-4 enabled:hover:border-stone-900 cursor-pointer disabled:opacity-40 disabled:cursor-default focus-visible:outline-2 focus-visible:outline-amber-600"
+                      >
+                        <Icon className="mb-3 w-5 h-5 text-stone-500" />
+                        <span className="flex items-center justify-between gap-2 text-base font-black text-stone-900">
+                          {label}
+                          <ArrowRight className="w-4 h-4 flex-shrink-0" />
+                        </span>
+                        <span className="mt-1 block text-xs text-stone-500">{hint}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               {profile && !canRegister && (
                 <p className="text-xs font-bold text-stone-600 px-1">'행사 주최' 유형을 승인받은 계정만 행사를 등록할 수 있어요.</p>
@@ -199,7 +218,8 @@ export function PartnerConsole({ user, onOpenRegistration, onOpenEvent }: {
           )}
 
           {section === 'my-events' && (
-            <PartnerEventsPanel onOpenRegistration={onOpenRegistration} onOpenEvent={onOpenEvent} />
+            <PartnerEventsPanel onOpenRegistration={() => onOpenRegistration()} onOpenEvent={onOpenEvent}
+              onEditTicketing={onEditTicketing} />
           )}
 
           {section === 'lottery' && <LotteryManagePanel scope="partner" />}

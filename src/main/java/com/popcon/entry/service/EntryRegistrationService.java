@@ -8,11 +8,11 @@ import com.popcon.entry.dto.EntryRegistrationRequest;
 import com.popcon.entry.dto.EntryRegistrationRequest.Slot;
 import com.popcon.entry.mapper.EntryRegistrationMapper;
 import com.popcon.event.domain.Category;
+import com.popcon.upload.domain.ImageUrls;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -113,15 +113,8 @@ public class EntryRegistrationService {
             return null;
         }
         String poster = posterUrl.trim();
-        URI uri;
-        try {
-            uri = URI.create(poster);
-        } catch (IllegalArgumentException e) {
-            throw new EntryException(HttpStatus.BAD_REQUEST, "올바른 포스터 이미지 주소를 입력해 주세요.");
-        }
-        if (uri.getHost() == null || !("https".equalsIgnoreCase(uri.getScheme())
-                || "http".equalsIgnoreCase(uri.getScheme()))) {
-            throw new EntryException(HttpStatus.BAD_REQUEST, "포스터는 http 또는 https 주소를 입력해 주세요.");
+        if (!ImageUrls.isAllowed(poster)) {
+            throw new EntryException(HttpStatus.BAD_REQUEST, "포스터는 http 또는 https 주소를 입력하거나 이미지 파일을 올려 주세요.");
         }
         return poster;
     }

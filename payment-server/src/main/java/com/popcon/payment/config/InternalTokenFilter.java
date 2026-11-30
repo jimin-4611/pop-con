@@ -16,6 +16,8 @@ import java.security.MessageDigest;
 /**
  * [T-07] 내부 API(/internal/**) 호출 인증. 메인 앱과 같은 공유 비밀값(POPCON_INTERNAL_TOKEN)을 헤더로 받아야 통과한다.
  * 비밀값이 설정되지 않았으면 모든 내부 호출을 막는다 (실수로 열린 채 배포되지 않게).
+ * payment 프로필은 내부 API만 열려 있으므로 경로와 관계없이 모든 요청에 토큰을 요구한다.
+ * 경로 접두어로 거르면 /%69nternal/..., /internal;x=1/... 처럼 MVC는 같은 컨트롤러로 보내는 주소로 우회된다.
  * TODO(확인 필요): 운영 배포 시 mTLS 등 더 강한 방식이 필요한지 결정
  */
 @Component
@@ -28,11 +30,6 @@ public class InternalTokenFilter extends OncePerRequestFilter {
     public InternalTokenFilter(Environment env) {
         String token = env.getProperty("popcon.internal-token", "");
         this.expected = token.getBytes(StandardCharsets.UTF_8);
-    }
-
-    @Override
-    protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith("/internal/");
     }
 
     @Override

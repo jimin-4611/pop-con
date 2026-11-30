@@ -24,6 +24,8 @@ export interface TicketingReview {
   createdAt: string;
   approvedAt: string | null;
   rejectReason: string | null;
+  /** [P][T] 회차 수. 회차 없이 등록한 예전 공연은 0. 승인·반려는 모든 회차에 같이 적용된다 */
+  roundCount: number;
 }
 
 const base = '/api/admin/ticketing';

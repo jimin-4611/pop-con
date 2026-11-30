@@ -19,14 +19,16 @@ public class RegistrationLayout {
     private String name;
     private Integer gridColumns;
     private Integer gridRows;
+    private String editorDraft;
 
     protected RegistrationLayout() {}
 
-    public RegistrationLayout(Long ownerMemberId, String name, Integer gridColumns, Integer gridRows) {
+    public RegistrationLayout(Long ownerMemberId, String name, Integer gridColumns, Integer gridRows, String editorDraft) {
         this.ownerMemberId = ownerMemberId;
         this.name = name;
         this.gridColumns = gridColumns;
         this.gridRows = gridRows;
+        this.editorDraft = editorDraft;
     }
 
     public Long id() {

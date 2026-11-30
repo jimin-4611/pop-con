@@ -24,6 +24,7 @@ export interface MyLotteryEntry {
   title: string;
   venue: string | null;
   showStartsAt: string;
+  roundNo?: number | null;
   qty: number;
   /** 희망 순위 순서 */
   prices: number[];
@@ -92,6 +93,7 @@ export interface ManagedTicketing {
   opensAt: string;
   closesAt: string;
   showStartsAt: string;
+  roundNo?: number | null;
   maxPerMember: number;
   lotteryId: number | null;
   entryOpensAt: string | null;

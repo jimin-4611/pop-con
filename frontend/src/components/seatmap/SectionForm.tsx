@@ -1,0 +1,195 @@
+// [T-02] 구역 추가·수정 양식. 바깥 행사등록 <form> 안에 그려지므로 자체 form 요소를 쓰지 않는다.
+import { useId, useState } from 'react';
+import {
+  SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS, FLOOR_MAX_LENGTH, SECTION_NAME_MAX_LENGTH, SEAT_START_MAX,
+  isRowLabelStart, normalizeSeatStarts, rowLabel, sectionSize,
+  type FrontEdge, type Numbering, type RowAlign, type SeatGrade, type SectionShape,
+} from './model';
+import { ghostButton, inputClass, labelClass, primaryButton } from './styles';
+
+interface Props {
+  grades: SeatGrade[];
+  initial?: SectionShape;
+  submitLabel: string;
+  onSubmit(shape: SectionShape): void;
+  onCancel(): void;
+}
+
+const frontEdges: [FrontEdge, string][] = [['TOP', '위'], ['BOTTOM', '아래'], ['LEFT', '왼쪽'], ['RIGHT', '오른쪽']];
+const numberings: [Numbering, string][] = [['LTR', '왼쪽부터'], ['RTL', '오른쪽부터']];
+const aligns: [RowAlign, string][] = [['CENTER', '가운데'], ['LEFT', '왼쪽'], ['RIGHT', '오른쪽']];
+
+const splitList = (text: string) => text.split(/[\s,]+/).filter(Boolean);
+
+function parseRowList(text: string): number[] | string {
+  const parts = splitList(text);
+  if (!parts.length) return '열별 좌석 수를 쉼표로 나눠 적어 주세요. 예: 14, 14, 15';
+  const numbers = parts.map(Number);
+  if (numbers.some(n => !Number.isInteger(n) || n < 1 || n > SECTION_MAX_ROW_SEATS)) {
+    return `열마다 1~${SECTION_MAX_ROW_SEATS}석으로 적어 주세요.`;
+  }
+  if (numbers.length > SECTION_MAX_ROWS) return `열은 ${SECTION_MAX_ROWS}개까지 만들 수 있어요.`;
+  return numbers;
+}
+
+/** 비우거나 열보다 적게 적으면 뒤 열은 마지막 번호를 따른다 */
+function parseStartList(text: string, rows: number): number[] | string {
+  const numbers = splitList(text).map(Number);
+  if (numbers.some(n => !Number.isInteger(n) || n < 1 || n > SEAT_START_MAX)) {
+    return `첫 좌석 번호는 1~${SEAT_START_MAX}로 적어 주세요.`;
+  }
+  if (numbers.length > rows) return `열이 ${rows}개인데 첫 좌석 번호가 ${numbers.length}개예요.`;
+  return normalizeSeatStarts(numbers, rows);
+}
+
+/** 뒤쪽에서 반복되는 값은 하나만 남긴다. [5, 5, 3, 1, 1, 1] → "5, 5, 3, 1" */
+function compactStarts(starts: readonly number[]) {
+  let end = starts.length;
+  while (end > 1 && starts[end - 2] === starts[end - 1]) end -= 1;
+  return starts.slice(0, end).join(', ') || '1';
+}
+
+/** 미리보기 "4열~12열". 첫 열 이름이 틀리면 열 수만 */
+function rowRangeText(rows: number, start: string) {
+  if (!isRowLabelStart(start)) return `${rows}열`;
+  const first = `${rowLabel(0, start)}열`;
+  return rows === 1 ? first : `${first}~${rowLabel(rows - 1, start)}열`;
+}
+
+export function SectionForm({ grades, initial, submitLabel, onSubmit, onCancel }: Props) {
+  const uniform = !initial || initial.rowSeats.every(n => n === initial.rowSeats[0]);
+  const [floor, setFloor] = useState(initial?.floor ?? '');
+  const [name, setName] = useState(initial?.name ?? '');
+  const [mode, setMode] = useState<'same' | 'each'>(uniform ? 'same' : 'each');
+  const [rowCount, setRowCount] = useState(String(initial?.rowSeats.length ?? 10));
+  const [perRow, setPerRow] = useState(String(initial?.rowSeats[0] ?? 12));
+  const [rowList, setRowList] = useState(initial?.rowSeats.join(', ') ?? '');
+  const [startList, setStartList] = useState(initial ? compactStarts(initial.seatStarts) : '1');
+  const [firstRowLabel, setFirstRowLabel] = useState(initial?.firstRowLabel ?? '1');
+  const [frontEdge, setFrontEdge] = useState<FrontEdge>(initial?.frontEdge ?? 'TOP');
+  const [numbering, setNumbering] = useState<Numbering>(initial?.numbering ?? 'LTR');
+  const [align, setAlign] = useState<RowAlign>(initial?.align ?? 'CENTER');
+  const [gradeId, setGradeId] = useState(initial?.gradeId ?? grades[0]?.id ?? '');
+  const [touched, setTouched] = useState(false);
+  const radioName = useId();
+  const startsId = useId();
+  const startsHintId = useId();
+  const labelHintId = useId();
+
+  const rowSeats: number[] | string = mode === 'each' ? parseRowList(rowList) : (() => {
+    const rows = Number(rowCount);
+    const seats = Number(perRow);
+    if (!Number.isInteger(rows) || rows < 1 || rows > SECTION_MAX_ROWS) return `열 수는 1~${SECTION_MAX_ROWS}로 적어 주세요.`;
+    if (!Number.isInteger(seats) || seats < 1 || seats > SECTION_MAX_ROW_SEATS) return `열당 좌석은 1~${SECTION_MAX_ROW_SEATS}석으로 적어 주세요.`;
+    return Array<number>(rows).fill(seats);
+  })();
+  const rowStart = firstRowLabel.trim();
+  const labelError = isRowLabelStart(rowStart) ? '' : '첫 열 이름은 1~999 숫자나 A~ZZ 영문 대문자로 적어 주세요.';
+  const seatStarts = typeof rowSeats === 'string' ? null : parseStartList(startList, rowSeats.length);
+  const startsError = typeof seatStarts === 'string' ? seatStarts : '';
+  const valid = typeof rowSeats !== 'string' && Array.isArray(seatStarts) && !labelError
+    && grades.some(grade => grade.id === gradeId);
+  const size = typeof rowSeats !== 'string' ? sectionSize({ rowSeats, frontEdge }) : null;
+  const total = typeof rowSeats !== 'string' ? rowSeats.reduce((sum, n) => sum + n, 0) : 0;
+
+  function submit() {
+    setTouched(true);
+    if (!valid || typeof rowSeats === 'string' || !Array.isArray(seatStarts)) return;
+    onSubmit({
+      floor: floor.trim(), name: name.trim(), rowSeats, seatStarts, firstRowLabel: rowStart,
+      frontEdge, numbering, align, gradeId,
+    });
+  }
+
+  function switchMode(next: 'same' | 'each') {
+    if (next === 'each' && !rowList.trim() && typeof rowSeats !== 'string') setRowList(rowSeats.join(', '));
+    setMode(next);
+  }
+
+  const showLabelError = labelError && (touched || rowStart !== '');
+
+  return (
+    <div className="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-3">
+      <div className="grid grid-cols-2 gap-2">
+        <label className={labelClass}><span>층 (없으면 비워 두기)</span>
+          <input value={floor} maxLength={FLOOR_MAX_LENGTH} onChange={e => setFloor(e.target.value)} placeholder="1층" className={inputClass} />
+        </label>
+        <label className={labelClass}><span>구역 이름</span>
+          <input value={name} maxLength={SECTION_NAME_MAX_LENGTH} onChange={e => setName(e.target.value)} placeholder="A구역" className={inputClass} />
+        </label>
+      </div>
+
+      <fieldset className="space-y-2">
+        <legend className="text-xs font-bold text-stone-600">좌석 수</legend>
+        <div className="flex gap-3 text-sm">
+          <label className="flex items-center gap-1.5"><input type="radio" name={radioName} checked={mode === 'same'} onChange={() => switchMode('same')} className="accent-stone-900" />열마다 같게</label>
+          <label className="flex items-center gap-1.5"><input type="radio" name={radioName} checked={mode === 'each'} onChange={() => switchMode('each')} className="accent-stone-900" />열마다 다르게</label>
+        </div>
+        {mode === 'same' ? (
+          <div className="grid grid-cols-2 gap-2">
+            <label className={labelClass}><span>열 수</span>
+              <input type="number" inputMode="numeric" min={1} max={SECTION_MAX_ROWS} value={rowCount} onChange={e => setRowCount(e.target.value)} className={inputClass} />
+            </label>
+            <label className={labelClass}><span>열당 좌석 수</span>
+              <input type="number" inputMode="numeric" min={1} max={SECTION_MAX_ROW_SEATS} value={perRow} onChange={e => setPerRow(e.target.value)} className={inputClass} />
+            </label>
+          </div>
+        ) : (
+          <label className={labelClass}><span>무대 쪽 첫 열부터 열별 좌석 수 (쉼표로 구분)</span>
+            <textarea rows={2} value={rowList} onChange={e => setRowList(e.target.value)} placeholder="14, 14, 15, 16, 16" className={inputClass} />
+          </label>
+        )}
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <label htmlFor={startsId} className="text-xs font-bold text-stone-600">열별 첫 좌석 번호</label>
+            <button type="button" onClick={() => setStartList('1')} className={ghostButton}>모두 1번부터</button>
+          </div>
+          <input id={startsId} value={startList} onChange={e => setStartList(e.target.value)} placeholder="5, 5, 5, 3, 1"
+            aria-invalid={startsError ? true : undefined} aria-describedby={startsHintId} className={inputClass} />
+          <p id={startsHintId} className={`text-xs ${startsError ? 'text-rose-700' : 'text-stone-500'}`}>
+            {startsError || '무대 쪽 첫 열부터 쉼표로 나눠 적어요. 적지 않은 뒤쪽 열은 마지막 번호를 따라요.'}
+          </p>
+        </div>
+      </fieldset>
+
+      <div className="grid grid-cols-2 gap-2">
+        <label className={labelClass}><span>무대 쪽 (첫 열 위치)</span>
+          <select value={frontEdge} onChange={e => setFrontEdge(e.target.value as FrontEdge)} className={inputClass}>
+            {frontEdges.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label className={labelClass}><span>첫 열 이름</span>
+          <input value={firstRowLabel} maxLength={3} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+            onChange={e => setFirstRowLabel(e.target.value.toUpperCase())} placeholder="1, 4, A"
+            aria-invalid={showLabelError ? true : undefined} aria-describedby={showLabelError ? labelHintId : undefined} className={inputClass} />
+          {showLabelError && <span id={labelHintId} className="block font-normal text-rose-700">{labelError}</span>}
+        </label>
+        <label className={labelClass}><span>번호 방향 (관객 기준)</span>
+          <select value={numbering} onChange={e => setNumbering(e.target.value as Numbering)} className={inputClass}>
+            {numberings.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label className={labelClass}><span>짧은 열 맞춤</span>
+          <select value={align} onChange={e => setAlign(e.target.value as RowAlign)} className={inputClass}>
+            {aligns.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label className={`${labelClass} col-span-2`}><span>등급</span>
+          <select value={gradeId} onChange={e => setGradeId(e.target.value)} className={inputClass}>
+            {grades.map(grade => <option key={grade.id} value={grade.id}>{grade.name || '이름 없는 등급'}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <p className="text-xs text-stone-600" aria-live="polite">
+        {typeof rowSeats === 'string'
+          ? (touched || mode === 'each' ? <span className="text-rose-700">{rowSeats}</span> : null)
+          : `${rowRangeText(rowSeats.length, rowStart)} · ${total.toLocaleString('ko-KR')}석 · 가로 ${size?.width}칸 × 세로 ${size?.height}칸`}
+      </p>
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className={ghostButton}>취소</button>
+        <button type="button" onClick={submit} disabled={touched && !valid} className={primaryButton}>{submitLabel}</button>
+      </div>
+    </div>
+  );
+}

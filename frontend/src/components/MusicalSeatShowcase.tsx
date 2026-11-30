@@ -16,7 +16,7 @@ export const MusicalSeatShowcase: React.FC<MusicalSeatShowcaseProps> = ({
         <div className="space-y-2.5 text-left max-w-xl">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f3e8ff] text-purple-900 border border-purple-300 text-xs font-black">
             <Armchair className="w-3.5 h-3.5 text-purple-800" />
-            <span>공연장 공식 좌석배치도 연동 [T-06]</span>
+            <span>공연장 공식 좌석배치도 연동</span>
           </div>
 
           <h3 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight">

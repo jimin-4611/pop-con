@@ -13,6 +13,7 @@ import com.popcon.ticketing.mapper.MyReservationMapper;
 import com.popcon.ticketing.mapper.MyReservationMapper.CancelItem;
 import com.popcon.ticketing.mapper.TicketMapper;
 import com.popcon.ticketing.mapper.TicketingBookingMapper;
+import com.popcon.ticketing.mapper.TicketingBookingMapper.BookingMember;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.BookingTicketing;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.LockedReservation;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.NewReservation;
@@ -34,6 +35,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -73,10 +75,37 @@ class GroupBookingWriterTest {
         writer = new GroupBookingWriter(groups, booking, reservations, tickets, seatReturn, holdingCount, notifications);
         when(groups.findTicketingIdByEvent(EVENT)).thenReturn(TICKETING);
         when(booking.findBookingTicketing(TICKETING)).thenReturn(ticketing(4, 99L));
-        when(groups.findHeader(GROUP)).thenReturn(new GroupHeader(GROUP, TICKETING, "뮤지컬"));
+        when(groups.findHeader(GROUP)).thenReturn(new GroupHeader(GROUP, TICKETING, "뮤지컬", 2));
         // Mockito는 Long을 0으로 돌려주므로 "없음"(null)을 직접 정한다
         when(groups.findActiveGroupId(anyLong(), anyLong())).thenReturn(null);
         when(groups.findGroupIdByReservation(anyLong())).thenReturn(null);
+        when(booking.findBookingMember(anyLong()))
+                .thenAnswer(inv -> new BookingMember(inv.getArgument(0), "ACTIVE", true));
+    }
+
+    // ---------- 회원 확인 (정지·탈퇴·이메일 미인증은 그룹 예매도 못 한다) ----------
+
+    @Test
+    void 이메일_인증_전이거나_탈퇴한_회원은_그룹을_만들지_못한다() {
+        when(booking.findBookingMember(LEADER)).thenReturn(new BookingMember(LEADER, "ACTIVE", false));
+        assertThatThrownBy(() -> writer.create(ticketing(4, 99L), LEADER, NOW))
+                .isInstanceOfSatisfying(BookingException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+
+        when(booking.findBookingMember(LEADER)).thenReturn(new BookingMember(LEADER, "WITHDRAWN", true));
+        assertThatThrownBy(() -> writer.create(ticketing(4, 99L), LEADER, NOW))
+                .isInstanceOfSatisfying(BookingException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(groups, never()).insertGroup(any());
+    }
+
+    @Test
+    void 정지된_회원은_초대_링크로_참여하지_못한다() {
+        when(groups.findGroupByInviteCode("ABCDEFGHJKMN")).thenReturn(group("OPEN", NOW.plusMinutes(5)));
+        when(groups.lockGroup(GROUP)).thenReturn(group("OPEN", NOW.plusMinutes(5)));
+        when(booking.findBookingMember(FRIEND)).thenReturn(new BookingMember(FRIEND, "SUSPENDED", true));
+
+        assertThatThrownBy(() -> writer.join("ABCDEFGHJKMN", FRIEND, NOW))
+                .isInstanceOfSatisfying(BookingException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(groups, never()).insertMember(anyLong(), anyLong(), anyLong(), anyString());
     }
 
     private static BookingTicketing ticketing(int maxPerMember, Long owner) {
@@ -230,8 +259,8 @@ class GroupBookingWriterTest {
         order.verify(booking).lockMember(FRIEND);
         order.verify(groups).lockGroupSeats(LAYOUT, List.of(20L, 21L));
         // 방장 말고 친구에게만 커밋 후 알림
-        verify(notifications).notifyAfterCommit(eq(FRIEND), eq(NotificationType.GROUP_BOOKING), anyString(), anyString(),
-                eq("/popspot/?tab=ticketing&ticketingId=" + TICKETING));
+        verify(notifications).notifyAfterCommit(eq(FRIEND), eq(NotificationType.GROUP_BOOKING), anyString(),
+                startsWith("뮤지컬 2회차 "), eq("/popspot/?tab=ticketing&ticketingId=" + TICKETING));
         verify(notifications, never()).notifyAfterCommit(eq(LEADER), anyString(), anyString(), anyString(), anyString());
     }
 

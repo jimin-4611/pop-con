@@ -6,6 +6,9 @@ import com.popcon.funding.mapper.FundingPledgeMapper;
 import com.popcon.funding.mapper.FundingPledgeMapper.Backer;
 import com.popcon.notification.domain.NotificationType;
 import com.popcon.notification.service.NotificationService;
+import com.popcon.orderpayment.domain.OrderPaymentType;
+import com.popcon.orderpayment.service.OrderPaymentLedger;
+import com.popcon.orderpayment.service.OrderPaymentLedger.RefundReason;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +39,7 @@ class FundingSettlementServiceTest {
     private FundingMapper mapper;
     private FundingPledgeMapper pledgeMapper;
     private NotificationService notifications;
+    private OrderPaymentLedger payments;
     private FundingSettlementService service;
 
     @BeforeEach
@@ -43,9 +47,10 @@ class FundingSettlementServiceTest {
         mapper = mock(FundingMapper.class);
         pledgeMapper = mock(FundingPledgeMapper.class);
         notifications = mock(NotificationService.class);
+        payments = mock(OrderPaymentLedger.class);
         // 환불기는 실제 객체로 (매퍼만 가짜)
-        service = new FundingSettlementService(mapper, pledgeMapper, new FundingRefunder(pledgeMapper, notifications),
-                notifications);
+        service = new FundingSettlementService(mapper, pledgeMapper,
+                new FundingRefunder(pledgeMapper, notifications, payments), notifications);
     }
 
     private static FundingRow closed(String type, String status, long pledged) {
@@ -74,6 +79,8 @@ class FundingSettlementServiceTest {
 
         verify(mapper).cancelOpenBuses(FUNDING);
         verify(pledgeMapper).refundPledges(List.of(1L, 2L, 3L), NOW);
+        // 결제 서버로 결제한 후원은 PG 환불 요청을 같은 트랜잭션에 남긴다
+        verify(payments).requestRefund(OrderPaymentType.FUNDING, List.of(1L, 2L, 3L), RefundReason.FUNDING_FAIL);
         verify(notifications).notifyAfterCommit(eq(7L), eq(NotificationType.FUNDING), anyString(),
                 contains("20,000원"), any());
         verify(notifications).notifyAfterCommit(eq(8L), eq(NotificationType.FUNDING), anyString(),
@@ -94,11 +101,17 @@ class FundingSettlementServiceTest {
 
         verify(mapper).settleBuses(FUNDING);
         verify(pledgeMapper).refundPledges(List.of(4L), NOW);
+        verify(payments).requestRefund(OrderPaymentType.FUNDING, List.of(4L), RefundReason.FUNDING_FAIL);
         verify(pledgeMapper, never()).lockPledgedByFunding(anyLong());
         verify(notifications).notifyAfterCommit(eq(9L), any(), eq("버스 운행이 취소됐어요"), contains("35,000원"), any());
-        verify(notifications).notifyAfterCommit(eq(7L), any(), eq("후원한 펀딩이 목표를 달성했어요"), anyString(),
-                eq("/popspot/index.html?tab=funding&fundingId=10"));
-        verify(notifications).notifyAfterCommit(eq(8L), any(), eq("후원한 펀딩이 목표를 달성했어요"), anyString(), any());
+        // 후원자 전체에게 가는 성공 알림은 한 묶음으로 저장한다
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<NotificationService.Notice>> notices =
+                org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(notifications).notifyAllAfterCommit(notices.capture());
+        assertThat(notices.getValue()).extracting(NotificationService.Notice::memberId).containsExactly(7L, 8L);
+        assertThat(notices.getValue()).allMatch(n -> n.title().equals("후원한 펀딩이 목표를 달성했어요")
+                && n.linkUrl().equals("/popspot/index.html?tab=funding&fundingId=10"));
         verify(notifications).notifyAfterCommit(eq(CREATOR), any(), eq("펀딩이 성공했어요"), anyString(), any());
     }
 
