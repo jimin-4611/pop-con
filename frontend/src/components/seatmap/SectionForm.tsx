@@ -1,4 +1,4 @@
-// [T-02] 구역 추가·수정 양식. 바깥 행사등록 <form> 안에 그려지므로 자체 form 요소를 쓰지 않는다.
+// [T-02] 구역 추가·수정 양식. 편집기 옆 패널에서 쓴다.
 import { useId, useState } from 'react';
 import {
   SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS, FLOOR_MAX_LENGTH, SECTION_NAME_MAX_LENGTH, SEAT_START_MAX,

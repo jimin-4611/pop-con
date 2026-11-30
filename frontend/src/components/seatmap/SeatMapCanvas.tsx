@@ -324,17 +324,17 @@ export function SeatMapCanvas({
   const marker = cursor ?? null;
 
   return (
-    <div className="space-y-2">
-      <p id={infoId} aria-live="polite" className="min-h-10 truncate rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-700">
+    <div className="flex h-full min-h-0 flex-col">
+      <p id={infoId} aria-live="polite" className="min-h-10 shrink-0 truncate border-b border-stone-200 bg-white px-4 py-2 text-sm text-stone-700">
         {describe(cursor ?? hover)}
         {anchor && ' · 시설 시작점을 정했어요. 끝 칸에서 Enter를 눌러 주세요.'}
       </p>
       <div ref={scrollRef} tabIndex={0} role="application" aria-describedby={infoId}
         aria-label="좌석 배치도. 방향키로 칸을 옮기고 Enter로 적용해요. 선택·이동 도구에서는 방향키로 고른 구역을 옮겨요."
         onKeyDown={keyDown} onBlur={() => setAnchor(null)}
-        className="relative max-h-[min(70vh,40rem)] min-h-64 overflow-auto rounded-xl border border-stone-200 bg-stone-100 p-2 focus-visible:outline-2 focus-visible:outline-amber-600">
+        className="relative flex min-h-0 flex-1 overflow-auto bg-stone-100 px-6 pt-6 pb-28 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-amber-600">
         <svg ref={svg} width={width} height={height} viewBox={`0 0 ${width} ${height}`}
-          style={{ touchAction: 'none' }} className={`block select-none ${tool === 'select' ? 'cursor-grab' : 'cursor-crosshair'}`}
+          style={{ touchAction: 'none' }} className={`m-auto block shrink-0 select-none ${tool === 'select' ? 'cursor-grab' : 'cursor-crosshair'}`}
           onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}
           onPointerLeave={() => { if (!drag.current) setHover(null); }}>
           <defs>
@@ -373,11 +373,11 @@ export function SeatMapCanvas({
             return (
               <g key={section.id} transform={offsetFor('section', section.id)} pointerEvents="none">
                 <rect x={(rect.x - 1) * cell - 1} y={(rect.y - 1) * cell - 1} width={rect.width * cell + 2} height={rect.height * cell + 2}
-                  fill="none" stroke={selected ? '#1c1917' : '#a8a29e'} strokeWidth={selected ? 2 : 0.75}
+                  fill={selected ? '#2563eb' : 'none'} fillOpacity={0.06} stroke={selected ? '#2563eb' : '#a8a29e'} strokeWidth={selected ? 2 : 0.75}
                   strokeDasharray={selected ? undefined : '3 3'} rx={3} />
                 {cell >= 8 && (
                   <text x={(rect.x - 1) * cell} y={(rect.y - 1) * cell - 3} fontSize={Math.min(12, Math.max(9, cell * 0.7))}
-                    fontWeight={700} fill={selected ? '#1c1917' : '#57534e'}>{sectionLabel(section)}</text>
+                    fontWeight={700} fill={selected ? '#1d4ed8' : '#57534e'}>{sectionLabel(section)}</text>
                 )}
               </g>
             );
@@ -387,7 +387,7 @@ export function SeatMapCanvas({
             <rect transform={offsetFor('facility', selection.id)} pointerEvents="none"
               x={(selectedRect.x - 1) * cell - 1} y={(selectedRect.y - 1) * cell - 1}
               width={selectedRect.width * cell + 2} height={selectedRect.height * cell + 2}
-              fill="none" stroke="#1c1917" strokeWidth={2} rx={4} />
+              fill="none" stroke="#2563eb" strokeWidth={2} rx={4} />
           )}
           {drawRect && (
             <rect pointerEvents="none" x={(drawRect.x - 1) * cell} y={(drawRect.y - 1) * cell}

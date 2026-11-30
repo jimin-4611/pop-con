@@ -8,6 +8,24 @@ import {
 } from './model';
 import { ghostButton, iconButton, primaryButton } from './styles';
 
+/** 서버는 JPG·PNG·WEBP만 받는다. GIF는(확장자만 jpg인 것도) 여기서 PNG로 바꿔 보낸다 */
+async function asUploadable(file: File): Promise<File> {
+  const head = new Uint8Array(await file.slice(0, 3).arrayBuffer());
+  if (head[0] !== 0x47 || head[1] !== 0x49 || head[2] !== 0x46) return file;
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('이미지를 읽지 못했어요. JPG나 PNG로 바꿔서 다시 올려 주세요.');
+  if (blob.size > SEAT_MAP_AI_IMAGE_MAX_BYTES) throw new Error('이미지를 PNG로 바꾸니 5MB를 넘어요. 더 작은 이미지로 올려 주세요.');
+  return new File([blob], `${file.name.replace(/\.[^.]+$/, '')}.png`, { type: 'image/png' });
+}
+
+const PICKABLE_TYPES: readonly string[] = [...SEAT_MAP_AI_IMAGE_TYPES, 'image/gif'];
+
 type Phase =
   | { step: 'pick' }
   | { step: 'loading' }
@@ -38,8 +56,8 @@ export function AiImportDialog({ onClose, onApply }: Props) {
   function pick(next: File | undefined) {
     setPhase({ step: 'pick' });
     if (!next) return;
-    if (!(SEAT_MAP_AI_IMAGE_TYPES as readonly string[]).includes(next.type)) {
-      setFileMessage('JPG, PNG, WEBP 이미지만 올릴 수 있어요.');
+    if (!PICKABLE_TYPES.includes(next.type)) {
+      setFileMessage('JPG, PNG, WEBP, GIF 이미지만 올릴 수 있어요.');
       return;
     }
     if (next.size > SEAT_MAP_AI_IMAGE_MAX_BYTES) {
@@ -58,7 +76,7 @@ export function AiImportDialog({ onClose, onApply }: Props) {
     request.current = controller;
     setPhase({ step: 'loading' });
     try {
-      const analysis = await analyzeSeatMapImage(file, controller.signal);
+      const analysis = await analyzeSeatMapImage(await asUploadable(file), controller.signal);
       const draft = analysis.seatMap && analysis.sections.length ? fromAnalysis(analysis, size) : null;
       setPhase({ step: 'done', analysis, draft });
     } catch (error) {
@@ -95,10 +113,10 @@ export function AiImportDialog({ onClose, onApply }: Props) {
 
         <label className={`${ghostButton} w-full py-3 ${phase.step === 'loading' ? 'pointer-events-none opacity-40' : ''}`}>
           <ImageUp size={16} />{file ? '다른 이미지 고르기' : '이미지 고르기'}
-          <input type="file" accept={SEAT_MAP_AI_IMAGE_TYPES.join(',')} className="sr-only" disabled={phase.step === 'loading'}
+          <input type="file" accept={PICKABLE_TYPES.join(',')} className="sr-only" disabled={phase.step === 'loading'}
             onChange={event => { pick(event.target.files?.[0]); event.target.value = ''; }} />
         </label>
-        <p className="text-xs text-stone-500">JPG·PNG·WEBP, 5MB까지</p>
+        <p className="text-xs text-stone-500">JPG·PNG·WEBP·GIF, 5MB까지</p>
         {fileMessage && <p role="alert" className="text-sm text-rose-700">{fileMessage}</p>}
 
         {preview && (

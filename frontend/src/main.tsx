@@ -1,6 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { ChunkBoundary } from './components/ChunkBoundary';
+import { SEAT_MAP_EDITOR_PARAM } from './components/seatmap/editorWindow';
+import { lazyNamed } from './utils/lazyNamed';
 import { reloadForNewVersion, sessionStorageOrUndefined } from './utils/chunkReload';
 import './styles.css';
 
@@ -12,8 +14,12 @@ window.addEventListener('vite:preloadError', event => {
   }
 });
 
+// [T-02] 좌석 배치 편집 창은 행사 등록 화면이 새 창으로 연다. 이 주소로 열리면 편집기만 그린다
+const SeatMapEditorWindow = lazyNamed(() => import('./components/seatmap/SeatMapEditorWindow'), 'SeatMapEditorWindow');
+const isSeatMapEditorWindow = new URLSearchParams(window.location.search).has(SEAT_MAP_EDITOR_PARAM);
+
 createRoot(document.getElementById('root')!).render(
   <ChunkBoundary fallback={<p role="status" className="p-6">화면을 불러오는 중…</p>}>
-    <App />
+    {isSeatMapEditorWindow ? <SeatMapEditorWindow /> : <App />}
   </ChunkBoundary>,
 );

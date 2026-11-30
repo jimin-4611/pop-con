@@ -827,12 +827,38 @@ export interface ImageSize { width: number; height: number }
 const GRID_MARGIN = 1;
 /** 구역 사이에 통로 한 칸쯤 남도록 조금 크게 잡는다 */
 const BREATHING_ROOM = 1.15;
+/** 사진의 빈 여백이 그대로 옮겨진 빈 줄. 이보다 길게 이어지면 이만큼만 남긴다 */
+const MAX_EMPTY_RUN = 3;
+
+/**
+ * 아무것도 없는 줄이 길게 이어진 곳을 줄인다 (무대와 객석 사이, 따로 그린 층 평면 사이의 사진 여백).
+ * at[옛 칸] = 새 칸. 구역·시설이 놓인 칸은 순서와 간격이 그대로다.
+ */
+function closeGaps(rects: readonly Rect[], axis: 'x' | 'y', length: number) {
+  const used = new Array<boolean>(length + 1).fill(false);
+  for (const rect of rects) {
+    const size = axis === 'x' ? rect.width : rect.height;
+    for (let cell = rect[axis]; cell < rect[axis] + size && cell <= length; cell += 1) used[cell] = true;
+  }
+  const at: number[] = [];
+  let next = 0;
+  let run = 0;
+  let last = 0;
+  for (let cell = 1; cell <= length; cell += 1) {
+    run = used[cell] ? 0 : run + 1;
+    if (used[cell] || run <= (last ? MAX_EMPTY_RUN : GRID_MARGIN)) next += 1;
+    if (used[cell]) last = next;
+    at[cell] = next;
+  }
+  return { at, length: last ? last + GRID_MARGIN : length };
+}
 
 /**
  * 분석 결과를 초안으로 바꾼다.
  * 칸 크기는 가장 빽빽한 구역의 좌석이 상자 안에 들어가도록 정하고(가로·세로 같은 비율),
  * 배치도가 최대 크기를 넘으면 그만큼 줄인다. 블록은 상자 가운데에 두고 겹치면 가까운 빈자리로 민다.
  * 무대를 먼저, 그다음 큰 구역부터 놓는다. 스탠딩은 좌석을 팔 수 없으니 수용 인원을 적은 시설로 둔다.
+ * 다 놓은 뒤 길게 빈 줄(사진 여백)은 줄인다.
  */
 export function fromAnalysis(analysis: SeatMapAnalysis, image: ImageSize = { width: 1000, height: 1000 }): SeatMapDraft {
   const imageWidth = image.width > 0 ? image.width : 1000;
@@ -933,7 +959,17 @@ export function fromAnalysis(analysis: SeatMapAnalysis, image: ImageSize = { wid
     addFacility(facility.type, facility.name || FACILITY_LABELS[facility.type], boxRect(facility.box));
   }
 
-  return { columns, rows, grades, sections, overrides: {}, facilities };
+  const across = closeGaps(taken, 'x', columns);
+  const down = closeGaps(taken, 'y', rows);
+  for (const item of [...sections, ...facilities]) {
+    item.x = across.at[item.x] ?? item.x;
+    item.y = down.at[item.y] ?? item.y;
+  }
+  return {
+    columns: clamp(Math.max(across.length, 10), 1, SEAT_MAP_MAX_COLUMNS),
+    rows: clamp(Math.max(down.length, 8), 1, SEAT_MAP_MAX_ROWS),
+    grades, sections, overrides: {}, facilities,
+  };
 }
 
 // ---------- 저장한 편집기 상태 [P-03] ----------

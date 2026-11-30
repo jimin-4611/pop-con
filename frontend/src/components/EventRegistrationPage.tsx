@@ -6,6 +6,7 @@ import {
 import { lazyNamed } from '../utils/lazyNamed';
 import { ChunkBoundary } from './ChunkBoundary';
 import { deriveSeats, parseDraft, toTicketingPayload, type SeatMapDraft } from './seatmap/model';
+import { useSeatMapEditorWindow } from './seatmap/editorWindow';
 import {
   SEAT_MAX_ROUNDS, fetchTicketingForEdit, isVersionConflict, registerTicketing, updateTicketing,
   type LayoutPayload, type TicketingEditView, type TicketingInput,
@@ -19,9 +20,8 @@ import {
   REGISTRATION_MODES, followStartDate, lastRoundStart, nextFullHourInSeoul, nextRound, type RegistrationMode,
 } from './registrationModel';
 
-// 편집기는 열 때만 받는다 (지정석은 SeatMapEditor, 입장권은 UniversalSpaceStudio 중 하나만 쓴다)
+// 편집기는 열 때만 받는다 (지정석 편집기는 새 창에서 열린다: seatmap/editorWindow)
 const UniversalSpaceStudio = lazyNamed(() => import('./UniversalSpaceStudio'), 'UniversalSpaceStudio');
-const SeatMapEditor = lazyNamed(() => import('./seatmap/SeatMapEditor'), 'SeatMapEditor');
 const studioFallback = <p role="status" className="text-sm text-stone-500">편집기를 불러오는 중…</p>;
 
 type ReservationUnit = 'seat' | 'quantity';
@@ -250,8 +250,8 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
           return;
         }
       }
-      if (isTicketing && (studioOpen || (!layout && !savedLayout))) {
-        setMessage('좌석을 배치하고 배치 적용을 눌러 주세요.');
+      if (isTicketing && (seatEditor.isOpen || (!layout && !savedLayout))) {
+        setMessage(seatEditor.isOpen ? '좌석 배치 편집 창에서 배치 적용을 눌러 주세요.' : '좌석을 배치하고 배치 적용을 눌러 주세요.');
         return;
       }
       if (!isTicketing && unit === 'seat' && (scheduleDate < startDate || scheduleDate > endDate)) {
@@ -285,11 +285,15 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
     try {
       toTicketingPayload(snapshot);
       setLayout(snapshot);
-      setStudioOpen(false);
       setMessage('좌석 배치를 적용했어요.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '좌석 배치를 확인해 주세요.');
     }
+  }
+  const seatEditor = useSeatMapEditorWindow(layout, applyLayout);
+
+  function openSeatEditor() {
+    if (!seatEditor.open()) setMessage('브라우저가 새 창을 막았어요. 주소창의 팝업 차단을 풀고 다시 눌러 주세요.');
   }
 
   async function submitTicketing() {
@@ -527,17 +531,23 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
                 {isTicketing ? (
                   <section className="space-y-5 rounded-2xl border border-stone-200 bg-white p-5 sm:p-6">
                     <h2 className="text-lg font-bold">좌석 배치</h2>
-                    {studioOpen ? <ChunkBoundary fallback={studioFallback}><SeatMapEditor initial={layout} onApply={applyLayout} onCancel={() => setStudioOpen(false)} /></ChunkBoundary>
+                    {seatEditor.isOpen ? <>
+                      <p role="status" className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm leading-6 text-stone-700">
+                        새 창에서 좌석 배치를 편집하고 있어요. 그 창에서 ‘배치 적용’을 누르면 여기에 반영돼요.
+                      </p>
+                      <button type="button" onClick={openSeatEditor}
+                        className="cursor-pointer rounded-xl border border-stone-300 px-4 py-2 text-sm font-bold">편집 창으로 가기</button>
+                    </>
                       : <>
-                        {savedLayout && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-stone-700">
+                        {savedLayout &&<p role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-stone-700">
                           {edit?.view.editorDraft ? '저장한 배치 편집 정보를 읽지 못했어요.' : '편집기가 생기기 전에 만든 배치라 여기서 바로 고칠 수 없어요.'}{' '}
                           좌석을 바꾸려면 배치를 새로 만들어 주세요. ‘이미지로 자동 생성’으로 배치도 사진에서 빠르게 만들 수 있어요.
                           새 배치를 적용하지 않으면 지금 좌석 {savedLayout.seatCount.toLocaleString('ko-KR')}석이 그대로 남아요.
                         </p>}
                         {layout && <p className="text-sm text-stone-700">{layoutSummary(layout)}</p>}
-                        <button type="button" onClick={() => setStudioOpen(true)}
+                        <button type="button" onClick={openSeatEditor}
                           className="cursor-pointer rounded-xl border border-stone-300 px-4 py-2 text-sm font-bold">
-                          {layout ? '좌석 배치 수정' : savedLayout ? '좌석 배치 새로 만들기' : '좌석 배치 만들기'}
+                          {layout ? '좌석 배치 수정' : savedLayout ? '좌석 배치 새로 만들기' : '좌석 배치 만들기'} (새 창)
                         </button>
                       </>}
                   </section>

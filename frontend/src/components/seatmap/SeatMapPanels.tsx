@@ -1,12 +1,13 @@
-// [T-02] 좌석 배치 편집기 옆 패널: 요약·문제, 등급, 구역, 시설, 배치도 크기
+// [T-02] 좌석 배치 편집기 옆 패널: 요약·문제, 등급, 구역, 시설, 배치도 크기, 고른 구역·시설의 속성
 import { useState } from 'react';
-import { CircleAlert, Copy, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { CircleAlert, Copy, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { formatSeatPrice } from '../ticketingSeat';
 import { SectionForm } from './SectionForm';
 import {
   FACILITY_LABELS, FACILITY_NAME_MAX_LENGTH, FACILITY_TYPES, GRADE_NAME_MAX_LENGTH, SEAT_MAP_MAX_COLUMNS, SEAT_MAP_MAX_ROWS,
   facilityLabel, formatWon, isGradeInUse, newId, sectionLabel, sectionSize,
-  type FacilityType, type GradeSummary, type ProblemTarget, type SeatMapAction, type SeatMapDraft, type SeatMapProblem,
+  type FacilityType, type GradeSummary, type ProblemTarget, type SeatFacility, type SeatMapAction, type SeatMapDraft, type SeatMapProblem,
+  type SeatSection,
 } from './model';
 import type { Selection } from './SeatMapCanvas';
 import { cardClass, ghostButton, iconButton, inputClass, labelClass } from './styles';
@@ -161,72 +162,47 @@ export function SectionPanel({ draft, seatCounts, selection, onSelect, act }: {
   onSelect(selection: Selection): void;
   act: Act;
 }) {
-  const [form, setForm] = useState<{ mode: 'add' } | { mode: 'edit'; id: string } | null>(null);
+  const [adding, setAdding] = useState(false);
   const grades = new Map(draft.grades.map(grade => [grade.id, grade]));
-  const editing = form?.mode === 'edit' ? draft.sections.find(section => section.id === form.id) : undefined;
   return (
     <section aria-labelledby="seatmap-sections" className={cardClass}>
       <div className="flex items-center justify-between gap-2">
         <h3 id="seatmap-sections" className="font-bold">구역 <span className="text-sm font-normal text-stone-500">{draft.sections.length}개</span></h3>
-        <button type="button" className={ghostButton} aria-expanded={form?.mode === 'add'} onClick={() => setForm(form?.mode === 'add' ? null : { mode: 'add' })}>
+        <button type="button" className={ghostButton} aria-expanded={adding} onClick={() => setAdding(value => !value)}>
           <Plus size={14} />구역 추가
         </button>
       </div>
-      {form?.mode === 'add' && (
+      {adding && (
         <div className="mt-3">
-          <SectionForm grades={draft.grades} submitLabel="구역 만들기" onCancel={() => setForm(null)}
+          <SectionForm grades={draft.grades} submitLabel="구역 만들기" onCancel={() => setAdding(false)}
             onSubmit={shape => {
               const id = newId('s', draft.sections);
               act({ type: 'addSection', id, section: shape });
               onSelect({ kind: 'section', id });
-              setForm(null);
+              setAdding(false);
             }} />
         </div>
       )}
-      {!draft.sections.length && form?.mode !== 'add' && (
+      {!draft.sections.length && !adding && (
         <p className="mt-3 rounded-lg bg-stone-50 px-3 py-2 text-sm text-stone-600">구역을 추가하면 열과 좌석이 한 번에 만들어져요.</p>
       )}
       <ul className="mt-3 space-y-1.5">
         {draft.sections.map(section => {
           const selected = selection?.kind === 'section' && selection.id === section.id;
-          const size = sectionSize(section);
           const grade = grades.get(section.gradeId);
           return (
-            <li key={section.id} className={`rounded-xl border ${selected ? 'border-stone-900' : 'border-stone-200'}`}>
-              <div className="flex items-center gap-1.5 p-1.5">
-                <button type="button" aria-pressed={selected} onClick={() => onSelect(selected ? null : { kind: 'section', id: section.id })}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-stone-50">
-                  <span className="size-3 shrink-0 rounded" style={{ backgroundColor: grade?.color ?? '#a8a29e' }} />
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-bold">{sectionLabel(section)}</span>
-                    <span className="block truncate text-xs text-stone-500">
-                      {grade?.name} · {section.rowSeats.length}열 · {(seatCounts.get(section.id) ?? 0).toLocaleString('ko-KR')}석 · {size.width}×{size.height}칸
-                    </span>
+            <li key={section.id}>
+              <button type="button" aria-pressed={selected} onClick={() => onSelect(selected ? null : { kind: 'section', id: section.id })}
+                className={`flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-amber-600 ${selected
+                  ? 'border-blue-600 bg-blue-50' : 'border-stone-200 hover:bg-stone-50'}`}>
+                <span className="size-3 shrink-0 rounded" style={{ backgroundColor: grade?.color ?? '#a8a29e' }} />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-bold">{sectionLabel(section)}</span>
+                  <span className="block truncate text-xs text-stone-500">
+                    {grade?.name} · {section.rowSeats.length}열 · {(seatCounts.get(section.id) ?? 0).toLocaleString('ko-KR')}석
                   </span>
-                </button>
-                <button type="button" aria-label={`${sectionLabel(section)} 수정`} className={iconButton}
-                  onClick={() => { onSelect({ kind: 'section', id: section.id }); setForm({ mode: 'edit', id: section.id }); }}>
-                  <Pencil size={14} />
-                </button>
-                <button type="button" aria-label={`${sectionLabel(section)} 복제`} className={iconButton}
-                  onClick={() => {
-                    const id = newId('s', draft.sections);
-                    act({ type: 'duplicateSection', id: section.id, newId: id });
-                    onSelect({ kind: 'section', id });
-                  }}>
-                  <Copy size={14} />
-                </button>
-                <button type="button" aria-label={`${sectionLabel(section)} 삭제`} className={iconButton}
-                  onClick={() => { act({ type: 'deleteSection', id: section.id }); if (selected) onSelect(null); }}>
-                  <Trash2 size={14} />
-                </button>
-              </div>
-              {editing?.id === section.id && (
-                <div className="px-1.5 pb-1.5">
-                  <SectionForm key={section.id} grades={draft.grades} initial={section} submitLabel="수정 적용" onCancel={() => setForm(null)}
-                    onSubmit={shape => { act({ type: 'updateSection', id: section.id, patch: shape }); setForm(null); }} />
-                </div>
-              )}
+                </span>
+              </button>
             </li>
           );
         })}
@@ -235,8 +211,8 @@ export function SectionPanel({ draft, seatCounts, selection, onSelect, act }: {
   );
 }
 
-export function FacilityPanel({ draft, selection, onSelect, act, endGroup }: {
-  draft: SeatMapDraft; selection: Selection; onSelect(selection: Selection): void; act: Act; endGroup(): void;
+export function FacilityPanel({ draft, selection, onSelect, act }: {
+  draft: SeatMapDraft; selection: Selection; onSelect(selection: Selection): void; act: Act;
 }) {
   return (
     <section aria-labelledby="seatmap-facilities" className={cardClass}>
@@ -247,47 +223,117 @@ export function FacilityPanel({ draft, selection, onSelect, act, endGroup }: {
           const selected = selection?.kind === 'facility' && selection.id === facility.id;
           const label = facilityLabel(facility);
           return (
-            <li key={facility.id} className={`rounded-xl border ${selected ? 'border-stone-900' : 'border-stone-200'}`}>
-              <div className="flex items-center gap-1.5 p-1.5">
-                <button type="button" aria-pressed={selected} onClick={() => onSelect(selected ? null : { kind: 'facility', id: facility.id })}
-                  className="min-w-0 flex-1 cursor-pointer truncate rounded-lg px-1.5 py-1 text-left text-sm hover:bg-stone-50">
-                  <span className="font-bold">{label}</span>
-                  <span className="ml-1.5 text-xs text-stone-500">{FACILITY_LABELS[facility.type]} · {facility.width}×{facility.height}칸</span>
-                </button>
-                <button type="button" aria-label={`${label} 삭제`} className={iconButton}
-                  onClick={() => { act({ type: 'deleteFacility', id: facility.id }); if (selected) onSelect(null); }}>
-                  <Trash2 size={14} />
-                </button>
-              </div>
-              {selected && (
-                <div className="grid grid-cols-2 gap-2 px-3 pb-3">
-                  <label className={labelClass}><span>종류</span>
-                    <select value={facility.type} className={inputClass}
-                      onChange={e => act({ type: 'updateFacility', id: facility.id, patch: { type: e.target.value as FacilityType } })}>
-                      {FACILITY_TYPES.map(type => <option key={type} value={type}>{FACILITY_LABELS[type]}</option>)}
-                    </select>
-                  </label>
-                  <label className={labelClass}><span>표시 이름</span>
-                    <input value={facility.name} maxLength={FACILITY_NAME_MAX_LENGTH} placeholder={FACILITY_LABELS[facility.type]} className={inputClass}
-                      onChange={e => act({ type: 'updateFacility', id: facility.id, patch: { name: e.target.value } }, `facility-name-${facility.id}`)}
-                      onBlur={endGroup} />
-                  </label>
-                  <label className={labelClass}><span>가로 칸</span>
-                    <input type="number" inputMode="numeric" min={1} max={SEAT_MAP_MAX_COLUMNS} value={facility.width} className={inputClass}
-                      onChange={e => { if (e.target.value) act({ type: 'updateFacility', id: facility.id, patch: { width: Number(e.target.value) } }, `facility-size-${facility.id}`); }}
-                      onBlur={endGroup} />
-                  </label>
-                  <label className={labelClass}><span>세로 칸</span>
-                    <input type="number" inputMode="numeric" min={1} max={SEAT_MAP_MAX_ROWS} value={facility.height} className={inputClass}
-                      onChange={e => { if (e.target.value) act({ type: 'updateFacility', id: facility.id, patch: { height: Number(e.target.value) } }, `facility-size-${facility.id}`); }}
-                      onBlur={endGroup} />
-                  </label>
-                </div>
-              )}
+            <li key={facility.id} className={`flex items-center gap-1.5 rounded-xl border p-1.5 ${selected ? 'border-blue-600 bg-blue-50' : 'border-stone-200'}`}>
+              <button type="button" aria-pressed={selected} onClick={() => onSelect(selected ? null : { kind: 'facility', id: facility.id })}
+                className="min-w-0 flex-1 cursor-pointer truncate rounded-lg px-1.5 py-1 text-left text-sm focus-visible:outline-2 focus-visible:outline-amber-600">
+                <span className="font-bold">{label}</span>
+                <span className="ml-1.5 text-xs text-stone-500">{FACILITY_LABELS[facility.type]} · {facility.width}×{facility.height}칸</span>
+              </button>
+              <button type="button" aria-label={`${label} 삭제`} className={iconButton}
+                onClick={() => { act({ type: 'deleteFacility', id: facility.id }); if (selected) onSelect(null); }}>
+                <Trash2 size={14} />
+              </button>
             </li>
           );
         })}
       </ul>
+    </section>
+  );
+}
+
+/** 고른 구역의 속성. 위치는 바로 바뀌고, 모양·번호·등급은 ‘수정 적용’을 눌러야 바뀐다 */
+export function SectionInspector({ draft, section, seatCount, onSelect, act, endGroup }: {
+  draft: SeatMapDraft; section: SeatSection; seatCount: number; onSelect(selection: Selection): void; act: Act; endGroup(): void;
+}) {
+  const label = sectionLabel(section);
+  const size = sectionSize(section);
+  // 되돌리기·이미지 생성으로 구역이 바뀌면 양식을 새 값으로 다시 연다
+  const formKey = JSON.stringify([section.id, section.floor, section.name, section.rowSeats, section.seatStarts,
+    section.firstRowLabel, section.frontEdge, section.numbering, section.align, section.gradeId]);
+  const moveTo = (axis: 'x' | 'y', value: string) => {
+    if (value) act({ type: 'updateSection', id: section.id, patch: { [axis]: Math.max(1, Math.round(Number(value))) } }, `section-position-${section.id}`);
+  };
+  return (
+    <section aria-labelledby="seatmap-inspector" className={cardClass}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-blue-700">선택한 구역</p>
+          <h3 id="seatmap-inspector" className="truncate font-bold">{label}</h3>
+          <p className="text-xs text-stone-500">{seatCount.toLocaleString('ko-KR')}석 · {size.width}×{size.height}칸</p>
+        </div>
+        <div className="flex shrink-0 gap-1.5">
+          <button type="button" aria-label={`${label} 복제`} title="복제" className={iconButton}
+            onClick={() => {
+              const id = newId('s', draft.sections);
+              act({ type: 'duplicateSection', id: section.id, newId: id });
+              onSelect({ kind: 'section', id });
+            }}>
+            <Copy size={14} />
+          </button>
+          <button type="button" aria-label={`${label} 삭제`} title="삭제" className={iconButton}
+            onClick={() => { act({ type: 'deleteSection', id: section.id }); onSelect(null); }}>
+            <Trash2 size={14} />
+          </button>
+        </div>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <label className={labelClass}><span>가로 위치 (칸)</span>
+          <input type="number" inputMode="numeric" min={1} max={draft.columns} value={section.x} className={inputClass}
+            onChange={e => moveTo('x', e.target.value)} onBlur={endGroup} />
+        </label>
+        <label className={labelClass}><span>세로 위치 (칸)</span>
+          <input type="number" inputMode="numeric" min={1} max={draft.rows} value={section.y} className={inputClass}
+            onChange={e => moveTo('y', e.target.value)} onBlur={endGroup} />
+        </label>
+      </div>
+      <div className="mt-3">
+        <SectionForm key={formKey} grades={draft.grades} initial={section} submitLabel="수정 적용" onCancel={() => onSelect(null)}
+          onSubmit={shape => act({ type: 'updateSection', id: section.id, patch: shape })} />
+      </div>
+    </section>
+  );
+}
+
+export function FacilityInspector({ draft, facility, onSelect, act, endGroup }: {
+  draft: SeatMapDraft; facility: SeatFacility; onSelect(selection: Selection): void; act: Act; endGroup(): void;
+}) {
+  const label = facilityLabel(facility);
+  const resize = (side: 'width' | 'height', value: string) => {
+    if (value) act({ type: 'updateFacility', id: facility.id, patch: { [side]: Number(value) } }, `facility-size-${facility.id}`);
+  };
+  return (
+    <section aria-labelledby="seatmap-inspector" className={cardClass}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-blue-700">선택한 시설</p>
+          <h3 id="seatmap-inspector" className="truncate font-bold">{label}</h3>
+        </div>
+        <button type="button" aria-label={`${label} 삭제`} title="삭제" className={iconButton}
+          onClick={() => { act({ type: 'deleteFacility', id: facility.id }); onSelect(null); }}>
+          <Trash2 size={14} />
+        </button>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <label className={labelClass}><span>종류</span>
+          <select value={facility.type} className={inputClass}
+            onChange={e => act({ type: 'updateFacility', id: facility.id, patch: { type: e.target.value as FacilityType } })}>
+            {FACILITY_TYPES.map(type => <option key={type} value={type}>{FACILITY_LABELS[type]}</option>)}
+          </select>
+        </label>
+        <label className={labelClass}><span>표시 이름</span>
+          <input value={facility.name} maxLength={FACILITY_NAME_MAX_LENGTH} placeholder={FACILITY_LABELS[facility.type]} className={inputClass}
+            onChange={e => act({ type: 'updateFacility', id: facility.id, patch: { name: e.target.value } }, `facility-name-${facility.id}`)}
+            onBlur={endGroup} />
+        </label>
+        <label className={labelClass}><span>가로 칸</span>
+          <input type="number" inputMode="numeric" min={1} max={draft.columns} value={facility.width} className={inputClass}
+            onChange={e => resize('width', e.target.value)} onBlur={endGroup} />
+        </label>
+        <label className={labelClass}><span>세로 칸</span>
+          <input type="number" inputMode="numeric" min={1} max={draft.rows} value={facility.height} className={inputClass}
+            onChange={e => resize('height', e.target.value)} onBlur={endGroup} />
+        </label>
+      </div>
     </section>
   );
 }
