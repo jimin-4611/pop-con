@@ -166,6 +166,7 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
   const closesAt = closesAtInput ?? (isTicketing ? lastRoundStart(rounds) : '');
   // [P-03] 예전 배치도는 새 배치를 적용하기 전까지 지금 좌석을 그대로 다시 보낸다
   const savedLayout = edit && !layout ? edit.view.layout : undefined;
+  const seatEditor = useSeatMapEditorWindow(layout, applyLayout);
 
   useEffect(() => {
     if (!editTicketingId) return;
@@ -178,6 +179,7 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
       setUnit('seat');
       setStep(0);
       setStudioOpen(false);
+      seatEditor.close();
       setRegisteredId(undefined);
       setConflict(false);
       setMessage('');
@@ -213,6 +215,8 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
     if (value === 'ticketing') setOpensAt(current => current || nextFullHourInSeoul(new Date()));
     setStep(0);
     setStudioOpen(false);
+    // 일반예매로 바꾸면 좌석 배치를 쓰지 않는다. 티켓팅을 다시 고르면 편집 중인 창은 그대로 둔다
+    if (value !== 'ticketing') seatEditor.close();
     setRegisteredId(undefined);
     setMessage('');
   }
@@ -281,16 +285,20 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
     }
   }
 
-  function applyLayout(snapshot: SeatMapDraft) {
+  /** 편집 창이 보낸 배치를 적용한다. 못 하면 그 이유를 돌려주고, 편집 창은 닫히지 않고 이유를 보여 준다 */
+  function applyLayout(snapshot: SeatMapDraft): string | null {
+    if (!isTicketing) return '행사 등록 화면에서 티켓팅을 고른 뒤 다시 배치 적용을 눌러 주세요.';
     try {
       toTicketingPayload(snapshot);
       setLayout(snapshot);
       setMessage('좌석 배치를 적용했어요.');
+      return null;
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '좌석 배치를 확인해 주세요.');
+      const problem = error instanceof Error ? error.message : '좌석 배치를 확인해 주세요.';
+      setMessage(problem);
+      return problem;
     }
   }
-  const seatEditor = useSeatMapEditorWindow(layout, applyLayout);
 
   function openSeatEditor() {
     if (!seatEditor.open()) setMessage('브라우저가 새 창을 막았어요. 주소창의 팝업 차단을 풀고 다시 눌러 주세요.');
@@ -389,6 +397,7 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
       const savedSeatMap = data.mode === 'ticketing' && data.layout ? parseDraft(data.layout) : null;
       setLayout(savedSeatMap ?? undefined);
       setStudioOpen(false);
+      seatEditor.close();
       setRegisteredId(undefined);
       setMode(data.mode);
       setUnit(data.mode === 'ticketing' ? 'seat' : data.unit);
@@ -416,7 +425,14 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
         {editTicketingId && onBack && <button type="button" disabled={submitting} onClick={onBack}
           className="cursor-pointer text-sm text-stone-500 underline underline-offset-4">내 행사로</button>}
         {mode && !editTicketingId && <button type="button" disabled={submitting}
-          onClick={() => { setMode(null); setMessage(''); if (registeredId) setLayout(undefined); }}
+          onClick={() => {
+            setMode(null);
+            setMessage('');
+            if (registeredId) {
+              setLayout(undefined);
+              seatEditor.close();
+            }
+          }}
           className="cursor-pointer text-sm text-stone-500 underline underline-offset-4">예매 방식 변경</button>}
       </div>
 

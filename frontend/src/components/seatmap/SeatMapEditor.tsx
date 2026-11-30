@@ -81,7 +81,14 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
     setCell(Math.max(MIN_CELL, Math.min(MAX_CELL, Math.floor(Math.min(width / columns, height / rows)))));
   }, []);
 
-  useLayoutEffect(() => fitCell(draft.columns, draft.rows), [draft.columns, draft.rows, fitCell]);
+  // 3D 미리보기에서는 2D 화면이 없어 맞출 수 없다. 그동안 크기가 바뀌었으면 2D로 돌아올 때 맞춘다
+  const fittedSize = useRef('');
+  useLayoutEffect(() => {
+    const size = `${draft.columns}x${draft.rows}`;
+    if (view !== '2d' || fittedSize.current === size) return;
+    fittedSize.current = size;
+    fitCell(draft.columns, draft.rows);
+  }, [draft.columns, draft.rows, view, fitCell]);
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
