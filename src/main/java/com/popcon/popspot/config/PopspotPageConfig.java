@@ -13,9 +13,10 @@ public class PopspotPageConfig implements WebMvcConfigurer {
 
     @Override
     public void addViewControllers(ViewControllerRegistry registry) {
-        registry.addRedirectViewController("/", "/popspot/index.html");
-        registry.addRedirectViewController("/popspot", "/popspot/index.html");
-        registry.addRedirectViewController("/popspot/", "/popspot/index.html");
+        // ?event=, ?tab= 같은 화면 주소를 그대로 넘긴다 (빼면 공유·직접 입력한 링크가 첫 화면으로 간다)
+        registry.addRedirectViewController("/", "/popspot/index.html").setKeepQueryParams(true);
+        registry.addRedirectViewController("/popspot", "/popspot/index.html").setKeepQueryParams(true);
+        registry.addRedirectViewController("/popspot/", "/popspot/index.html").setKeepQueryParams(true);
     }
 
     @Override
