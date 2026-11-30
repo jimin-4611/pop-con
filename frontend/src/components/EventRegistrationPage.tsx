@@ -14,6 +14,7 @@ import { ApiError } from '../api/http';
 import { registerEntryEvent } from '../api/entryTickets';
 import { isAllowedImageUrl } from '../api/uploads';
 import { ImageUploadField } from './upload/ImageUploadField';
+import { AddressSearchField } from './AddressSearchField';
 import {
   REGISTRATION_MODES, followStartDate, lastRoundStart, nextFullHourInSeoul, nextRound, type RegistrationMode,
 } from './registrationModel';
@@ -477,7 +478,9 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
                   }} className={inputClass} /></Field>
                   <Field label="행사 종료일"><input type="date" required min={startDate} value={endDate} onChange={e => setEndDate(e.target.value)} className={inputClass} /></Field>
                   <Field label="장소명"><input required maxLength={100} value={venue} onChange={e => setVenue(e.target.value)} placeholder="행사가 열리는 장소" className={inputClass} /></Field>
-                  <Field label="주소"><input required maxLength={200} value={address} onChange={e => setAddress(e.target.value)} placeholder="도로명 주소" className={inputClass} /></Field>
+                  {/* [P] 카카오 우편번호 서비스로 주소 검색. 장소명이 비어 있으면 건물명으로 채운다 */}
+                  <AddressSearchField label="주소" value={address} onChange={setAddress} inputClassName={inputClass} className="sm:col-span-2"
+                    onPicked={data => { if (!venue.trim() && data.buildingName) setVenue(data.buildingName.slice(0, 100)); }} />
                 </div>
                 <ImageUploadField label="포스터 이미지" value={poster} onChange={setPoster} preview={false}
                   hint="포스터 영역에서 미리 볼 수 있어요." inputClassName={inputClass}
