@@ -91,7 +91,9 @@ export function TicketingView({ onOpen }: { onOpen: (id: number) => void }) {
                   <h3 className="min-h-12 text-base font-extrabold leading-6 tracking-tight">{event.title}</h3>
                   <p className="flex items-center gap-1.5 text-sm font-bold">
                     <CalendarDays size={15} aria-hidden="true" />
-                    {dateFormat.format(new Date(event.opensAt))}
+                    {/* 진행 중이면 이미 지난 오픈 시각 대신 판매 종료 시각을 보인다 (목록 정렬 기준과 같다) */}
+                    <span className="font-medium text-stone-500">{isLive ? '판매 종료' : '티켓 오픈'}</span>
+                    {dateFormat.format(new Date(isLive ? event.closesAt : event.opensAt))}
                   </p>
                   <div className="flex items-center justify-between gap-3 border-t border-stone-100 pt-3">
                     <span className="text-sm font-bold">{priceLabel(event)}</span>
