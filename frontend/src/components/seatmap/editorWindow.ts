@@ -1,6 +1,7 @@
 // [T-02] 좌석 배치 편집 창과 행사 등록 화면이 주고받는 메시지. 같은 출처의 서로 아는 창끼리만 받는다.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { parseDraft, type SeatMapDraft } from './model';
+import { newId } from '../../utils/newId';
 
 export const SEAT_MAP_EDITOR_PARAM = 'seatmap-editor';
 const WINDOW_NAME = 'popcon-seatmap-editor';
@@ -127,7 +128,7 @@ export function useSeatMapEditorWindow(initial: SeatMapDraft | undefined, onAppl
         isBlank = false;
       }
       // 다른 등록 화면이 연 편집 창이면 건드리지 않고 새 창을 따로 연다
-      if (!isBlank) target = window.open(editorUrl(), `${WINDOW_NAME}-${crypto.randomUUID()}`, WINDOW_FEATURES);
+      if (!isBlank) target = window.open(editorUrl(), `${WINDOW_NAME}-${newId()}`, WINDOW_FEATURES);
       else target.location.replace(editorUrl());
       if (!target) return false;
     }

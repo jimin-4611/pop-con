@@ -61,8 +61,47 @@ export function useEventScheduleData(eventId: number, isEntry: boolean): EventSc
 
 const won = (n: number) => (n === 0 ? '무료' : `${n.toLocaleString('ko-KR')}원`);
 
-function statusLabel(s: { status: string; bookable: boolean; remaining: number | null; ticketingId: number | null }): string {
+type ScheduleOpenFields = { bookable: boolean; bookingClosesAt: string | null };
+
+/** 서버 시각(Asia/Seoul, 오프셋 없는 문자열)을 시각 값으로 (공통 규칙 1: 서버 시각 기준) */
+function seoulTime(value: string): number {
+  return Date.parse(/(?:[zZ]|[+-]\d\d:?\d\d)$/.test(value) ? value : `${value}+09:00`);
+}
+
+/** [P][T] 이 회차의 예매 마감이 지났는지 */
+export function bookingClosed(s: ScheduleOpenFields, now: number): boolean {
+  return s.bookingClosesAt !== null && now >= seoulTime(s.bookingClosesAt);
+}
+
+/** [P][T] 지금 예매할 수 있는 회차: 서버 판정(bookable) + 화면을 열어 둔 사이 예매 마감이 지났는지 */
+export function scheduleOpen(s: ScheduleOpenFields, now: number): boolean {
+  return s.bookable && !bookingClosed(s, now);
+}
+
+/** 화면을 열어 둔 채 예매 마감이 지나도 버튼이 막히도록 주기적으로 다시 그린다 */
+export function useNow(intervalMs = 10_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(timer);
+  }, [intervalMs]);
+  return now;
+}
+
+/** 로그인하지 않았을 때 예매 칸 위에 보이는 안내 */
+export function LoginToBook({ onLogin }: { onLogin: () => void }) {
+  return (
+    <p className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-[11.5px] font-bold text-amber-900">
+      로그인하면 예매할 수 있어요.
+      <button type="button" onClick={onLogin} className="cursor-pointer underline hover:text-stone-950">로그인</button>
+    </p>
+  );
+}
+
+function statusLabel(s: { status: string; bookable: boolean; bookingClosesAt: string | null; remaining: number | null;
+  ticketingId: number | null }, now: number = Date.now()): string {
   if (s.status === 'CANCELLED') return '회차 취소';
+  if (s.bookable && bookingClosed(s, now)) return '예매 종료';
   if (s.bookable) return s.remaining !== null ? `잔여 ${s.remaining}` : '예매 가능';
   if (s.remaining === 0) return '매진';
   return '예매 마감';
@@ -112,13 +151,20 @@ interface BookingPanelProps {
   onScheduleChange: (scheduleId: number | null) => void;
   /** 지정석: 그 회차의 티켓팅으로. enter면 예매하기를 다시 누르지 않고 대기실 입장을 요청한다 (매진이면 대기 신청 화면) */
   onBookSeat: (ticketingId: number, scheduleId: number, enter: boolean) => void;
+  /** 로그인하지 않으면 회차는 볼 수 있지만 예매 버튼은 막는다 */
+  signedIn: boolean;
+  onLogin: () => void;
 }
 
-export const ScheduleBookingPanel: React.FC<BookingPanelProps> = ({ data, isEntry, scheduleId, onScheduleChange, onBookSeat }) => {
-  if (!isEntry) {
-    return <SeatRoundList data={data} scheduleId={scheduleId} onScheduleChange={onScheduleChange} onBookSeat={onBookSeat} />;
-  }
-  return <EntryScheduleSelect data={data} scheduleId={scheduleId} onScheduleChange={onScheduleChange} />;
+export const ScheduleBookingPanel: React.FC<BookingPanelProps> = (props) => {
+  return (
+    <>
+      {!props.signedIn && !props.data.loading && (props.data.schedules?.schedules.length ?? 0) > 0 && (
+        <LoginToBook onLogin={props.onLogin} />
+      )}
+      {props.isEntry ? <EntryScheduleSelect {...props} /> : <SeatRoundList {...props} />}
+    </>
+  );
 };
 
 /** [P][T] 지정석 회차의 남은 좌석 (티켓팅 상세의 회차 목록: 공통 규칙 3의 선점 중 좌석 포함) */
@@ -142,9 +188,10 @@ function seatRoundLabel(round: TicketingRound | undefined, fallback: string) {
   return round.holding > 0 ? `결제 진행 중 ${round.holding}석` : '매진';
 }
 
-function SeatRoundList({ data, scheduleId, onScheduleChange, onBookSeat }: Omit<BookingPanelProps, 'isEntry'>) {
+function SeatRoundList({ data, scheduleId, onScheduleChange, onBookSeat, signedIn }: BookingPanelProps) {
   const schedules = data.schedules?.schedules ?? [];
   const rounds = useSeatRounds(data.schedules?.ticketingId ?? null);
+  const now = useNow();
   const byDate = useMemo(() => {
     const groups = new Map<string, typeof schedules>();
     for (const s of schedules) {
@@ -171,10 +218,12 @@ function SeatRoundList({ data, scheduleId, onScheduleChange, onBookSeat }: Omit<
             <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
               {list.map((s) => {
                 const round = s.ticketingId !== null ? rounds.get(s.ticketingId) : undefined;
-                const label = seatRoundLabel(round, statusLabel(s));
-                const soldOut = round !== undefined && round.open && round.available === 0;
+                // [P][T] 이 회차의 예매 마감이 지났으면 남은 좌석과 상관없이 막는다
+                const closed = !scheduleOpen(s, now);
+                const label = closed && s.bookable ? '예매 종료' : seatRoundLabel(round, statusLabel(s, now));
+                const soldOut = !closed && round !== undefined && round.open && round.available === 0;
                 const ticketingId = s.ticketingId;
-                const disabled = !s.bookable || ticketingId === null;
+                const disabled = closed || ticketingId === null || !signedIn;
                 const chosen = scheduleId === s.scheduleId;
                 return (
                   <li key={s.scheduleId}>
@@ -200,8 +249,11 @@ function SeatRoundList({ data, scheduleId, onScheduleChange, onBookSeat }: Omit<
                         <span className="block font-black">
                           {s.roundNo}회 · {s.startsAt.slice(11, 16)}~{s.endsAt.slice(11, 16)}
                         </span>
-                        <span className={`text-[10.5px] ${disabled ? '' : soldOut ? 'text-rose-700' : 'text-emerald-700'}`}>{label}</span>
+                        <span className={`text-[10.5px] ${closed ? '' : soldOut ? 'text-rose-700' : 'text-emerald-700'}`}>{label}</span>
                       </span>
+                      {!closed && !signedIn && (
+                        <span className="flex-shrink-0 text-[10.5px] font-bold text-stone-400">로그인 필요</span>
+                      )}
                       {!disabled && (
                         <span className="flex flex-shrink-0 items-center gap-1 rounded-md border-2 border-stone-900 bg-amber-400 px-2 py-1 text-[11px] font-black text-stone-950">
                           <Ticket className="h-3 w-3" aria-hidden="true" />
@@ -220,8 +272,9 @@ function SeatRoundList({ data, scheduleId, onScheduleChange, onBookSeat }: Omit<
   );
 }
 
-function EntryScheduleSelect({ data, scheduleId, onScheduleChange }: Omit<BookingPanelProps, 'isEntry' | 'onBookSeat'>) {
+function EntryScheduleSelect({ data, scheduleId, onScheduleChange, signedIn }: BookingPanelProps) {
   const schedules = data.schedules?.schedules ?? [];
+  const now = useNow();
   const dates = useMemo(() => [...new Set(schedules.map((s) => s.startsAt.slice(0, 10)))], [schedules]);
   const selected = schedules.find((s) => s.scheduleId === scheduleId) ?? null;
   const [date, setDate] = useState<string | null>(null);
@@ -234,7 +287,7 @@ function EntryScheduleSelect({ data, scheduleId, onScheduleChange }: Omit<Bookin
     }
     setDate((current) => {
       if (current && dates.includes(current)) return current;
-      const firstOpen = (selected ?? schedules.find((s) => s.bookable))?.startsAt.slice(0, 10);
+      const firstOpen = (selected ?? schedules.find((s) => scheduleOpen(s, Date.now())))?.startsAt.slice(0, 10);
       return firstOpen ?? dates[0];
     });
   }, [dates, schedules, selected]);
@@ -256,7 +309,7 @@ function EntryScheduleSelect({ data, scheduleId, onScheduleChange }: Omit<Bookin
           ) : (
             <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
               {dates.map((d) => {
-                const open = schedules.some((s) => s.startsAt.startsWith(d) && s.bookable);
+                const open = schedules.some((s) => s.startsAt.startsWith(d) && scheduleOpen(s, now));
                 return (
                   <button
                     key={d}
@@ -292,27 +345,30 @@ function EntryScheduleSelect({ data, scheduleId, onScheduleChange }: Omit<Bookin
             <p className="text-[11.5px] text-stone-400 font-medium">등록된 회차가 없어요.</p>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-              {daySchedules.map((s) => (
-                <button
-                  key={s.scheduleId}
-                  type="button"
-                  disabled={!s.bookable}
-                  aria-pressed={scheduleId === s.scheduleId}
-                  onClick={() => onScheduleChange(s.scheduleId)}
-                  className={`px-2.5 py-2 rounded-lg text-left border text-xs transition-all cursor-pointer disabled:cursor-not-allowed ${
-                    scheduleId === s.scheduleId
-                      ? 'bg-stone-900 text-white border-stone-900'
-                      : s.bookable
-                        ? 'bg-white text-stone-800 border-stone-300 hover:border-stone-900'
-                        : 'bg-white/60 text-stone-400 border-stone-200'
-                  }`}
-                >
-                  <span className="font-black block">
-                    {s.roundNo}회 {s.startsAt.slice(11, 16)}
-                  </span>
-                  <span className="text-[10.5px] opacity-80">{statusLabel(s)}</span>
-                </button>
-              ))}
+              {daySchedules.map((s) => {
+                const open = scheduleOpen(s, now);
+                return (
+                  <button
+                    key={s.scheduleId}
+                    type="button"
+                    disabled={!open}
+                    aria-pressed={scheduleId === s.scheduleId}
+                    onClick={() => onScheduleChange(s.scheduleId)}
+                    className={`px-2.5 py-2 rounded-lg text-left border text-xs transition-all cursor-pointer disabled:cursor-not-allowed ${
+                      scheduleId === s.scheduleId
+                        ? 'bg-stone-900 text-white border-stone-900'
+                        : open
+                          ? 'bg-white text-stone-800 border-stone-300 hover:border-stone-900'
+                          : 'bg-white/60 text-stone-400 border-stone-200'
+                    }`}
+                  >
+                    <span className="font-black block">
+                      {s.roundNo}회 {s.startsAt.slice(11, 16)}
+                    </span>
+                    <span className="text-[10.5px] opacity-80">{statusLabel(s, now)}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -322,6 +378,8 @@ function EntryScheduleSelect({ data, scheduleId, onScheduleChange }: Omit<Bookin
         key={selected?.scheduleId ?? 'none'}
         types={typesForSelection}
         needsSchedule={schedules.length > 0 && !selected}
+        closed={selected !== null && !scheduleOpen(selected, now)}
+        signedIn={signedIn}
         onChanged={data.reload}
       />
     </>
@@ -347,9 +405,12 @@ const ENTRY_RESULT_TEXT: Record<string, string> = {
   CANCELLED: '입장권 선점이 취소됐어요. 결제한 금액은 자동으로 환불돼요.',
 };
 
-function EntryPurchase({ types, needsSchedule, onChanged }: {
+function EntryPurchase({ types, needsSchedule, closed, signedIn, onChanged }: {
   types: EntryTicketType[];
   needsSchedule: boolean;
+  /** 고른 회차의 예매 마감이 지났다 */
+  closed: boolean;
+  signedIn: boolean;
   onChanged: () => void;
 }) {
   const [typeId, setTypeId] = useState<number | null>(types[0]?.ticketTypeId ?? null);
@@ -510,13 +571,16 @@ function EntryPurchase({ types, needsSchedule, onChanged }: {
       </div>
       <button
         type="button"
-        disabled={busy || type.state !== 'ON_SALE'}
+        disabled={busy || closed || !signedIn || type.state !== 'ON_SALE'}
         onClick={() => void run(async () => setHold(await holdEntryTicket(type.ticketTypeId, qty)))}
         className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 border-2 border-stone-900 text-stone-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:bg-stone-200 disabled:border-stone-300 disabled:text-stone-400 disabled:cursor-not-allowed"
       >
         {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Ticket className="w-3.5 h-3.5" />}
-        {type.state === 'ON_SALE' ? `${qty}매 예매하기 · ${won(type.price * qty)}`
-          : type.state === 'SOLD_OUT' ? '매진' : type.state === 'NOT_OPEN' ? '판매 예정' : '판매 종료'}
+        {closed ? '예매 종료'
+          : type.state === 'SOLD_OUT' ? '매진' : type.state === 'NOT_OPEN' ? '판매 예정'
+          : type.state !== 'ON_SALE' ? '판매 종료'
+          : !signedIn ? '로그인 후 예매할 수 있어요'
+          : `${qty}매 예매하기 · ${won(type.price * qty)}`}
       </button>
       {message && <p role="status" className="text-[11px] font-bold text-rose-700">{message}</p>}
     </div>

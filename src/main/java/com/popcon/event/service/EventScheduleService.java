@@ -22,11 +22,12 @@ import java.util.List;
 public class EventScheduleService {
 
     /**
-     * @param bookable 지금 예매할 수 있는 회차: 예정(SCHEDULED)이고 아직 시작 전이며, 티켓팅이 있거나 입장권이 남아 있다
+     * @param bookable 지금 예매할 수 있는 회차: 예정(SCHEDULED)이고 아직 시작 전이며, 예매 마감 전이고, 티켓팅이 있거나 입장권이 남아 있다
+     * @param bookingClosesAt 이 회차의 예매 마감 (지정석은 회차 티켓팅, 인원 예약은 행사의 예약 접수 마감). 없으면 null
      */
     public record Schedule(long scheduleId, int roundNo, LocalDate date, LocalDateTime startsAt, LocalDateTime endsAt,
                            String status, Long ticketingId, Integer capacity, Integer remaining, boolean bookable,
-                           String cast) {
+                           String cast, LocalDateTime bookingClosesAt) {
     }
 
     /** ticketingId: 행사에 연결된 판매 중·오픈 예정 지정석 티켓팅 (없으면 null) */
@@ -84,6 +85,7 @@ public class EventScheduleService {
         boolean available = row.remaining() != null ? row.remaining() > 0 : ticketingId != null;
         return new Schedule(row.scheduleId(), row.roundNo() == null ? 0 : row.roundNo(),
                 row.startsAt() == null ? null : row.startsAt().toLocalDate(), row.startsAt(), row.endsAt(),
-                row.status(), ticketingId, row.capacity(), row.remaining(), open && available, row.castInfo());
+                row.status(), ticketingId, row.capacity(), row.remaining(), open && available, row.castInfo(),
+                row.saleClosesAt());
     }
 }

@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { COMING_SOON, FEATURES } from '../featureFlags';
 import { EventDetailDto, badgeColors, fetchEventDetail, formatBookingPeriod } from '../api/events';
-import { ScheduleBookingPanel, ScheduleTableRows, useEventScheduleData } from './EventSchedulePanel';
+import { ScheduleBookingPanel, ScheduleTableRows, scheduleOpen, useEventScheduleData, useNow } from './EventSchedulePanel';
 import { formatScheduleTime } from '../api/entryTickets';
 import { EventReviewSection } from './EventReviewSection';
 import { NearbyCourse } from './NearbyCourse';
@@ -42,6 +42,9 @@ interface EventDetailPageProps {
   onOpenEvent?: (event: CultureEvent) => void;
   /** [F] 연결된 펀딩 상세 열기 */
   onOpenFunding?: (fundingId: number) => void;
+  /** 로그인하지 않았으면 예매 버튼을 막는다 */
+  signedIn: boolean;
+  onLogin: () => void;
 }
 
 /** 값이 없는 칸에 들어가는 표시 */
@@ -63,6 +66,8 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
   onOpenFunding,
   scheduleId = null,
   onScheduleChange,
+  signedIn,
+  onLogin,
 }) => {
   const [detail, setDetail] = useState<EventDetailDto | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -98,16 +103,26 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
   // [P] 회차·입장권: 입장권 행사는 아래 회차 패널에서 바로 예매한다
   const isEntry = event.bookingType === 'slot';
   const scheduleData = useEventScheduleData(event.id, isEntry);
-  const entryHandled = isEntry && (scheduleData.entry?.types.length ?? 0) > 0;
-  // [T-05] 지정석 예매 버튼이 갈 회차: 고른 회차, 없으면 예매할 수 있는 가장 빠른 회차
+  const now = useNow();
+  // [T-05] 지정석 예매 버튼이 갈 회차: 고른 회차(그 회차가 예매 마감이면 막는다), 고르지 않았으면 예매할 수 있는 가장 빠른 회차
   const seatSchedules = scheduleData.schedules?.schedules ?? [];
+  const chosenSchedule = seatSchedules.find(s => s.scheduleId === scheduleId) ?? null;
   const seatTarget = event.bookingType === 'seat'
-    ? [seatSchedules.find(s => s.scheduleId === scheduleId), ...seatSchedules]
-        .find(s => s !== undefined && s.bookable && s.ticketingId !== null) ?? null
+    ? (chosenSchedule ? [chosenSchedule] : seatSchedules)
+        .find(s => scheduleOpen(s, now) && s.ticketingId !== null) ?? null
     : null;
-  const bookMain = () => seatTarget
-    ? onBookTickets(event, seatTarget.ticketingId ?? undefined, { scheduleId: seatTarget.scheduleId, enter: true })
-    : onBookTickets(event, scheduleData.schedules?.ticketingId ?? undefined, { enter: event.bookingType === 'seat' });
+  // 회차가 하나도 없는 예전 지정석 행사만 행사에 연결된 티켓팅으로 간다
+  const legacyTicketingId = seatSchedules.length === 0 ? scheduleData.schedules?.ticketingId ?? null : null;
+  const mainDisabledReason = !signedIn ? '로그인 후 예매할 수 있어요'
+    : scheduleData.loading ? '회차를 불러오는 중…'
+    : seatTarget || legacyTicketingId !== null ? null
+    : chosenSchedule ? '선택한 회차는 예매가 끝났어요'
+    : '예매할 수 있는 회차가 없어요';
+  const bookMain = () => {
+    if (mainDisabledReason) return;
+    if (seatTarget) onBookTickets(event, seatTarget.ticketingId ?? undefined, { scheduleId: seatTarget.scheduleId, enter: true });
+    else if (legacyTicketingId !== null) onBookTickets(event, legacyTicketingId, { enter: true });
+  };
 
   // 상세를 받기 전에는 목록 카드 정보로 먼저 그린다
   const title = detail?.title ?? event.title;
@@ -562,23 +577,26 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
         {/* A. 관람 날짜 선택 / B. 회차 선택 ([P] event_schedule, 입장권은 여기서 바로 예매) */}
         <ScheduleBookingPanel data={scheduleData} isEntry={isEntry} scheduleId={scheduleId}
           onScheduleChange={(id) => onScheduleChange?.(id)}
-          onBookSeat={(ticketingId, id, enter) => onBookTickets(event, ticketingId, { scheduleId: id, enter })} />
+          onBookSeat={(ticketingId, id, enter) => onBookTickets(event, ticketingId, { scheduleId: id, enter })}
+          signedIn={signedIn} onLogin={onLogin} />
 
         {/* D. Action Buttons */}
         <div className="space-y-2 pt-1">
-          {isOwnSale ? (entryHandled ? null : (
+          {/* [P] 인원 예약(입장권)은 위 회차 칸에서 예매한다. 지정석만 이 버튼으로 고른 회차의 예매로 간다 */}
+          {isOwnSale ? (isEntry ? null : (
             <button
               onClick={bookMain}
-              className="w-full py-3.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-sm font-black flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer group"
+              disabled={mainDisabledReason !== null}
+              className="w-full py-3.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-sm font-black flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer group disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-500 disabled:active:scale-100"
             >
               <Ticket className="w-4 h-4" />
               <span className="min-w-0 text-left">
-                <span className="block">{event.bookingType === 'seat' ? '좌석 선택 예매하기' : '티켓 예매하기'}</span>
-                {seatTarget && <span className="block text-[11px] font-bold text-stone-300">
-                  {seatTarget.roundNo}회 · {formatScheduleTime(seatTarget.startsAt)}
+                <span className="block">{mainDisabledReason ?? '좌석 선택 예매하기'}</span>
+                {(seatTarget ?? chosenSchedule) && <span className={`block text-[11px] font-bold ${mainDisabledReason ? 'text-stone-400' : 'text-stone-300'}`}>
+                  {(seatTarget ?? chosenSchedule)!.roundNo}회 · {formatScheduleTime((seatTarget ?? chosenSchedule)!.startsAt)}
                 </span>}
               </span>
-              <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+              {!mainDisabledReason && <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />}
             </button>
           )) : primaryLink ? (
             <div className="space-y-2">

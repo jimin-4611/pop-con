@@ -1,4 +1,5 @@
 import type { TimeSlot } from './ReservationSlotsEditor';
+import { newId } from '../utils/newId';
 
 /** [P] 행사 등록 예매 방식과 새 티켓팅 폼의 기본값. React 없이 테스트할 수 있게 순수 함수로 둔다 */
 export type RegistrationMode = 'ticketing' | 'general';
@@ -38,10 +39,10 @@ function nextDay(date: string) {
  * 다음 날이 행사 기간 밖이면 날짜를 비워 두어 회차 검사 문구가 고칠 곳을 알려 준다.
  */
 export function nextRound(previous: TimeSlot | undefined, startDate: string, endDate: string): TimeSlot {
-  if (!previous) return { id: crypto.randomUUID(), date: startDate, ...DEFAULT_ROUND_TIME };
+  if (!previous) return { id: newId(), date: startDate, ...DEFAULT_ROUND_TIME };
   const date = previous.date ? nextDay(previous.date) : '';
   const inPeriod = Boolean(date && startDate && endDate && date >= startDate && date <= endDate);
-  return { id: crypto.randomUUID(), date: inPeriod ? date : '', startsAt: previous.startsAt, endsAt: previous.endsAt };
+  return { id: newId(), date: inPeriod ? date : '', startsAt: previous.startsAt, endsAt: previous.endsAt };
 }
 
 /**

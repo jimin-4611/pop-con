@@ -2,13 +2,15 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { Search, X, ArrowLeft, Sparkles, MapPin, Clock, Loader2 } from 'lucide-react';
 import { CultureEvent } from '../types';
 import { EventCard } from './EventCard';
+import { Pagination } from './Pagination';
 import {
   SearchHistoryItem, SearchResult, clearSearchHistory, deleteSearchHistory, fetchSearchHistory, searchEvents, splitHighlight,
 } from '../api/search';
 
 /**
  * [S] 통합 검색 화면. 서버 GET /api/events/search(Elasticsearch, 꺼져 있으면 MySQL)로 찾는다.
- * - 입력하면 잠깐 기다렸다가 자동 검색(최근 검색어에 남기지 않음), 엔터·추천 검색어·최근 검색어를 누르면 저장
+ * - 입력 중에는 찾지 않고 엔터·인기 검색어·최근 검색어를 누르면 검색한다 (최근 검색어에 저장)
+ * - 결과는 페이지 번호로 나눠 본다 (서버 페이징, 한 페이지 PAGE_SIZE개)
  * - 로그인 회원은 검색창 아래에 최근 검색어가 보이고 하나씩·전체 지울 수 있다
  * - 서버에 닿지 못하면 화면에 받아 둔 행사(events)에서 글자로 찾는다
  */
@@ -24,7 +26,6 @@ interface SearchViewProps {
 }
 
 const PAGE_SIZE = 24;
-const DEBOUNCE_MS = 300;
 
 /** 서버에 닿지 못했을 때: 받아 둔 행사에서 글자로 찾기 (예전 화면 동작) */
 function localMatch(events: CultureEvent[], query: string): CultureEvent[] {
@@ -65,10 +66,13 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
   const [result, setResult] = useState<SearchResult | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [offline, setOffline] = useState(false);
-  /** 저장할 검색(엔터 등)을 바로 실행하게 하는 신호 */
-  const [submitted, setSubmitted] = useState<{ q: string; nonce: number } | null>(null);
+  /** 실제로 찾은 검색어 (엔터 등으로 확정한 값). 입력칸(query)과 따로 둔다. nonce: 같은 검색어를 다시 눌러도 새 검색 */
+  const [search, setSearch] = useState<{ q: string; nonce: number }>(() => ({ q: initialQuery.trim(), nonce: 0 }));
+  /** 최근 검색어에 이미 남긴 검색 (카테고리·페이지만 바꿀 때는 다시 저장하지 않는다) */
+  const savedNonce = useRef(0);
+  const [page, setPage] = useState(1);
+  const resultsRef = useRef<HTMLDivElement>(null);
   const [history, setHistory] = useState<SearchHistoryItem[]>([]);
   const [historyError, setHistoryError] = useState('');
 
@@ -123,60 +127,48 @@ export const SearchView: React.FC<SearchViewProps> = ({
     void loadHistory();
   }, [loadHistory]);
 
-  // 검색: 입력은 잠깐 기다렸다가, 엔터 등(submitted)은 바로 + 최근 검색어 저장
+  // 검색: 확정한 검색어(search)·카테고리·페이지가 바뀔 때만 서버에 묻는다. 새 검색어는 첫 페이지에서 한 번만 최근 검색어에 저장
   useEffect(() => {
-    const q = query.trim();
+    const q = search.q;
     if (!q) {
       setResult(null);
       setOffline(false);
       setLoading(false);
       return;
     }
-    const save = submitted !== null && submitted.q === q;
+    const save = search.nonce !== 0 && search.nonce !== savedNonce.current && page === 1;
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      setLoading(true);
-      searchEvents(q, { category: selectedCategory, size: PAGE_SIZE, save, signal: controller.signal })
-        .then((res) => {
-          setResult(res);
-          setOffline(false);
-          if (save) void loadHistory();
-        })
-        .catch(() => {
-          if (controller.signal.aborted) return;
-          setResult(null);
-          setOffline(true);
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setLoading(false);
-        });
-    }, save ? 0 : DEBOUNCE_MS);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [query, selectedCategory, submitted, loadHistory]);
+    setLoading(true);
+    searchEvents(q, { category: selectedCategory, page, size: PAGE_SIZE, save, signal: controller.signal })
+      .then((res) => {
+        setResult(res);
+        setOffline(false);
+        if (save) {
+          savedNonce.current = search.nonce;
+          void loadHistory();
+        }
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setResult(null);
+        setOffline(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [search, selectedCategory, page, loadHistory]);
 
+  /** 엔터·인기 검색어·최근 검색어: 이 검색어로 첫 페이지부터 찾는다 (빈 값이면 전체 행사) */
   const submit = (value: string) => {
     setQuery(value);
-    setSubmitted({ q: value.trim(), nonce: Date.now() });
+    setPage(1);
+    setSearch({ q: value.trim(), nonce: Date.now() });
   };
 
-  const loadMore = async () => {
-    if (!result || loadingMore || result.page >= result.totalPages) return;
-    setLoadingMore(true);
-    try {
-      const next = await searchEvents(query.trim(), { category: selectedCategory, size: PAGE_SIZE, page: result.page + 1 });
-      setResult({
-        ...next,
-        events: [...result.events, ...next.events.filter((e) => !result.events.some((r) => r.id === e.id))],
-        highlights: { ...result.highlights, ...next.highlights },
-      });
-    } catch {
-      // 다음 페이지만 실패: 지금 목록은 그대로 둔다
-    } finally {
-      setLoadingMore(false);
-    }
+  const goPage = (next: number) => {
+    setPage(next);
+    resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const removeHistory = async (item: SearchHistoryItem) => {
@@ -200,29 +192,36 @@ export const SearchView: React.FC<SearchViewProps> = ({
   };
 
   // 검색어가 없으면 받아 둔 행사, 서버에 닿지 못하면 받아 둔 행사에서 글자로, 그 밖에는 서버 결과
-  const baseEvents = useMemo(() => {
-    const q = query.trim();
-    if (!q || offline) {
-      return localMatch(events, q).filter((ev) => selectedCategory === 'all' || ev.category === selectedCategory);
-    }
-    return result?.events ?? [];
-  }, [events, query, offline, result, selectedCategory]);
+  const searchedQuery = search.q;
+  const usingServer = Boolean(searchedQuery) && !offline && result !== null;
+  const byLocation = (ev: CultureEvent) =>
+    selectedLocation === 'all' || ev.location.includes(selectedLocation) || ev.spot.includes(selectedLocation);
 
-  // 지역 칩은 받은 결과 안에서 거른다
-  const filteredEvents = useMemo(
+  // 서버 결과: 서버가 페이지를 나눠 준다 (지역 칩은 받은 페이지 안에서 거른다)
+  // 받아 둔 행사(검색어 없음·서버 연결 실패): 화면에서 거른 뒤 페이지로 자른다
+  const localEvents = useMemo(
     () =>
-      baseEvents.filter(
-        (ev) => selectedLocation === 'all' || ev.location.includes(selectedLocation) || ev.spot.includes(selectedLocation),
-      ),
-    [baseEvents, selectedLocation],
+      usingServer
+        ? []
+        : localMatch(events, searchedQuery)
+          .filter((ev) => selectedCategory === 'all' || ev.category === selectedCategory)
+          .filter(byLocation),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [usingServer, events, searchedQuery, selectedCategory, selectedLocation],
   );
+  const totalPages = usingServer ? result!.totalPages : Math.max(1, Math.ceil(localEvents.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const filteredEvents = usingServer
+    ? result!.events.filter(byLocation)
+    : localEvents.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const totalCount = usingServer
+    ? (selectedLocation === 'all' ? result!.totalCount : filteredEvents.length)
+    : localEvents.length;
 
-  const usingServer = Boolean(query.trim()) && !offline && result !== null;
-  const totalCount = usingServer && selectedLocation === 'all' ? result!.totalCount : filteredEvents.length;
-  const canLoadMore = usingServer && result!.page < result!.totalPages;
   const resetAll = () => {
     setQuery('');
-    setSubmitted(null);
+    setSearch({ q: '', nonce: Date.now() });
+    setPage(1);
     setSelectedCategory('all');
     setSelectedLocation('all');
   };
@@ -253,7 +252,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
           role="search"
           onSubmit={(e) => {
             e.preventDefault();
-            if (query.trim()) submit(query);
+            submit(query);
           }}
           className="relative flex items-center bg-stone-50 border-2 border-stone-900 rounded-2xl px-4 py-3.5 focus-within:bg-white focus-within:border-stone-900 transition-all"
         >
@@ -273,8 +272,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
             <button
               type="button"
               onClick={() => {
+                // 입력칸만 비운다. 결과는 다음 엔터 때 바뀐다
                 setQuery('');
-                setSubmitted(null);
                 inputRef.current?.focus();
               }}
               className="p-1 rounded-full hover:bg-stone-200 text-stone-400 hover:text-stone-700 cursor-pointer ml-2 flex-shrink-0"
@@ -345,7 +344,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
               return (
                 <button
                   key={cat.id}
-                  onClick={() => setSelectedCategory(cat.id)}
+                  onClick={() => { setSelectedCategory(cat.id); setPage(1); }}
                   className={`px-3 py-1.5 rounded-xl font-bold transition-all border cursor-pointer flex-shrink-0 ${
                     isActive
                       ? 'bg-stone-900 text-white border-stone-900'
@@ -366,7 +365,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
               return (
                 <button
                   key={loc.id}
-                  onClick={() => setSelectedLocation(loc.id)}
+                  onClick={() => { setSelectedLocation(loc.id); if (!usingServer) setPage(1); }}
                   className={`px-2.5 py-1 rounded-lg font-bold border transition-all cursor-pointer flex-shrink-0 ${
                     isActive
                       ? 'bg-stone-800 text-white border-stone-800'
@@ -383,13 +382,13 @@ export const SearchView: React.FC<SearchViewProps> = ({
       </div>
 
       {/* 3. Search Results Grid */}
-      <div className="space-y-4">
+      <div ref={resultsRef} className="space-y-4 scroll-mt-24">
 
         {/* Results Header */}
         <div className="flex items-center justify-between gap-3 px-1">
           <div className="min-w-0">
             <h3 className="text-lg font-black text-stone-900 tracking-tight break-words">
-              {query.trim() ? `'${query.trim()}' 검색 결과` : '전체 추천 행사'}
+              {searchedQuery ? `'${searchedQuery}' 검색 결과` : '전체 추천 행사'}
             </h3>
             <p className="text-xs text-stone-500 mt-0.5">
               총 <strong className="text-stone-900 font-mono">{totalCount}</strong>개의 행사가 검색되었습니다.
@@ -397,7 +396,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
             </p>
           </div>
 
-          {(query || selectedCategory !== 'all' || selectedLocation !== 'all') && (
+          {(query || searchedQuery || selectedCategory !== 'all' || selectedLocation !== 'all') && (
             <button
               onClick={resetAll}
               className="text-xs font-bold text-stone-500 hover:text-stone-900 underline cursor-pointer flex-shrink-0"
@@ -408,13 +407,14 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
 
         {/* Event Cards Grid */}
-        {loading && !result && query.trim() && !offline ? (
+        {loading && !result && searchedQuery && !offline ? (
           <div className="py-16 flex justify-center">
             <Loader2 className="w-6 h-6 animate-spin text-stone-400" />
           </div>
         ) : filteredEvents.length > 0 ? (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            <div aria-busy={loading}
+              className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 transition-opacity ${loading ? 'opacity-50' : ''}`}>
               {filteredEvents.map((ev) => {
                 const highlight = usingServer ? result!.highlights[String(ev.id)] : undefined;
                 return (
@@ -432,23 +432,12 @@ export const SearchView: React.FC<SearchViewProps> = ({
                 );
               })}
             </div>
-            {canLoadMore && (
-              <div className="flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => void loadMore()}
-                  disabled={loadingMore}
-                  className="px-5 py-2.5 rounded-xl bg-white border-2 border-stone-900 text-stone-900 text-xs font-black hover:bg-stone-100 disabled:opacity-50 cursor-pointer"
-                >
-                  {loadingMore ? '불러오는 중…' : '검색 결과 더 보기'}
-                </button>
-              </div>
-            )}
+            <Pagination page={currentPage} totalPages={totalPages} onChange={goPage} />
           </>
         ) : (
           <div className="bg-white border-2 border-stone-900 rounded-3xl p-8 sm:p-12 text-center space-y-3">
             <p className="text-base font-black text-stone-800 break-words">
-              '{query}'에 해당하는 행사를 찾을 수 없습니다.
+              {searchedQuery ? `'${searchedQuery}'에 해당하는 행사를 찾을 수 없습니다.` : '조건에 맞는 행사가 없습니다.'}
             </p>
             <p className="text-xs text-stone-500 max-w-sm mx-auto">
               단어의 철자가 정확한지 확인하시거나, 다른 인기 검색어(#잔망루피, #지브리)를 클릭해보세요!

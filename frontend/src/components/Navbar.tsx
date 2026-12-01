@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { COMING_SOON, FEATURES } from '../featureFlags';
 import { PopcornLogo } from './PopcornLogo';
-import { NotificationBell } from './NotificationBell';
+import { HEADER_ICON_BUTTON, NotificationBell } from './NotificationBell';
 
 export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'general-booking' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch' | 'admin' | 'partner' | 'my-tickets' | 'checkin'
   // [M-05] 내 정보
@@ -211,7 +211,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* 돋보기 버튼만 제공 (클릭 시 중앙 화면이 검색창으로 전환) */}
             <button
               onClick={() => handleNavigate('search')}
-              className={`p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer whitespace-nowrap ${
+              className={`${HEADER_ICON_BUTTON} ${
                 activeTab === 'search'
                   ? 'bg-stone-900 text-white border-stone-900'
                   : 'bg-white border-stone-300 hover:border-stone-900 text-stone-700 hover:bg-stone-50'
@@ -225,15 +225,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Wishlist Button */}
             <button
               onClick={() => handleNavigate('wishlist')}
-              className={`hidden sm:flex px-3 py-1.5 rounded-xl border items-center gap-1.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+              className={`max-sm:hidden ${HEADER_ICON_BUTTON} ${
                 activeTab === 'wishlist'
                   ? 'bg-rose-50 border-rose-300 text-rose-700'
-                  : 'bg-white border-stone-300 hover:border-stone-900 text-stone-700'
+                  : 'bg-white border-stone-300 hover:border-stone-900 text-stone-700 hover:bg-stone-50'
               }`}
+              aria-label="관심 행사 찜 목록"
               title="관심 행사 찜 목록"
             >
               <Heart className={`w-4 h-4 ${wishlistCount > 0 ? 'text-rose-500 fill-rose-500' : 'text-stone-400'}`} />
-              <span className="hidden lg:inline font-mono">{wishlistCount}</span>
             </button>
 
             {/* [N-01][N-05] 알림 종: 알림함 드롭다운 + 안 읽은 수 배지 (SSE) */}

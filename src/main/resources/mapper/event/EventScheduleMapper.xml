@@ -3,19 +3,21 @@
 <mapper namespace="com.popcon.event.mapper.EventScheduleMapper">
 
     <!-- 컬럼 순서 = EventScheduleRow 생성자 순서. 판매 중지(STOPPED) 권종은 남은 수량에서 뺀다.
-         [P][T] 지정석 회차는 그 회차 티켓팅의 판매 마감(sale_closes_at)까지만 예매할 수 있다 -->
+         [P][T] 회차는 예매 마감(sale_closes_at)까지만 예매할 수 있다:
+         지정석은 그 회차 티켓팅의 마감, 티켓팅이 없는 회차(인원 예약)는 행사의 예약 접수 마감 -->
     <select id="findByEventId" resultType="com.popcon.event.dto.EventScheduleRow">
         SELECT s.schedule_id, s.round_no, s.starts_at, s.ends_at, s.status, s.ticketing_id,
                CAST(SUM(t.total_qty) AS SIGNED) AS capacity,
                CAST(SUM(CASE WHEN t.status = 'ON_SALE' THEN t.total_qty - t.sold_qty - t.held_qty - t.offered_qty
                              WHEN t.ticket_type_id IS NOT NULL THEN 0 END) AS SIGNED) AS remaining,
-               tg.booking_closes_at AS sale_closes_at, s.cast_info
+               COALESCE(tg.booking_closes_at, ev.booking_closes_at) AS sale_closes_at, s.cast_info
           FROM event_schedule s
+          JOIN event ev ON ev.event_id = s.event_id
           LEFT JOIN entry_ticket_type t ON t.schedule_id = s.schedule_id
           LEFT JOIN ticketing tg ON tg.ticketing_id = s.ticketing_id
          WHERE s.event_id = #{eventId}
          GROUP BY s.schedule_id, s.round_no, s.starts_at, s.ends_at, s.status, s.ticketing_id, tg.booking_closes_at,
-                  s.cast_info
+                  ev.booking_closes_at, s.cast_info
          ORDER BY s.starts_at ASC, s.round_no ASC
     </select>
 

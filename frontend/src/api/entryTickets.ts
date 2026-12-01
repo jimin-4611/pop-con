@@ -16,6 +16,8 @@ export interface EventScheduleItem {
   capacity: number | null;
   remaining: number | null;
   bookable: boolean;
+  /** 이 회차의 예매 마감 (서버 시각, 오프셋 없음). 지나면 예매 버튼을 막는다. 없으면 null */
+  bookingClosesAt: string | null;
   /** [P] 이 회차 출연진 (없으면 null) */
   cast: string | null;
 }

@@ -18,6 +18,7 @@ const NOTICE_MAX_LENGTH = 2000;
 import { isAllowedImageUrl } from '../api/uploads';
 import { ImageUploadField } from './upload/ImageUploadField';
 import { AddressSearchField } from './AddressSearchField';
+import { newId } from '../utils/newId';
 import {
   REGISTRATION_MODES, followStartDate, lastRoundStart, nextFullHourInSeoul, nextRound, type RegistrationMode,
 } from './registrationModel';
@@ -44,7 +45,7 @@ function isStoredSlot(value: unknown): value is ReservationSlot {
     && isValidReservationSlot(value as ReservationSlot);
 }
 
-const newRound = (): TimeSlot => ({ id: crypto.randomUUID(), date: '', startsAt: '', endsAt: '' });
+const newRound = (): TimeSlot => ({ id: newId(), date: '', startsAt: '', endsAt: '' });
 
 function isStoredRound(value: unknown): value is TimeSlot {
   if (!value || typeof value !== 'object') return false;
@@ -209,7 +210,7 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
       // 회차가 없는 예전 티켓팅은 빈 회차 한 줄로 시작한다
       setRounds(view.rounds.length
         ? view.rounds.map(round => ({
-          id: crypto.randomUUID(), date: round.date, startsAt: round.startsAt.slice(0, 5), endsAt: round.endsAt.slice(0, 5),
+          id: newId(), date: round.date, startsAt: round.startsAt.slice(0, 5), endsAt: round.endsAt.slice(0, 5),
           cast: round.cast ?? '',
         }))
         : [newRound()]);
@@ -600,7 +601,7 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
                   </section>
                 ) : (
                   <ReservationSlotsEditor kind="visit" slots={slots} onChange={setSlots}
-                    newSlot={() => ({ id: crypto.randomUUID(), date: '', startsAt: '', endsAt: '', capacity: '' })}
+                    newSlot={() => ({ id: newId(), date: '', startsAt: '', endsAt: '', capacity: '' })}
                     problemOf={slot => isValidReservationSlot(slot) ? null
                       : '날짜·시각·정원을 입력하세요. 종료는 시작보다 늦게, 정원은 1명 이상으로 설정하세요.'} />
                 )}

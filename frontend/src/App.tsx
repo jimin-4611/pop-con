@@ -258,7 +258,6 @@ export default function Home() {
     const handlePopState = () => {
       const p = new URLSearchParams(window.location.search);
       const evId = p.get('event');
-      const isBk = p.get('booking') === '1' || p.get('booking') === 'true';
       const tb = p.get('tab') as MainNavTab | null;
       setTicketingId(tb === 'ticketing' || tb === 'checkin' ? p.get('ticketingId') : null);
       setTicketingGroup(tb === 'ticketing' && p.get('ticketingId') ? p.get('group') : null);
@@ -272,7 +271,8 @@ export default function Home() {
         if (ev) {
           setEventSchedule(scheduleFromParam(String(evId), p.get('schedule')));
           setSelectedEvent(ev);
-          setBookingFlowEvent(isBk ? ev : null);
+          // 주소의 booking=1로 데모 예매 창을 다시 열지 않는다 (서버와 연결되지 않은 화면)
+          setBookingFlowEvent(null);
           return;
         }
       }
@@ -295,8 +295,8 @@ export default function Home() {
     pendingEventRef.current = null;
     const found = events.find((e) => String(e.id) === pending.id);
     if (found) {
+      // 예전에 열어 둔 데모 예매 창(localStorage·booking=1)은 복원하지 않고 행사 상세만 연다
       setSelectedEvent(found);
-      if (pending.booking && found.bookingType !== 'info') setBookingFlowEvent(found);
     }
   }, [events]);
 
@@ -608,6 +608,12 @@ export default function Home() {
   // [T-05] 행사 상세의 예매 버튼: 이 행사에 연결된 티켓팅(판매 중·오픈 예정)이 있으면 새 티켓팅 페이지로 보낸다.
   // 회차를 골랐으면(ticketingId) 그 회차 티켓팅을 바로 연다. 연결된 티켓팅이 없으면 기존 예매 창을 연다
   const openTicketingFor = async (ev: CultureEvent, ticketingId?: number, options: { scheduleId?: number; enter?: boolean } = {}) => {
+    // 로그인하지 않으면 예매 화면으로 가지 않는다 (상세의 예매 버튼도 막혀 있다)
+    if (!currentUser) {
+      setAuthModalTab('login');
+      setAuthModalOpen(true);
+      return;
+    }
     // [T-05] 고른 회차를 지금 방문 기록(행사 상세)에 남겨 뒤로 가기로 돌아와도 그 회차가 선택돼 있게 한다
     if (options.scheduleId !== undefined) {
       const url = new URL(window.location.href);
@@ -618,14 +624,17 @@ export default function Home() {
     let id = ticketingId;
     if (id === undefined) {
       try {
-        const { events: list } = await fetchTicketing(new AbortController().signal);
-        id = list.find((t) => String(t.headEventId) === String(ev.id))?.id;
+        // 티켓팅(대기실)과 일반예매(대기실 없음) 목록 둘 다에서 이 행사의 티켓팅을 찾는다
+        const signal = new AbortController().signal;
+        const [ticketing, general] = await Promise.all([fetchTicketing(signal), fetchTicketing(signal, 'general')]);
+        id = [...ticketing.events, ...general.events].find((t) => String(t.headEventId) === String(ev.id))?.id;
       } catch {
         id = undefined;
       }
     }
     if (id === undefined) {
-      setBookingFlowEvent(ev);
+      // 예전에는 서버와 연결되지 않은 데모 예매 창을 열었다. 이제는 안내만 한다
+      setGroupNotice('지금 예매할 수 있는 회차가 없어요.');
       return;
     }
     setSelectedEvent(null);
@@ -831,6 +840,8 @@ export default function Home() {
               window.scrollTo({ top: 0, behavior: 'instant' });
             }}
             onOpenFunding={openFunding}
+            signedIn={Boolean(currentUser)}
+            onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }}
           />
         ) : (
           <>
@@ -1234,7 +1245,7 @@ export default function Home() {
       {/* 닫혀 있을 때도 붙어 있어야 새로고침 뒤 단계 정리(sessionStorage)가 예전과 같다. 조각만 늦게 받는다 */}
       <ChunkBoundary variant="overlay">
       <BookingFlowModal
-        isOpen={Boolean(bookingFlowEvent)}
+        isOpen={Boolean(bookingFlowEvent) && Boolean(currentUser)}
         onClose={() => setBookingFlowEvent(null)}
         event={bookingFlowEvent}
         onViewMobileTicket={() => {

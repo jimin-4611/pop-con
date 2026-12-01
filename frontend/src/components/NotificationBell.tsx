@@ -32,6 +32,10 @@ function typeIcon(type: string) {
  * [N-01] 알림함 드롭다운, [N-02] 읽음 처리, [N-05] 안 읽은 수 배지 (SSE + 느린 주기 조회).
  * "n분 전"은 서버가 준 시각 기준으로 계산한다 (공통 규칙 1).
  */
+/** 상단 오른쪽 아이콘 버튼(검색·찜·알림)의 공통 크기·모양. 색은 각 버튼이 정한다 */
+export const HEADER_ICON_BUTTON =
+  'inline-flex shrink-0 items-center justify-center p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer';
+
 export const NotificationBell: React.FC<NotificationBellProps> = ({ signedIn, onNavigateTab, onLogin }) => {
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
@@ -146,7 +150,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ signedIn, on
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="relative p-2 rounded-xl text-stone-700 hover:bg-stone-100 transition-colors border border-stone-200 cursor-pointer"
+        className={`relative ${HEADER_ICON_BUTTON} bg-white border-stone-300 hover:border-stone-900 text-stone-700 hover:bg-stone-50`}
         aria-label={unread > 0 ? `알림 (안 읽은 알림 ${unread}개)` : '알림'}
         aria-expanded={open}
       >

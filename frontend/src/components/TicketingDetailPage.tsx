@@ -306,11 +306,19 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, ba
               {isLottery && lottery ? (
                 <TicketingLotteryPanel ticketingId={ticketingId} info={lottery} signedIn={signedIn} onLogin={onLogin}
                   onChanged={() => setLotteryVersion(value => value + 1)} />
-              ) : <><button type="button" disabled={state !== 'open' || checkingAdmission} onClick={() => signedIn ? openBooking() : onLogin()}
+              ) : <>{/* 기준은 지금 고른 회차(이 티켓팅): 판매 종료면 막고, 로그인하지 않았으면 막는다 */}
+              <button type="button" disabled={!signedIn || state !== 'open' || checkingAdmission} onClick={openBooking}
                 className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-3 text-sm font-bold text-white hover:bg-stone-700 disabled:cursor-default disabled:bg-stone-100 disabled:text-stone-500">
                 <Ticket size={16} />
-                {state === 'closed' ? '판매 종료' : state === 'upcoming' ? '오픈 예정' : checkingAdmission ? '입장 확인 중…' : '예매하기'}
+                {state === 'closed' ? '판매 종료' : state === 'upcoming' ? '오픈 예정' : !signedIn ? '로그인 후 예매할 수 있어요'
+                  : checkingAdmission ? '입장 확인 중…' : '예매하기'}
               </button>
+              {!signedIn && state !== 'closed' && (
+                <button type="button" onClick={onLogin}
+                  className="w-full cursor-pointer text-center text-xs font-bold text-stone-500 underline hover:text-stone-900">
+                  로그인하기
+                </button>
+              )}
               {/* [T-20] 그룹 예매: 선착순 지정석 판매 중일 때만 (추첨 회차는 버튼을 숨기고 서버도 막는다) */}
               <button type="button" disabled={!FEATURES.groupBooking || state !== 'open'} onClick={openGroup}
                 title={FEATURES.groupBooking ? undefined : `그룹 예매는 ${COMING_SOON}이에요`}
