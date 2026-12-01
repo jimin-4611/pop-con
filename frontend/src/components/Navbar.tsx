@@ -492,8 +492,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </span>
                   </button>
                 </li>
-                {/* [S] AI 대화 검색은 로그인한 회원에게만 보인다 */}
-                {currentUser && <li>
+                {/* [S] AI 도우미: 행사 찾기 + 이용 안내. 처음 온 비회원도 쓴다 */}
+                <li>
                   <button
                     onClick={() => handleNavigate('aisearch')}
                     className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
@@ -505,15 +505,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <span className="font-bold flex items-center justify-between">
                       <span className="flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                        AI 대화 검색
+                        AI 도우미
                       </span>
                       <ChevronRight className="w-3.5 h-3.5 opacity-60" />
                     </span>
                     <span className={`text-[11px] ${activeTab === 'aisearch' ? 'text-stone-300' : 'text-stone-500'}`}>
-                      말하듯 물어보면 조건에 맞는 행사 찾기
+                      행사 찾기 · 예매 방법 · 이용 안내를 물어보기
                     </span>
                   </button>
-                </li>}
+                </li>
               </ul>
             </div>
 

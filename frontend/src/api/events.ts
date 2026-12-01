@@ -49,7 +49,7 @@ export interface EventDetailDto extends Omit<EventSummaryDto, 'venueName' | 'ven
   notice: string | null;
 }
 
-interface PageDto<T> {
+export interface PageDto<T> {
   content: T[];
   totalCount: number;
   page: number;
@@ -63,7 +63,7 @@ export interface RegionCountDto {
   eventCount: number;
 }
 
-const PAGE_SIZE = 60; // 서버 PageRequest.MAX_SIZE
+export const PAGE_SIZE = 60; // 서버 PageRequest.MAX_SIZE
 
 /**
  * 진행 중·예정 행사 전체. 화면들이 목록을 브라우저에서 거르므로 한 번에 모두 받는다.
@@ -100,7 +100,7 @@ export async function fetchCalendarEvents(
   return list.map((dto) => toCultureEvent(dto));
 }
 
-/** [S] 자연어 검색이 풀어낸 조건 */
+/** [S] AI 어시스턴트가 행사 찾기 질문을 풀어낸 조건 */
 export interface AiSearchFilters {
   category: string | null;
   categoryLabel: string | null;
@@ -117,47 +117,8 @@ export interface AiSearchFilters {
   sort: string;
 }
 
-export interface AiSearchResult {
-  query: string;
-  /** false면 AI 없이 질문 전체를 키워드로 검색한 결과 */
-  aiApplied: boolean;
-  /** true면 행사 검색이 아닌 질문이라 검색하지 않았다 */
-  offTopic: boolean;
-  summary: string | null;
-  /** 조건을 그대로 적용하지 못했을 때의 안내 */
-  notice: string | null;
-  filters: AiSearchFilters;
-  totalCount: number;
-  events: CultureEvent[];
-}
-
-/** [S] 자연어 검색. 질문을 서버가 검색 조건으로 풀어 맞는 행사를 돌려준다 */
-export async function aiSearchEvents(q: string, previous?: string, signal?: AbortSignal): Promise<AiSearchResult> {
-  const params = new URLSearchParams({ q, size: String(PAGE_SIZE) });
-  if (previous) params.set('prev', previous);
-  const res = await apiFetch<{
-    query: string;
-    aiApplied: boolean;
-    offTopic: boolean;
-    summary: string | null;
-    notice: string | null;
-    filters: AiSearchFilters;
-    result: PageDto<EventSummaryDto>;
-  }>(`/api/events/ai-search?${params}`, { signal });
-  return {
-    query: res.query,
-    aiApplied: res.aiApplied,
-    offTopic: res.offTopic,
-    summary: res.summary,
-    notice: res.notice,
-    filters: res.filters,
-    totalCount: res.result.totalCount,
-    events: res.result.content.map((dto) => toCultureEvent(dto)),
-  };
-}
-
 /**
- * [S] AI 대화 검색에서 조건 칩을 빼거나 정렬을 바꿀 때: AI를 다시 부르지 않고 조건 그대로 목록 검색
+ * [S] AI 어시스턴트에서 조건 칩을 빼거나 정렬을 바꿀 때: AI를 다시 부르지 않고 조건 그대로 목록 검색
  */
 export async function searchEventsByFilters(
   f: AiSearchFilters,
