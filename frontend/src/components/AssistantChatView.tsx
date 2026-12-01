@@ -1,22 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, CalendarDays, ChevronDown, Coffee, Heart, MapPin, MessageCircle, RotateCcw, Sparkles, Timer, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, CalendarDays, ChevronDown, CircleHelp, Heart, MessageCircle, RotateCcw, Sparkles, Ticket, Timer, X } from 'lucide-react';
 import { CultureEvent } from '../types';
 import { ApiError } from '../api/http';
-import { AiSearchFilters, AiSearchResult, aiSearchEvents, searchEventsByFilters } from '../api/events';
+import { AiSearchFilters, searchEventsByFilters } from '../api/events';
+import { ASSISTANT_MAX_QUESTION_LENGTH, AssistantKind, AssistantLink, AssistantTurn, askAssistant } from '../api/assistant';
+import { assistantLinkTarget } from './assistant/assistantLinks';
 
 /**
- * [S] AI 대화 검색 (A안: 채팅 개선형).
- * 질문을 보내면 AI가 푼 조건을 칩으로 보여 준다. 칩을 빼거나 정렬을 바꾸면 AI를 다시 부르지 않고 조건 그대로 다시 찾는다.
+ * [S] AI 어시스턴트. 행사 찾기와 팝콘 이용 안내를 한 대화창에서 한다.
+ * 행사 찾기면 AI가 푼 조건을 칩으로 보여 준다. 칩을 빼거나 정렬을 바꾸면 AI를 다시 부르지 않고 조건 그대로 다시 찾는다.
+ * 이용 안내면 답과 함께 관련 화면으로 가는 버튼을 보여 준다.
+ * variant='page'는 메뉴의 AI 도우미 화면, 'panel'은 모든 화면 구석에서 여는 작은 창이다.
  */
 
-const MAX_QUERY_LENGTH = 200;
 const PREVIEW_COUNT = 3;
+/** 서버에 함께 보내는 앞선 대화 수 (서버 Policy.ASSISTANT_HISTORY_TURNS) */
+const HISTORY_TURNS = 6;
 
 const EXAMPLES: { text: string; hint: string; icon: React.ElementType }[] = [
-  { text: '이번 주말 성수에서 볼만한 팝업', hint: '날짜 + 동네 + 종류', icon: CalendarDays },
-  { text: '부산 팝업스토어', hint: '지역으로 찾기', icon: MapPin },
-  { text: '다음 달 대구 공연 마감 임박순', hint: '정렬까지 한 번에', icon: Timer },
-  { text: '홍대 콜라보카페', hint: '카테고리로 찾기', icon: Coffee },
+  { text: '이번 주말 성수에서 볼만한 팝업', hint: '행사 찾기', icon: CalendarDays },
+  { text: '예매 취소는 언제까지 돼요?', hint: '이용 안내', icon: Ticket },
+  { text: '다음 달 대구 공연 마감 임박순', hint: '행사 찾기', icon: Timer },
+  { text: '관계자는 어떻게 신청해요?', hint: '이용 안내', icon: CircleHelp },
 ];
 
 /**
@@ -105,7 +110,7 @@ const PARTICLES: [number, number, number, number, 'dot' | 'star' | 'ring'][] = [
 ];
 
 /** 기다리는 동안 돌아가며 보여 주는 진행 문구 */
-const LOADING_STEPS = ['질문을 읽고 있어요', '지역·날짜·종류로 풀고 있어요', '맞는 행사를 고르고 있어요'];
+const LOADING_STEPS = ['질문을 읽고 있어요', '행사를 찾을지, 이용 방법을 안내할지 고르고 있어요', '답을 정리하고 있어요'];
 const LOADING_STEP_MS = 1400;
 
 /** AI 쪽 말풍선 앞에 붙는 동그란 표시. 생각하는 중이면 별이 돈다 */
@@ -127,9 +132,13 @@ type ChipKey = 'category' | 'region' | 'date' | 'price' | 'keyword';
 interface Turn {
   id: number;
   question: string;
+  /** 답을 받기 전이거나 오류면 null */
+  kind: AssistantKind | null;
+  /** kind=HELP: 이용 안내 답과 이동 버튼 */
+  answer: string | null;
+  links: AssistantLink[];
+  /** kind=SEARCH: false면 AI 없이 질문 그대로 키워드 검색한 결과 */
   aiApplied: boolean;
-  /** 행사 검색이 아닌 질문이라 결과 대신 안내를 보여 준다 */
-  offTopic: boolean;
   summary: string | null;
   notice: string | null;
   filters: AiSearchFilters | null;
@@ -238,13 +247,32 @@ const SkeletonCard: React.FC<{ delay: number }> = ({ delay }) => (
   </div>
 );
 
-interface AiChatSearchViewProps {
+/** 앞선 대화를 서버에 보낼 말로 바꾼다. 무관한 질문과 오류 난 질문은 뺀다 */
+function historyOf(turns: Turn[]): AssistantTurn[] {
+  return turns
+    .filter((t) => t.kind === 'SEARCH' || t.kind === 'HELP')
+    .slice(-HISTORY_TURNS / 2)
+    .flatMap((t) => [
+      { fromUser: true, text: t.question },
+      { fromUser: false, text: t.kind === 'HELP' ? t.answer ?? '' : t.summary ?? '행사를 찾아 보여 드렸어요.' },
+    ]);
+}
+
+interface AssistantChatViewProps {
+  variant?: 'page' | 'panel';
   onOpenDetail: (event: CultureEvent) => void;
   wishlist: number[];
   onToggleWishlist: (id: number) => void;
+  /** 이동 버튼을 눌렀을 때 (서버 AssistantLink 키) */
+  onLink: (key: string) => void;
+  /** panel에서 창 닫기 */
+  onClose?: () => void;
 }
 
-export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail, wishlist, onToggleWishlist }) => {
+export const AssistantChatView: React.FC<AssistantChatViewProps> = ({
+  variant = 'page', onOpenDetail, wishlist, onToggleWishlist, onLink, onClose,
+}) => {
+  const isPanel = variant === 'panel';
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(false);
@@ -279,23 +307,24 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
     const question = text.trim();
     if (!question || loading) return;
     const id = nextId.current++;
-    // 바로 앞 질문을 같이 보내서 "그중에 전시만" 같은 이어지는 말을 풀 수 있게 한다
-    // 검색이 되지 않은 질문(무관한 질문·오류)은 건너뛴다
-    const previous = turns.filter((t) => t.filters && !t.offTopic).at(-1)?.question;
+    // 앞선 대화를 같이 보내서 "그중에 전시만", "그럼 양도는요?" 같은 이어지는 말을 풀 수 있게 한다
+    const history = historyOf(turns);
     setTurns((list) => [
       ...list,
       {
-        id, question, aiApplied: false, offTopic: false, summary: null, notice: null, filters: null,
+        id, question, kind: null, answer: null, links: [], aiApplied: false, summary: null, notice: null, filters: null,
         totalCount: 0, events: [], expanded: false, refining: false, edited: false,
       },
     ]);
     setDraft('');
     setLoading(true);
     try {
-      const result: AiSearchResult = await aiSearchEvents(question, previous);
+      const result = await askAssistant(question, history);
       updateTurn(id, {
+        kind: result.kind,
+        answer: result.answer,
+        links: result.links.filter((link) => assistantLinkTarget(link.key) !== null),
         aiApplied: result.aiApplied,
-        offTopic: result.offTopic,
         summary: result.summary,
         notice: result.notice,
         filters: result.filters,
@@ -303,7 +332,7 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
         events: result.events,
       });
     } catch (error) {
-      updateTurn(id, { error: error instanceof ApiError ? error.message : '검색에 실패했어요. 잠시 후 다시 시도해 주세요.' });
+      updateTurn(id, { error: error instanceof ApiError ? error.message : '답을 받지 못했어요. 잠시 후 다시 시도해 주세요.' });
     } finally {
       setLoading(false);
       inputRef.current?.focus();
@@ -324,11 +353,93 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
   };
 
   const last = turns[turns.length - 1];
-  const suggestions = !loading && last?.filters && !last.offTopic ? followUps(last.filters) : [];
+  const suggestions = !loading && last?.kind === 'SEARCH' && last.aiApplied ? followUps(last.filters) : [];
+
+  const resetConversation = () => { setTurns([]); setDraft(''); inputRef.current?.focus(); };
+
+  const examples = (
+    <div className={`relative grid gap-2 ${isPanel ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2 pt-4'}`}>
+      {EXAMPLES.map(({ text, hint, icon: Icon }, i) => (
+        <button
+          key={text}
+          type="button"
+          onClick={() => void ask(text)}
+          style={{ animationDelay: `${120 + i * 80}ms` }}
+          className="ai-ex ai-card-in group flex items-center gap-3 p-3 rounded-2xl bg-white/90 border-2 border-stone-200 hover:border-stone-900 hover:bg-amber-50 hover:-translate-y-0.5 active:translate-y-0 text-left transition-all cursor-pointer"
+        >
+          <span className="ai-ex-icon flex-shrink-0 w-9 h-9 rounded-xl bg-stone-100 group-hover:bg-amber-400 flex items-center justify-center transition-colors">
+            <Icon className="w-4 h-4 text-stone-700 group-hover:text-stone-900" />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-sm font-black text-stone-900 truncate">{text}</span>
+            <span className="block text-[11px] font-bold text-stone-500">{hint}</span>
+          </span>
+        </button>
+      ))}
+      </div>
+  );
+
+  const form = (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void ask(draft);
+      }}
+      className={`${isPanel ? '' : 'sticky bottom-3 '}flex items-center gap-2 bg-white border-2 border-stone-900 rounded-2xl pl-3.5 pr-2 py-2 transition-shadow focus-within:ring-4 focus-within:ring-amber-200`}
+    >
+      <Sparkles className={`w-4 h-4 text-amber-500 flex-shrink-0 ${draft.trim() ? 'ai-twinkle' : ''}`} aria-hidden="true" />
+      <input
+        ref={inputRef}
+        type="text"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        maxLength={ASSISTANT_MAX_QUESTION_LENGTH}
+        placeholder={turns.length === 0 ? '행사 찾기나 이용 방법을 물어보세요' : '이어서 물어보세요'}
+        aria-label="AI 도우미에게 물어볼 내용"
+        className="w-full py-1.5 text-sm font-bold text-stone-900 placeholder-stone-400 focus:outline-none bg-transparent"
+      />
+      {draft.length > ASSISTANT_MAX_QUESTION_LENGTH * 0.8 && (
+        <span className="flex-shrink-0 text-[10px] font-bold text-stone-400">{draft.length}/{ASSISTANT_MAX_QUESTION_LENGTH}</span>
+      )}
+      <button
+        type="submit"
+        disabled={loading || !draft.trim()}
+        aria-label="보내기"
+        className={`${!loading && draft.trim() ? 'ai-glow' : ''} flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-xl active:scale-90 bg-amber-400 hover:bg-amber-300 border-2 border-stone-900 text-stone-950 disabled:bg-stone-100 disabled:border-stone-300 disabled:text-stone-400 cursor-pointer disabled:cursor-default transition-all`}
+      >
+        <ArrowUp className="w-4 h-4" strokeWidth={3} />
+      </button>
+    </form>
+  );
 
   return (
-    <div className="w-full max-w-4xl mx-auto py-2 space-y-4">
+    <div className={isPanel ? 'flex flex-col h-full min-h-0' : 'w-full max-w-4xl mx-auto py-2 space-y-4'}>
       <style>{VIEW_STYLE}</style>
+      {isPanel ? (
+        <div className="flex items-center gap-2.5 px-4 py-3 border-b-2 border-stone-900 bg-amber-50">
+          <div className="flex-shrink-0 w-9 h-9 rounded-xl bg-amber-400 border-2 border-stone-900 flex items-center justify-center" aria-hidden="true">
+            <Sparkles className="w-4 h-4 text-stone-900" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-sm font-black text-stone-900">팝콘 AI 도우미</h2>
+            <p className="text-[11px] font-bold text-stone-500 truncate">행사 찾기 · 이용 방법 안내</p>
+          </div>
+          <div className="ml-auto flex items-center gap-1">
+            {turns.length > 0 && (
+              <button type="button" disabled={loading} onClick={resetConversation} aria-label="새 대화"
+                className="w-8 h-8 rounded-lg hover:bg-amber-100 flex items-center justify-center cursor-pointer disabled:opacity-40">
+                <RotateCcw className="w-4 h-4 text-stone-700" />
+              </button>
+            )}
+            {onClose && (
+              <button type="button" onClick={onClose} aria-label="AI 도우미 닫기"
+                className="w-8 h-8 rounded-lg hover:bg-amber-100 flex items-center justify-center cursor-pointer">
+                <X className="w-4 h-4 text-stone-700" />
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
       <div className="relative overflow-hidden bg-white border-2 border-stone-900 rounded-3xl p-5 sm:p-6">
         <div className="pointer-events-none absolute inset-0" aria-hidden="true">
           <div className="ai-blob-a absolute -top-16 -right-12 w-52 h-52 rounded-full bg-amber-100" />
@@ -361,19 +472,19 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg sm:text-xl font-black text-stone-900">
-                <span className="ai-gradient-text">AI</span> 대화 검색
+                <span className="ai-gradient-text">AI</span> 도우미
               </h2>
               <span className="ai-shine px-2 py-0.5 rounded-full bg-stone-900 text-amber-300 text-[10px] font-black tracking-wide">BETA</span>
             </div>
             <p className="text-xs sm:text-[13px] text-stone-600 leading-relaxed">
-              찾고 싶은 행사를 말하듯 적어 보세요. 풀어낸 조건은 칩으로 보여 드리고, 칩의 X를 누르면 그 조건만 빼고 다시 찾아요.
+              보고 싶은 행사도, 팝콘 이용 방법도 말하듯 물어보세요. 찾은 행사의 조건은 칩으로 보여 드리고, 칩의 X를 누르면 그 조건만 빼고 다시 찾아요.
             </p>
           </div>
           {turns.length > 0 && (
             <button
               type="button"
               disabled={loading}
-              onClick={() => { setTurns([]); setDraft(''); inputRef.current?.focus(); }}
+              onClick={resetConversation}
               className="relative ml-auto flex-shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border-2 border-stone-900 bg-white hover:bg-stone-100 text-[11px] font-black text-stone-900 cursor-pointer disabled:opacity-40"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -381,31 +492,18 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
             </button>
           )}
         </div>
-        {turns.length === 0 && (
-          <div className="relative grid grid-cols-1 sm:grid-cols-2 gap-2 pt-4">
-            {EXAMPLES.map(({ text, hint, icon: Icon }, i) => (
-              <button
-                key={text}
-                type="button"
-                onClick={() => void ask(text)}
-                style={{ animationDelay: `${120 + i * 80}ms` }}
-                className="ai-ex ai-card-in group flex items-center gap-3 p-3 rounded-2xl bg-white/90 border-2 border-stone-200 hover:border-stone-900 hover:bg-amber-50 hover:-translate-y-0.5 active:translate-y-0 text-left transition-all cursor-pointer"
-              >
-                <span className="ai-ex-icon flex-shrink-0 w-9 h-9 rounded-xl bg-stone-100 group-hover:bg-amber-400 flex items-center justify-center transition-colors">
-                  <Icon className="w-4 h-4 text-stone-700 group-hover:text-stone-900" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-black text-stone-900 truncate">{text}</span>
-                  <span className="block text-[11px] font-bold text-stone-500">{hint}</span>
-                </span>
-              </button>
-            ))}
+        {turns.length === 0 && examples}
+      </div>
+      )}
+
+      <div className={isPanel ? 'flex-1 min-h-0 overflow-y-auto p-3 space-y-4' : 'bg-white border-2 border-stone-900 rounded-3xl p-4 sm:p-5 space-y-4'} aria-live="polite">
+        {turns.length === 0 && isPanel && (
+          <div className="space-y-2">
+            <p className="text-sm font-bold text-stone-700">안녕하세요! 보고 싶은 행사를 찾아 드리고, 예매·취소·양도·회원가입 같은 팝콘 이용 방법을 알려 드려요.</p>
+            {examples}
           </div>
         )}
-      </div>
-
-      <div className="bg-white border-2 border-stone-900 rounded-3xl p-4 sm:p-5 space-y-4" aria-live="polite">
-        {turns.length === 0 && (
+        {turns.length === 0 && !isPanel && (
           <div className="flex flex-col items-center gap-2 py-8 text-center">
             <div className="ai-bob relative w-14 h-14 rounded-full bg-amber-50 border-2 border-amber-200 flex items-center justify-center">
               <MessageCircle className="w-7 h-7 text-amber-400" />
@@ -416,7 +514,7 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
               </span>
             </div>
             <p className="text-sm font-bold text-stone-500">위 예시를 누르거나 아래에 질문을 적어 보세요.</p>
-            <p className="text-[11px] text-stone-400">지역, 날짜, 종류, 가격, 정렬을 한 문장에 섞어도 알아들어요.</p>
+            <p className="text-[11px] text-stone-400">행사는 지역·날짜·종류·가격을 한 문장에, 이용 방법은 궁금한 그대로 물어보세요.</p>
           </div>
         )}
 
@@ -437,14 +535,39 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
               </div>
             )}
 
-            {turn.offTopic && (
+            {turn.kind === 'HELP' && (
+              <div className="flex items-start gap-2 ai-slide-l">
+                <AiAvatar />
+                <div className="min-w-0 sm:max-w-[92%] p-3.5 rounded-2xl rounded-tl-md bg-amber-50 border-2 border-amber-400 space-y-2.5">
+                  <p className="text-sm font-bold text-amber-950 whitespace-pre-line break-words">{turn.answer}</p>
+                  {turn.links.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {turn.links.map((link, i) => (
+                        <button
+                          key={link.key}
+                          type="button"
+                          onClick={() => onLink(link.key)}
+                          style={{ animationDelay: `${200 + i * 70}ms` }}
+                          className="ai-pop inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white border-2 border-stone-900 hover:bg-amber-400 text-[11px] font-black text-stone-900 transition-colors cursor-pointer"
+                        >
+                          {link.label}
+                          <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {turn.kind === 'OFF_TOPIC' && (
               <div className="flex items-start gap-2 ai-slide-l">
                 <AiAvatar />
                 <div className="min-w-0 sm:max-w-[92%] p-3.5 rounded-2xl rounded-tl-md bg-stone-50 border-2 border-stone-300 space-y-2">
                   <p className="text-sm font-bold text-stone-800">
-                    이 질문은 도와드리기 어려워요. 저는 공연·전시·팝업 같은 행사를 찾아 드려요.
+                    이 질문은 도와드리기 어려워요. 저는 공연·전시·팝업 같은 행사를 찾아 드리고, 팝콘 이용 방법을 안내해 드려요.
                   </p>
-                  <p className="text-xs text-stone-500">지역, 날짜, 종류를 넣어 이렇게 물어보세요.</p>
+                  <p className="text-xs text-stone-500">이렇게 물어보세요.</p>
                   <div className="flex flex-wrap gap-1.5">
                     {EXAMPLES.slice(0, 2).map(({ text }) => (
                       <button
@@ -462,14 +585,14 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
               </div>
             )}
 
-            {turn.filters && !turn.offTopic && (
+            {turn.kind === 'SEARCH' && turn.filters && (
               <div className="flex items-start gap-2 ai-slide-l">
               <AiAvatar />
               <div className="min-w-0 flex-1 sm:max-w-[92%] p-3.5 rounded-2xl rounded-tl-md bg-amber-50 border-2 border-amber-400 space-y-2.5">
                 <div className="flex items-start justify-between gap-2 text-sm font-bold text-amber-950">
                   <span>
                     {!turn.aiApplied
-                      ? 'AI 검색을 쓸 수 없어 입력한 문장 그대로 키워드 검색했어요.'
+                      ? '지금은 AI를 쓸 수 없어 입력한 문장 그대로 행사를 검색했어요.'
                       : turn.edited
                         ? `조건을 바꿔서 ${turn.totalCount}개를 찾았어요`
                         : turn.summary ?? '질문을 아래 조건으로 풀어서 찾았어요.'}
@@ -532,7 +655,7 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
                     조건에 맞는 행사가 없어요. 칩을 빼서 조건을 넓혀 보세요.
                   </p>
                 ) : (
-                  <div className={`grid gap-2.5 transition-opacity ${turn.refining ? 'opacity-50' : ''} ${turn.expanded ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4' : 'grid-cols-2 sm:grid-cols-4'}`}>
+                  <div className={`grid gap-2.5 transition-opacity ${turn.refining ? 'opacity-50' : ''} ${isPanel ? 'grid-cols-2' : turn.expanded ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4' : 'grid-cols-2 sm:grid-cols-4'}`}>
                     {(turn.expanded ? turn.events : turn.events.slice(0, PREVIEW_COUNT)).map((ev, i) => (
                       <CompactCard
                         key={ev.id}
@@ -581,7 +704,7 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
                 <div className="h-full rounded-full bg-amber-400 transition-all duration-1000 ease-out"
                   style={{ width: `${((loadingStep + 1) / (LOADING_STEPS.length + 1)) * 100}%` }} />
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className={`grid gap-2.5 ${isPanel ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
                 {[0, 1, 2].map((i) => <SkeletonCard key={i} delay={i * 90} />)}
               </div>
             </div>
@@ -605,38 +728,10 @@ export const AiChatSearchView: React.FC<AiChatSearchViewProps> = ({ onOpenDetail
           </div>
         )}
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void ask(draft);
-          }}
-          className="sticky bottom-3 flex items-center gap-2 bg-white border-2 border-stone-900 rounded-2xl pl-3.5 pr-2 py-2 transition-shadow focus-within:ring-4 focus-within:ring-amber-200"
-        >
-          <Sparkles className={`w-4 h-4 text-amber-500 flex-shrink-0 ${draft.trim() ? 'ai-twinkle' : ''}`} aria-hidden="true" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            maxLength={MAX_QUERY_LENGTH}
-            placeholder={turns.length === 0 ? '이번 주말 성수에서 볼만한 팝업' : '이어서 물어보세요'}
-            aria-label="AI에게 물어볼 내용"
-            className="w-full py-1.5 text-sm font-bold text-stone-900 placeholder-stone-400 focus:outline-none bg-transparent"
-          />
-          {draft.length > MAX_QUERY_LENGTH * 0.8 && (
-            <span className="flex-shrink-0 text-[10px] font-bold text-stone-400">{draft.length}/{MAX_QUERY_LENGTH}</span>
-          )}
-          <button
-            type="submit"
-            disabled={loading || !draft.trim()}
-            aria-label="보내기"
-            className={`${!loading && draft.trim() ? 'ai-glow' : ''} flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-xl active:scale-90 bg-amber-400 hover:bg-amber-300 border-2 border-stone-900 text-stone-950 disabled:bg-stone-100 disabled:border-stone-300 disabled:text-stone-400 cursor-pointer disabled:cursor-default transition-all`}
-          >
-            <ArrowUp className="w-4 h-4" strokeWidth={3} />
-          </button>
-        </form>
+        {!isPanel && form}
         <div ref={bottomRef} />
       </div>
+      {isPanel && <div className="p-3 border-t-2 border-stone-200">{form}</div>}
     </div>
   );
 };

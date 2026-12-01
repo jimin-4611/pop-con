@@ -93,7 +93,7 @@ public class TicketingListingService {
 
         var size = mapper.findLayoutSize(row.layoutId());
         var layout = size == null ? null : new TicketingLayout(size.columns(), size.rows(),
-                mapper.findSeats(row.layoutId()), mapper.findFacilities(row.layoutId()));
+                mapper.findSeats(row.layoutId()), mapper.findFacilities(row.layoutId()), size.editorDraft());
         LocalDateTime now = LocalDateTime.now(Policy.ZONE);
         var rounds = mapper.findRounds(row.headEventId()).stream()
                 .map(r -> new Round(r.ticketingId(), r.roundNo(), offset(r.startsAt()), offset(r.endsAt()),

@@ -14,6 +14,8 @@ import { RecommendationRow } from './components/RecommendationRow';
 import { VerifyEmailResultDialog, EmailVerifyBanner } from './components/EmailVerification';
 import { ChunkBoundary, pageFallback } from './components/ChunkBoundary';
 import { lazyNamed } from './utils/lazyNamed';
+import { AssistantLauncher } from './components/assistant/AssistantLauncher';
+import { assistantLinkTarget } from './components/assistant/assistantLinks';
 import { fetchAllEvents, toHeroBanner } from './api/events';
 import { fetchMe, fetchSocialPending, logout, rememberLoginMember, takeLoginReturn, SocialPending, type LoginReturn } from './api/auth';
 import { fetchTicketing, type TicketingEvent } from './api/ticketing';
@@ -53,7 +55,7 @@ const scheduleFromParam = (eventId: string, value: string | null) =>
 const FundingView = lazyNamed(() => import('./components/FundingView'), 'FundingView');
 const MyFundingPledgesPage = lazyNamed(() => import('./components/MyFundingPledgesPage'), 'MyFundingPledgesPage');
 const NearbyView = lazyNamed(() => import('./components/NearbyView'), 'NearbyView');
-const AiChatSearchView = lazyNamed(() => import('./components/AiChatSearchView'), 'AiChatSearchView');
+const AssistantChatView = lazyNamed(() => import('./components/AssistantChatView'), 'AssistantChatView');
 const SearchView = lazyNamed(() => import('./components/SearchView'), 'SearchView');
 const MyTicketsPage = lazyNamed(() => import('./components/MyTicketsPage'), 'MyTicketsPage');
 const MyStaysPage = lazyNamed(() => import('./components/MyStaysPage'), 'MyStaysPage');
@@ -507,6 +509,26 @@ export default function Home() {
     setRegistrationMode(null);
     setPartnerSection(null);
     setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  // [S] AI 도우미의 이동 버튼: 로그인이 필요한 화면은 비회원에게 로그인 창을 먼저 연다
+  const openAssistantLink = (key: string) => {
+    const target = assistantLinkTarget(key);
+    if (!target) return;
+    if ('auth' in target) {
+      setAuthModalTab(target.auth);
+      setAuthModalOpen(true);
+    } else if (target.loginRequired && !currentUser) {
+      setAuthModalTab('login');
+      setAuthModalOpen(true);
+    } else {
+      handleTabChange(target.tab);
+    }
+  };
+
+  const openEventFromAssistant = (target: CultureEvent) => {
+    setSelectedEvent(target);
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
@@ -1205,31 +1227,13 @@ export default function Home() {
             return Boolean(found);
           }} />}
 
-        {/* ================= VIEW 10: AI 대화 검색 ([S] 자연어 검색) ================= */}
-        {activeTab === 'aisearch' && !currentUser && (
-          <section className="max-w-xl mx-auto bg-white border-2 border-stone-900 rounded-3xl p-8 text-center space-y-3">
-            <h1 className="text-lg font-black text-stone-900">AI 대화 검색</h1>
-            <p className="text-sm text-stone-600">로그인하면 말하듯 물어보고 행사를 찾을 수 있어요.</p>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthModalTab('login');
-                setAuthModalOpen(true);
-              }}
-              className="px-4 py-2 rounded-xl bg-stone-900 text-white text-sm font-bold cursor-pointer hover:bg-stone-800"
-            >
-              로그인
-            </button>
-          </section>
-        )}
-        {activeTab === 'aisearch' && currentUser && (
-          <AiChatSearchView
-            onOpenDetail={(target) => {
-              setSelectedEvent(target);
-              window.scrollTo({ top: 0, behavior: 'instant' });
-            }}
+        {/* ================= VIEW 10: AI 도우미 ([S] 행사 찾기 + 이용 안내, 비회원도 쓴다) ================= */}
+        {activeTab === 'aisearch' && (
+          <AssistantChatView
+            onOpenDetail={openEventFromAssistant}
             wishlist={wishlist}
             onToggleWishlist={toggleWishlist}
+            onLink={openAssistantLink}
           />
         )}
 
@@ -1375,6 +1379,15 @@ export default function Home() {
         }}
       />
       </ChunkBoundary>}
+
+      {/* [S] 모든 화면의 AI 도우미 버튼 (도우미 전체 화면에서는 감춘다) */}
+      <AssistantLauncher
+        hidden={activeTab === 'aisearch'}
+        onOpenDetail={openEventFromAssistant}
+        wishlist={wishlist}
+        onToggleWishlist={toggleWishlist}
+        onLink={openAssistantLink}
+      />
 
       {/* Footer */}
       <footer className="mt-auto border-t border-stone-200 bg-white py-6 px-4 text-center text-xs text-stone-500 space-y-1">

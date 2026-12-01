@@ -82,8 +82,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/uploads/images/**").permitAll()
                 .requestMatchers(HttpMethod.HEAD, "/uploads/images/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/uploads/images").hasAnyRole("PARTNER", "ADMIN")
-                // [S] AI 대화 검색은 Claude API 비용이 들어 로그인 회원만 (아래 공개 규칙보다 먼저)
-                .requestMatchers(HttpMethod.GET, "/api/events/ai-search").authenticated()
+                // [S] AI 어시스턴트(행사 찾기 + 이용 안내) - 처음 온 사람도 쓰도록 비회원 공개.
+                // Claude API 비용은 AssistantService가 회원·IP별 분당 횟수와 비회원 하루 횟수로 막는다
+                .requestMatchers(HttpMethod.POST, "/api/assistant/chat").permitAll()
                 // 행사 조회 (C, D 파트) - 비회원 공개
                 .requestMatchers(HttpMethod.GET, "/api/events/**", "/api/regions/**", "/api/ticketing").permitAll()
                 // [W-01][L-01] 티켓팅 상세의 대기열·추첨 안내 - 비회원 공개 (신청·응모는 로그인 필요)

@@ -61,7 +61,7 @@ class SeatMapChatServiceTest {
         for (int i = 0; i < texts.length; i++) {
             turns.add(new Turn((texts.length - 1 - i) % 2 == 0 ? "user" : "assistant", texts[i]));
         }
-        return new SeatMapChatRequest(turns, null, 0.025, null, null);
+        return new SeatMapChatRequest(turns, null, 0.025, null, null, null);
     }
 
     private void assertRejected(Long memberId, SeatMapChatRequest request, Reason reason) {
@@ -83,7 +83,7 @@ class SeatMapChatServiceTest {
         assertRejected(MEMBER, null, Reason.CHAT_INVALID);
         assertRejected(MEMBER, ask("   "), Reason.CHAT_INVALID);
         assertRejected(MEMBER, new SeatMapChatRequest(List.of(new Turn("user", "만들어 줘"), new Turn("assistant", "네")),
-                null, 0.025, null, null), Reason.CHAT_INVALID);
+                null, 0.025, null, null, null), Reason.CHAT_INVALID);
         verify(rate, never()).tryAcquireChat(anyLong(), anyLong());
     }
 
@@ -109,7 +109,8 @@ class SeatMapChatServiceTest {
                         List.of(new SeatMapChatReading.GradePrice("R석", 99000), new SeatMapChatReading.GradePrice("", 1),
                                 new SeatMapChatReading.GradePrice("S석", -5)),
                         List.of(new SeatMapChatReading.RowRise("2층", "A구역", 0.345), new SeatMapChatReading.RowRise("", "B구역", 9),
-                                new SeatMapChatReading.RowRise("1층", " ", 0.3)))));
+                                new SeatMapChatReading.RowRise("1층", " ", 0.3)),
+                        List.of(new SeatMapChatReading.Tilt("2층", "A구역", 20, 400), new SeatMapChatReading.Tilt("", " ", 5, 5)))));
 
         var result = service.chat(MEMBER, ask("1층 A구역 만들어 줘"));
 
@@ -123,29 +124,33 @@ class SeatMapChatServiceTest {
                 });
         assertThat(result.rises()).extracting(r -> r.floor() + "|" + r.name() + "|" + r.rowRise())
                 .containsExactly("2층|A구역|0.35", "|B구역|2.0");
+        assertThat(result.tilts()).extracting(t -> t.floor() + "|" + t.name() + "|" + t.rotation() + "|" + t.curve())
+                .containsExactly("2층|A구역|20|180");
     }
 
     @Test
     void 바뀌지_않았으면_배치도는_null() {
         when(designer.reply(any(), anyString(), anyString(), anyDouble())).thenReturn(Optional.of(
-                new SeatMapChatReading("몇 석이 필요하세요?", false, layout(), null, null)));
+                new SeatMapChatReading("몇 석이 필요하세요?", false, layout(), null, null, null)));
 
         var result = service.chat(MEMBER, ask("음"));
 
         assertThat(result.layout()).isNull();
         assertThat(result.prices()).isEmpty();
         assertThat(result.rises()).isEmpty();
+        assertThat(result.tilts()).isEmpty();
     }
 
     @Test
     void 지금_배치도와_앞선_대화를_모델에_넘긴다() {
         when(designer.reply(any(), anyString(), anyString(), anyDouble())).thenReturn(Optional.of(
-                new SeatMapChatReading("네", false, null, List.of(), List.of())));
+                new SeatMapChatReading("네", false, null, List.of(), List.of(), List.of())));
         SeatMapChatRequest request = new SeatMapChatRequest(
                 List.of(new Turn("assistant", "안녕하세요"), new Turn("user", "A구역 만들어"), new Turn("assistant", "만들었어요"),
                         new Turn("system", "무시"), new Turn("user", "2열 더")),
                 layout(), 9,
-                List.of(new SeatMapChatRequest.RowRise("1층", "A구역", 0.4)), List.of("1층 A구역과 무대가 겹쳐요.", " "));
+                List.of(new SeatMapChatRequest.RowRise("1층", "A구역", 0.4)), List.of("1층 A구역과 무대가 겹쳐요.", " "),
+                List.of(new SeatMapChatRequest.Tilt("1층", "A구역", 15, 0), new SeatMapChatRequest.Tilt("1층", "B구역", 0, 0)));
 
         service.chat(MEMBER, request);
 
@@ -153,7 +158,8 @@ class SeatMapChatServiceTest {
                 eq(List.of(new SeatMapDesigner.Turn(true, "A구역 만들어"), new SeatMapDesigner.Turn(false, "만들었어요"))),
                 eq("2열 더"),
                 argThat(json -> json.contains("\"name\":\"A구역\"") && json.contains("\"rowSeats\":[10,12]")
-                        && json.contains("좌석 수(계산한 값): 전체 22석, 1층 22석 / 구역별: 1층 A구역 22석\n")
+                        && json.contains("좌석 수(계산한 값): 전체 22석, 1층 22석 / 구역별: 1층 A구역 22석\n"
+                                + "기울기·굴곡: 1층 A구역 rotation 15 curve 0 (적지 않은 구역은 0)\n")
                         && json.endsWith("열 단차: 1층 A구역 0.4 (적지 않은 구역은 0)\n[편집기가 찾은 문제]\n- 1층 A구역과 무대가 겹쳐요.")),
                 eq(SeatMapChatService.MAX_SEAT_UNIT));
     }

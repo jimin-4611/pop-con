@@ -43,12 +43,16 @@ public final class Policy {
     public static final int MAIL_RETRY_GRACE_SECONDS = 60;
 
     /**
-     * [S] 자연어 검색: 질문 최대 길이, IP당 분당 호출 수, 해석 결과 캐시 시간.
+     * [S] AI 어시스턴트(행사 찾기 + 사이트 이용 안내): 질문 최대 길이, 함께 보내는 앞선 대화 수와 한 마디 최대 길이,
+     * 분당 호출 수(회원은 회원별, 비회원은 IP별), 비회원 IP별 하루 호출 수, 답변 캐시 시간.
      * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
      */
-    public static final int AI_SEARCH_MAX_QUERY_LENGTH = 200;
-    public static final int AI_SEARCH_PER_MINUTE = 10;
-    public static final int AI_SEARCH_CACHE_HOURS = 24;
+    public static final int ASSISTANT_MAX_QUESTION_LENGTH = 200;
+    public static final int ASSISTANT_HISTORY_TURNS = 6;
+    public static final int ASSISTANT_HISTORY_TEXT_MAX_LENGTH = 500;
+    public static final int ASSISTANT_PER_MINUTE = 10;
+    public static final int ASSISTANT_GUEST_PER_DAY = 30;
+    public static final int ASSISTANT_CACHE_HOURS = 24;
 
 
     /**
@@ -77,8 +81,8 @@ public final class Policy {
      * AI 사진 분석 회원당 시간당 횟수와 사진 최대 크기 (application.yaml multipart 한도와 같게 둔다).
      * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
      */
-    public static final int SEAT_MAP_MAX_COLUMNS = 120;
-    public static final int SEAT_MAP_MAX_ROWS = 100;
+    public static final int SEAT_MAP_MAX_COLUMNS = 999;
+    public static final int SEAT_MAP_MAX_ROWS = 999;
     public static final int SEAT_MAP_MAX_SEATS = 5000;
     public static final int SEAT_MAP_MAX_FACILITIES = 500;
     public static final int SEAT_MAP_AI_PER_HOUR = 10;

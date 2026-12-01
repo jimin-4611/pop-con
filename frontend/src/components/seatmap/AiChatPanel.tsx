@@ -53,7 +53,7 @@ export function AiChatPanel({ draft, problems, onChange }: Props) {
       const result = await chatSeatMap(history.map(({ role, text }) => ({ role, text })), latest.current.draft, latest.current.problems,
         controller.signal);
       const before = latest.current.draft;
-      const next = applyChatResult(before, result.analysis, result.prices, result.rises);
+      const next = applyChatResult(before, result.analysis, result.prices, result.rises, result.tilts);
       let applied: string | undefined;
       if (next !== before) {
         onChange(next);
@@ -61,7 +61,7 @@ export function AiChatPanel({ draft, problems, onChange }: Props) {
         const layoutChanged = result.analysis !== null && next.facilities !== before.facilities;
         const what = layoutChanged
           ? `배치도에 반영했어요 · 구역 ${next.sections.length}개 · ${derived.seats.length.toLocaleString('ko-KR')}석`
-          : `${[next.grades !== before.grades && '가격', next.sections !== before.sections && '열 단차'].filter(Boolean).join('·')} 변경을 반영했어요`;
+          : `${[next.grades !== before.grades && '가격', result.rises.length > 0 && '열 단차', result.tilts.length > 0 && '기울기·굴곡'].filter(Boolean).join('·')} 변경을 반영했어요`;
         // 반영한 뒤에도 남은 문제는 바로 알려서 이어서 고쳐 달라고 할 수 있게 한다
         applied = derived.problems.length ? `${what} · 확인할 것 ${derived.problems.length}개` : what;
       }
@@ -145,7 +145,7 @@ export function AiChatPanel({ draft, problems, onChange }: Props) {
         {waiting && (
           <div className="flex items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
             <LoaderCircle size={15} className="shrink-0 animate-spin" />
-            <span className="min-w-0 flex-1">배치도를 만들고 있어요. 큰 배치도는 1분쯤 걸려요.</span>
+            <span className="min-w-0 flex-1">배치도를 만들고 있어요. 큰 배치도는 1~2분 걸려요.</span>
             <button type="button" onClick={() => { request.current?.abort(); request.current = null; setWaiting(false); }}
               className={`${ghostButton} px-2 py-1 text-xs`}>취소</button>
           </div>

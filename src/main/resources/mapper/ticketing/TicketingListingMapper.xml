@@ -87,7 +87,7 @@
     </select>
 
     <select id="findLayoutSize" resultType="com.popcon.ticketing.dto.TicketingLayout$Size">
-        SELECT grid_columns, grid_rows FROM seat_layout WHERE layout_id = #{layoutId}
+        SELECT grid_columns, grid_rows, editor_draft FROM seat_layout WHERE layout_id = #{layoutId}
     </select>
 
     <select id="findSeats" resultType="com.popcon.ticketing.dto.TicketingLayout$Seat">

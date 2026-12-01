@@ -10,6 +10,7 @@ import com.popcon.ticketing.seatmap.dto.SeatMapChatRequest;
 import com.popcon.ticketing.seatmap.dto.SeatMapChatResponse;
 import com.popcon.ticketing.seatmap.dto.SeatMapChatResponse.GradePrice;
 import com.popcon.ticketing.seatmap.dto.SeatMapChatResponse.RowRise;
+import com.popcon.ticketing.seatmap.dto.SeatMapChatResponse.Tilt;
 import com.popcon.ticketing.seatmap.repository.SeatMapAiRateRepository;
 import com.popcon.ticketing.seatmap.service.SeatMapAnalysisException.Reason;
 import org.springframework.stereotype.Service;
@@ -32,10 +33,11 @@ public class SeatMapChatService {
     static final int REPLY_MAX = 1000;
     static final int MAX_PRICES = 20;
     static final double MAX_ROW_RISE = 2;
+    static final int MAX_TILT = 180;
     static final int MAX_PROBLEMS = 10;
     static final int PROBLEM_MAX = 200;
-    /** 편집기 격자(최대 120칸)에서 나올 수 있는 좌석 한 칸 크기 범위 */
-    static final double MIN_SEAT_UNIT = 0.005;
+    /** 편집기 격자(최대 999칸)에서 나올 수 있는 좌석 한 칸 크기 범위 */
+    static final double MIN_SEAT_UNIT = 0.001;
     static final double MAX_SEAT_UNIT = 0.1;
     static final double DEFAULT_SEAT_UNIT = 0.025;
     static final String EMPTY_REPLY = "배치도를 만들었어요. 화면에서 확인해 주세요.";
@@ -83,6 +85,12 @@ public class SeatMapChatService {
                         .map(rise -> rowRise(rise.floor(), rise.name(), rise.rowRise()))
                         .filter(Objects::nonNull)
                         .limit(SeatMapNormalizer.MAX_SECTIONS)
+                        .toList(),
+                (reading.tilts() == null ? List.<SeatMapChatReading.Tilt>of() : reading.tilts()).stream()
+                        .filter(Objects::nonNull)
+                        .map(tilt -> tilt(tilt.floor(), tilt.name(), tilt.rotation(), tilt.curve()))
+                        .filter(Objects::nonNull)
+                        .limit(SeatMapNormalizer.MAX_SECTIONS)
                         .toList());
     }
 
@@ -118,7 +126,7 @@ public class SeatMapChatService {
         }
         try {
             return json.writeValueAsString(current) + "\n" + seatCounts(current.sections())
-                    + "\n" + rowRises(request.rises()) + problems(request.problems());
+                    + "\n" + tilts(request.tilts()) + "\n" + rowRises(request.rises()) + problems(request.problems());
         } catch (JsonProcessingException e) {
             return "";
         }
@@ -141,6 +149,28 @@ public class SeatMapChatService {
         StringBuilder text = new StringBuilder("좌석 수(계산한 값): 전체 ").append(total).append("석");
         floors.forEach((floor, seats) -> text.append(", ").append(floor).append(' ').append(seats).append("석"));
         return text.append(" / 구역별: ").append(each).toString();
+    }
+
+    /** 화면이 보낸 기울기·굴곡을 모델에 알려 줄 한 줄로 */
+    static String tilts(List<SeatMapChatRequest.Tilt> raw) {
+        List<String> parts = (raw == null ? List.<SeatMapChatRequest.Tilt>of() : raw).stream()
+                .filter(Objects::nonNull)
+                .map(tilt -> tilt(tilt.floor(), tilt.name(), tilt.rotation(), tilt.curve()))
+                .filter(tilt -> tilt != null && (tilt.rotation() != 0 || tilt.curve() != 0))
+                .limit(SeatMapNormalizer.MAX_SECTIONS)
+                .map(tilt -> (tilt.floor() + " " + tilt.name()).trim() + " rotation " + tilt.rotation() + " curve " + tilt.curve())
+                .toList();
+        return "기울기·굴곡: " + (parts.isEmpty() ? "모든 구역 0 (반듯함)" : String.join(", ", parts) + " (적지 않은 구역은 0)");
+    }
+
+    /** 이름이 없으면 null. 각도는 -MAX_TILT~MAX_TILT로 자른다 */
+    private static Tilt tilt(String floor, String name, int rotation, int curve) {
+        String cleanName = clip(name, SeatMapNormalizer.SECTION_NAME_MAX, "");
+        if (cleanName.isEmpty()) {
+            return null;
+        }
+        return new Tilt(clip(floor, SeatMapNormalizer.FLOOR_MAX, ""), cleanName,
+                Math.min(Math.max(rotation, -MAX_TILT), MAX_TILT), Math.min(Math.max(curve, -MAX_TILT), MAX_TILT));
     }
 
     /** 화면이 보낸 열 단차를 모델에 알려 줄 한 줄로 */
