@@ -1,7 +1,7 @@
 // [T-02] 좌석 배치도 이미지 자동 생성·대화로 만들기(AI) API
 import { apiFetch, apiUpload } from './http';
 import {
-  parseAnalysis, toAnalysis, type ChatGradePrice, type ChatRowRise, type SeatMapAnalysis, type SeatMapDraft,
+  parseAnalysis, toAnalysis, type ChatGradePrice, type ChatRowRise, type ChatTilt, type SeatMapAnalysis, type SeatMapDraft,
 } from '../components/seatmap/model';
 
 export async function fetchSeatMapAiEnabled(signal?: AbortSignal) {
@@ -10,11 +10,13 @@ export async function fetchSeatMapAiEnabled(signal?: AbortSignal) {
 }
 
 export interface SeatMapChatTurn { role: 'user' | 'assistant'; text: string }
-export interface SeatMapChatReply { reply: string; analysis: SeatMapAnalysis | null; prices: ChatGradePrice[]; rises: ChatRowRise[] }
+export interface SeatMapChatReply {
+  reply: string; analysis: SeatMapAnalysis | null; prices: ChatGradePrice[]; rises: ChatRowRise[]; tilts: ChatTilt[];
+}
 
 /**
  * AI와 대화하며 배치도 만들기. 지금 배치도와 편집기가 찾은 문제(problems)를 함께 보내고,
- * 답과 (바뀌었으면) 바뀐 배치도 전체, 가격, 열 단차를 받는다.
+ * 답과 (바뀌었으면) 바뀐 배치도 전체, 가격, 열 단차, 기울기·굴곡을 받는다.
  */
 export async function chatSeatMap(messages: readonly SeatMapChatTurn[], draft: SeatMapDraft, problems: readonly string[],
   signal?: AbortSignal): Promise<SeatMapChatReply> {
@@ -29,9 +31,18 @@ export async function chatSeatMap(messages: readonly SeatMapChatTurn[], draft: S
   };
   const currentRises = draft.sections.filter(section => (section.rowRise ?? 0) > 0)
     .map(section => ({ floor: section.floor, name: section.name, rowRise: section.rowRise }));
-  const body = await apiFetch<{ reply?: unknown; layout?: unknown; prices?: unknown; rises?: unknown }>('/api/partner/seat-map/chat', {
-    method: 'POST', body: JSON.stringify({ messages, current, seatUnit, rises: currentRises, problems }), signal,
+  const currentTilts = draft.sections.filter(section => section.rotation || section.curve)
+    .map(section => ({ floor: section.floor, name: section.name, rotation: section.rotation ?? 0, curve: section.curve ?? 0 }));
+  const body = await apiFetch<{ reply?: unknown; layout?: unknown; prices?: unknown; rises?: unknown; tilts?: unknown }>('/api/partner/seat-map/chat', {
+    method: 'POST', body: JSON.stringify({ messages, current, seatUnit, rises: currentRises, tilts: currentTilts, problems }), signal,
   });
+  const tilts: ChatTilt[] = [];
+  for (const item of Array.isArray(body?.tilts) ? body.tilts : []) {
+    const { floor, name, rotation, curve } = (item ?? {}) as { floor?: unknown; name?: unknown; rotation?: unknown; curve?: unknown };
+    if (typeof name === 'string' && typeof rotation === 'number' && typeof curve === 'number' && Number.isFinite(rotation) && Number.isFinite(curve)) {
+      tilts.push({ floor: typeof floor === 'string' ? floor : '', name, rotation, curve });
+    }
+  }
   const rises: ChatRowRise[] = [];
   for (const item of Array.isArray(body?.rises) ? body.rises : []) {
     const { floor, name, rowRise } = (item ?? {}) as { floor?: unknown; name?: unknown; rowRise?: unknown };
@@ -49,6 +60,7 @@ export async function chatSeatMap(messages: readonly SeatMapChatTurn[], draft: S
     analysis: body?.layout ? parseAnalysis(body.layout) : null,
     prices,
     rises,
+    tilts,
   };
 }
 

@@ -1,7 +1,7 @@
 // [T-02] 구역 추가·수정 양식. 편집기 옆 패널에서 쓴다.
 import { useId, useState } from 'react';
 import {
-  SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS, SECTION_ROW_RISE_MAX, FLOOR_MAX_LENGTH, SECTION_NAME_MAX_LENGTH, SEAT_START_MAX,
+  SECTION_CURVE_MAX, SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS, SECTION_ROTATION_MAX, SECTION_ROW_RISE_MAX, FLOOR_MAX_LENGTH, SECTION_NAME_MAX_LENGTH, SEAT_START_MAX,
   isRowLabelStart, normalizeSeatStarts, rowLabel, sectionSize,
   type FrontEdge, type Numbering, type RowAlign, type SeatGrade, type SectionShape,
 } from './model';
@@ -71,6 +71,8 @@ export function SectionForm({ grades, initial, submitLabel, onSubmit, onCancel }
   const [align, setAlign] = useState<RowAlign>(initial?.align ?? 'CENTER');
   const [gradeId, setGradeId] = useState(initial?.gradeId ?? grades[0]?.id ?? '');
   const [rowRise, setRowRise] = useState(String(initial?.rowRise ?? 0));
+  const [rotation, setRotation] = useState(String(initial?.rotation ?? 0));
+  const [curve, setCurve] = useState(String(initial?.curve ?? 0));
   const [touched, setTouched] = useState(false);
   const radioName = useId();
   const startsId = useId();
@@ -91,7 +93,11 @@ export function SectionForm({ grades, initial, submitLabel, onSubmit, onCancel }
   const startsError = typeof seatStarts === 'string' ? seatStarts : '';
   const rise = rowRise.trim() === '' ? 0 : Number(rowRise);
   const riseError = Number.isFinite(rise) && rise >= 0 && rise <= SECTION_ROW_RISE_MAX ? '' : `열 단차는 0~${SECTION_ROW_RISE_MAX} 사이로 적어 주세요.`;
-  const valid = typeof rowSeats !== 'string' && Array.isArray(seatStarts) && !labelError && !riseError
+  const turn = rotation.trim() === '' ? 0 : Number(rotation);
+  const bend = curve.trim() === '' ? 0 : Number(curve);
+  const tiltError = Number.isFinite(turn) && Math.abs(turn) <= SECTION_ROTATION_MAX && Number.isFinite(bend) && Math.abs(bend) <= SECTION_CURVE_MAX
+    ? '' : `기울기는 -${SECTION_ROTATION_MAX}~${SECTION_ROTATION_MAX}도, 굴곡은 -${SECTION_CURVE_MAX}~${SECTION_CURVE_MAX}도로 적어 주세요.`;
+  const valid = typeof rowSeats !== 'string' && Array.isArray(seatStarts) && !labelError && !riseError && !tiltError
     && grades.some(grade => grade.id === gradeId);
   const size = typeof rowSeats !== 'string' ? sectionSize({ rowSeats, frontEdge }) : null;
   const total = typeof rowSeats !== 'string' ? rowSeats.reduce((sum, n) => sum + n, 0) : 0;
@@ -101,7 +107,7 @@ export function SectionForm({ grades, initial, submitLabel, onSubmit, onCancel }
     if (!valid || typeof rowSeats === 'string' || !Array.isArray(seatStarts)) return;
     onSubmit({
       floor: floor.trim(), name: name.trim(), rowSeats, seatStarts, firstRowLabel: rowStart,
-      frontEdge, numbering, align, gradeId, rowRise: Math.round(rise * 100) / 100,
+      frontEdge, numbering, align, gradeId, rowRise: Math.round(rise * 100) / 100, rotation: Math.round(turn), curve: Math.round(bend),
     });
   }
 
@@ -183,6 +189,17 @@ export function SectionForm({ grades, initial, submitLabel, onSubmit, onCancel }
             {grades.map(grade => <option key={grade.id} value={grade.id}>{grade.name || '이름 없는 등급'}</option>)}
           </select>
         </label>
+        <label className={labelClass}><span>기울기 (도)</span>
+          <input type="number" inputMode="numeric" min={-SECTION_ROTATION_MAX} max={SECTION_ROTATION_MAX} step={5} value={rotation}
+            onChange={e => setRotation(e.target.value)} aria-invalid={tiltError ? true : undefined} className={inputClass} />
+        </label>
+        <label className={labelClass}><span>굴곡 (도)</span>
+          <input type="number" inputMode="numeric" min={-SECTION_CURVE_MAX} max={SECTION_CURVE_MAX} step={5} value={curve}
+            onChange={e => setCurve(e.target.value)} aria-invalid={tiltError ? true : undefined} className={inputClass} />
+        </label>
+        <p className={`col-span-2 text-xs font-normal ${tiltError ? 'text-rose-700' : 'text-stone-500'}`}>
+          {tiltError || '기울기는 구역을 시계 방향으로 돌리고, 굴곡은 열이 무대를 감싸며 휘게 해요(음수는 반대로). 0이면 반듯해요. 저장은 반듯한 칸으로 되고 화면에서만 기울어 보여요.'}
+        </p>
         <label className={`${labelClass} col-span-2`}><span>열 단차 (3D 미리보기용)</span>
           <input type="number" inputMode="decimal" min={0} max={SECTION_ROW_RISE_MAX} step={0.1} value={rowRise} onChange={e => setRowRise(e.target.value)}
             aria-invalid={riseError ? true : undefined} aria-describedby={riseHintId} className={inputClass} />

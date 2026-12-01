@@ -1,8 +1,9 @@
 // [T-02] 좌석 배치도 편집 모델. 초안(draft)만 원본이고, 좌석 하나하나는 구역에서 매번 계산한다.
 // React를 쓰지 않는 순수 함수만 둔다.
 
-export const SEAT_MAP_MAX_COLUMNS = 120;
-export const SEAT_MAP_MAX_ROWS = 100;
+// 저장한 좌석별 수정의 키("가로,세로")가 세 자리까지라 999칸이 가장 큰 크기다. 서버 Policy와 같게 둔다
+export const SEAT_MAP_MAX_COLUMNS = 999;
+export const SEAT_MAP_MAX_ROWS = 999;
 export const SEAT_MAP_MAX_SEATS = 5000;
 export const SEAT_MAP_MAX_FACILITIES = 500;
 export const SEAT_NAME_MAX_LENGTH = 50;
@@ -12,6 +13,8 @@ export const SECTION_MAX_ROWS = SEAT_MAP_MAX_ROWS;
 export const SECTION_MAX_ROW_SEATS = SEAT_MAP_MAX_COLUMNS;
 export const SEAT_START_MAX = 999;
 export const SECTION_ROW_RISE_MAX = 2;
+export const SECTION_ROTATION_MAX = 180;
+export const SECTION_CURVE_MAX = 180;
 export const GRADE_NAME_MAX_LENGTH = 10;
 export const FLOOR_MAX_LENGTH = 10;
 export const SECTION_NAME_MAX_LENGTH = 20;
@@ -43,15 +46,40 @@ export interface SeatSection {
   gradeId: string;
   /** 열 단차: 뒤로 한 열 갈 때마다 올라가는 높이 (좌석 한 칸 폭 = 1). 없거나 0이면 평평하다. 3D 미리보기에만 쓴다 */
   rowRise?: number;
+  /** 기울기(도). 구역 가운데를 축으로 시계 방향. 없거나 0이면 반듯하다 */
+  rotation?: number;
+  /** 굴곡(도). 가장 긴 열이 무대를 감싸며 휘는 각도. 음수면 반대로 휜다. 없거나 0이면 곧다 */
+  curve?: number;
 }
 export type SeatKey = `${number},${number}`;
 export interface SeatOverride { gradeId?: string; removed?: true }
-export interface SeatFacility { id: string; type: FacilityType; name: string; x: number; y: number; width: number; height: number }
+export interface SeatFacility {
+  id: string; type: FacilityType; name: string; x: number; y: number; width: number; height: number;
+  /** 스탠딩처럼 층을 알고 있는 시설의 층 이름. 층별 도면으로 나눌 때 쓴다 */
+  floor?: string;
+}
+/**
+ * 층별 도면. 격자(rows)를 위에서부터 rows칸씩 띠로 잘라 아래층부터 차례로 쓴다 (names[0] = 맨 아래층 = 격자 맨 위 띠).
+ * 저장·예매 화면은 지금처럼 한 장의 격자를 그대로 쓰고, 편집기만 띠를 같은 자리에 겹쳐 보여 준다.
+ */
+export interface FloorPlan { names: string[]; rows: number }
 export interface SeatMapDraft {
   columns: number; rows: number;
   grades: SeatGrade[]; sections: SeatSection[];
   overrides: Record<SeatKey, SeatOverride>; facilities: SeatFacility[];
+  /** 없으면 층을 나누지 않은 한 장짜리 배치도 */
+  floors?: FloorPlan;
 }
+export const FLOOR_MAX_COUNT = 10;
+export const floorCount = (draft: SeatMapDraft) => draft.floors?.names.length ?? 1;
+/** 한 층 도면의 세로 칸 수 */
+export const floorRows = (draft: SeatMapDraft) => draft.floors?.rows ?? draft.rows;
+/** 그 층 도면이 격자에서 시작하는 줄 바로 위까지의 칸 수 */
+export const floorOffset = (draft: SeatMapDraft, floor: number) => floor * floorRows(draft);
+/** 격자의 세로 칸 y가 몇 번째 층(0부터)인지 */
+export const floorOf = (draft: SeatMapDraft, y: number) =>
+  Math.min(floorCount(draft) - 1, Math.max(0, Math.floor((y - 1) / floorRows(draft))));
+export const floorLabel = (draft: SeatMapDraft, floor: number) => draft.floors?.names[floor] ?? '';
 
 export const GRADE_COLORS = ['#f59e0b', '#a855f7', '#10b981', '#3b82f6', '#ef4444', '#06b6d4', '#ec4899', '#84cc16', '#6366f1', '#f97316', '#14b8a6', '#78716c'];
 const GRADE_NAME_SUGGESTIONS = ['VIP석', 'R석', 'S석', 'A석', 'B석', 'C석', '일반석', '휠체어석'];
@@ -72,16 +100,12 @@ export function emptyDraft(): SeatMapDraft {
   };
 }
 
-/** 같은 접두어로 아직 쓰지 않은 가장 작은 다음 번호 id */
+/** 아직 쓰지 않은 새 id. 목록이 한 층 것만 담고 있어도 다른 층과 겹치지 않게 무작위로 짓는다 */
 export function newId(prefix: string, items: readonly { id: string }[]) {
-  let max = 0;
-  for (const item of items) {
-    if (item.id.startsWith(prefix)) {
-      const n = Number(item.id.slice(prefix.length));
-      if (Number.isInteger(n) && n > max) max = n;
-    }
+  for (;;) {
+    const id = `${prefix}${Math.random().toString(36).slice(2, 9)}`;
+    if (!items.some(item => item.id === id)) return id;
   }
-  return `${prefix}${max + 1}`;
 }
 
 // ---------- 문구 ----------
@@ -190,6 +214,87 @@ export function normalizeSeatStarts(seatStarts: readonly number[], rows: number)
   return starts;
 }
 
+// ---------- 기울기·굴곡: 화면에 놓이는 자리 ----------
+// DB의 좌석 위치는 가로·세로 정수 칸이라 기울인 자리를 담을 수 없다. 그래서 구역은 지금처럼 반듯한 칸을 차지한 채로 저장하고,
+// 화면(편집기 2D·3D, 예매 화면)에서만 아래 계산으로 기울이고 휘어서 그린다.
+
+/** 화면에 놓이는 자리. x·y는 칸 단위(칸 (1,1)의 가운데가 0.5, 0.5), angle은 시계 방향 도 */
+export interface SeatPlace { x: number; y: number; angle: number }
+
+export const isTilted = (section: Pick<SeatSection, 'rotation' | 'curve'>) => Boolean(section.rotation) || Boolean(section.curve);
+
+/** 그 구역의 칸 좌표(연속값)를 화면 자리로 옮기는 함수. 반듯한 구역이면 그대로 돌려준다 */
+export function sectionPlacer(section: SeatSection): (x: number, y: number) => SeatPlace {
+  if (!isTilted(section)) return (x, y) => ({ x, y, angle: 0 });
+  const size = sectionSize(section);
+  const centerX = section.x - 1 + size.width / 2;
+  const centerY = section.y - 1 + size.height / 2;
+  // front: 무대 쪽, right: front를 시계 방향으로 90도 돌린 쪽 (열이 뻗는 방향)
+  const [frontX, frontY] = section.frontEdge === 'TOP' ? [0, -1] : section.frontEdge === 'BOTTOM' ? [0, 1]
+    : section.frontEdge === 'LEFT' ? [-1, 0] : [1, 0];
+  const rightX = -frontY;
+  const rightY = frontX;
+  const across = section.frontEdge === 'TOP' || section.frontEdge === 'BOTTOM' ? size.width : size.height;
+  const bend = ((section.curve ?? 0) * Math.PI) / 180;
+  // 가장 긴 열이 bend만큼 휘는 원의 반지름. 원의 중심은 구역 가운데에서 무대 쪽으로 radius만큼 떨어져 있다
+  const radius = Math.abs(bend) < 1e-3 ? 0 : across / bend;
+  const turn = ((section.rotation ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  return (x, y) => {
+    const dx = x - centerX;
+    const dy = y - centerY;
+    let side = dx * rightX + dy * rightY;
+    let back = -(dx * frontX + dy * frontY);
+    let swing = 0;
+    if (radius) {
+      swing = side / radius;
+      const reach = radius + back;
+      side = reach * Math.sin(swing);
+      back = reach * Math.cos(swing) - radius;
+    }
+    const localX = side * rightX - back * frontX;
+    const localY = side * rightY - back * frontY;
+    return {
+      x: centerX + localX * cos - localY * sin,
+      y: centerY + localX * sin + localY * cos,
+      angle: (section.rotation ?? 0) - (swing * 180) / Math.PI,
+    };
+  };
+}
+
+/** 기울인 구역이 화면에서 차지하는 테두리 (칸 단위 점들). 반듯한 구역이면 네 귀퉁이 */
+export function sectionOutline(section: SeatSection): { x: number; y: number }[] {
+  const place = sectionPlacer(section);
+  const { width, height } = sectionSize(section);
+  const left = section.x - 1;
+  const top = section.y - 1;
+  const steps = isTilted(section) ? 12 : 1;
+  const points: { x: number; y: number }[] = [];
+  const edge = (fromX: number, fromY: number, toX: number, toY: number) => {
+    for (let step = 0; step < steps; step += 1) {
+      points.push(place(fromX + ((toX - fromX) * step) / steps, fromY + ((toY - fromY) * step) / steps));
+    }
+  };
+  edge(left, top, left + width, top);
+  edge(left + width, top, left + width, top + height);
+  edge(left + width, top + height, left, top + height);
+  edge(left, top + height, left, top);
+  return points;
+}
+
+/** 기울인 구역의 좌석이 화면에 놓이는 자리: 좌석 이름 → 자리. 기울인 구역이 없으면 빈 Map */
+export function tiltedSeatPlaces(draft: SeatMapDraft, seats: readonly DerivedSeat[]): Map<string, SeatPlace> {
+  const places = new Map<string, SeatPlace>();
+  const placers = new Map(draft.sections.filter(isTilted).map(section => [section.id, sectionPlacer(section)]));
+  if (!placers.size) return places;
+  for (const seat of seats) {
+    const place = placers.get(seat.sectionId);
+    if (place) places.set(seat.name, place(seat.x - 0.5, seat.y - 0.5));
+  }
+  return places;
+}
+
 // ---------- 좌석 계산과 문제 ----------
 
 export interface DerivedSeat {
@@ -221,52 +326,63 @@ export interface SeatDerivation {
 const SOLID_FACILITIES: ReadonlySet<FacilityType> = new Set(['STAGE', 'WALL', 'CONSOLE']);
 
 /**
- * 들어갈 길이 없는 구역의 id. 입구·출구가 있으면 거기서, 없으면 배치도 바깥에서 빈칸·통로를 따라 걸어 본다
- * (위·아래·옆으로만). 걸어서 닿은 칸이 구역의 어느 좌석 옆에도 없으면 막힌 구역이다. 층은 따지지 않고 그려진 평면만 본다.
+ * 들어갈 길이 없는 구역의 id. 층마다 따로 본다. 그 층에 입구·출구가 있으면 거기서, 없고 계단이 있으면 계단에서,
+ * 둘 다 없으면 도면 바깥에서 빈칸·통로를 따라 걸어 본다 (위·아래·옆으로만).
+ * 걸어서 닿은 칸이 구역의 어느 좌석 옆에도 없으면 막힌 구역이다.
  */
 function blockedSections(draft: SeatMapDraft, seats: readonly DerivedSeat[]): Set<string> {
-  // 바깥을 한 칸 두른 격자. 칸 번호 = y * width + x (x: 0~columns+1, y: 0~rows+1)
+  // 층 도면 바깥을 한 칸 두른 격자. 칸 번호 = y * width + x (x: 0~columns+1, y: 0~rows+1, y는 그 층 안에서의 줄)
   const width = draft.columns + 2;
-  const height = draft.rows + 2;
-  const inside = (x: number, y: number) => x >= 1 && y >= 1 && x <= draft.columns && y <= draft.rows;
-  const solid = new Uint8Array(width * height);
-  for (const seat of seats) solid[seat.y * width + seat.x] = 1;
-  const queue: number[] = [];
-  for (const facility of draft.facilities) {
-    const door = facility.type === 'ENTRANCE' || facility.type === 'EXIT';
-    if (!door && !SOLID_FACILITIES.has(facility.type)) continue;
-    for (let y = facility.y; y < facility.y + facility.height; y += 1) {
-      for (let x = facility.x; x < facility.x + facility.width; x += 1) {
-        if (!inside(x, y)) continue;
-        if (door) queue.push(y * width + x);
-        else solid[y * width + x] = 1;
+  const rows = floorRows(draft);
+  const height = rows + 2;
+  const blocked = new Set(seats.map(seat => seat.sectionId));
+  for (let floor = 0; floor < floorCount(draft); floor += 1) {
+    const top = floorOffset(draft, floor);
+    const inside = (x: number, y: number) => x >= 1 && y >= 1 && x <= draft.columns && y <= rows;
+    const here = seats.filter(seat => floorOf(draft, seat.y) === floor);
+    const solid = new Uint8Array(width * height);
+    for (const seat of here) solid[(seat.y - top) * width + seat.x] = 1;
+    const doors: number[] = [];
+    const stairs: number[] = [];
+    for (const facility of draft.facilities) {
+      if (floorOf(draft, facility.y) !== floor) continue;
+      const door = facility.type === 'ENTRANCE' || facility.type === 'EXIT';
+      const stair = facility.type === 'STAIRS';
+      if (!door && !stair && !SOLID_FACILITIES.has(facility.type)) continue;
+      for (let y = facility.y - top; y < facility.y - top + facility.height; y += 1) {
+        for (let x = facility.x; x < facility.x + facility.width; x += 1) {
+          if (!inside(x, y)) continue;
+          if (door) doors.push(y * width + x);
+          else if (stair) stairs.push(y * width + x);
+          else solid[y * width + x] = 1;
+        }
       }
     }
-  }
-  const hasDoors = queue.length > 0;
-  if (!hasDoors) {
-    for (let x = 0; x < width; x += 1) queue.push(x, (height - 1) * width + x);
-    for (let y = 1; y < height - 1; y += 1) queue.push(y * width, y * width + width - 1);
-  }
-  const reached = new Uint8Array(width * height);
-  for (const cell of queue) reached[cell] = 1;
-  for (let head = 0; head < queue.length; head += 1) {
-    const x = queue[head] % width;
-    const y = (queue[head] - x) / width;
-    for (const [nextX, nextY] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
-      // 입구·출구가 있으면 배치도 안에서만 걷는다 (바깥으로 돌아 들어가는 길은 없다)
-      if (nextX < 0 || nextY < 0 || nextX >= width || nextY >= height || (hasDoors && !inside(nextX, nextY))) continue;
-      const next = nextY * width + nextX;
-      if (reached[next] || solid[next]) continue;
-      reached[next] = 1;
-      queue.push(next);
+    const queue = doors.length ? doors : stairs;
+    const fromInside = queue.length > 0;
+    if (!fromInside) {
+      for (let x = 0; x < width; x += 1) queue.push(x, (height - 1) * width + x);
+      for (let y = 1; y < height - 1; y += 1) queue.push(y * width, y * width + width - 1);
     }
-  }
-  const blocked = new Set(seats.map(seat => seat.sectionId));
-  for (const seat of seats) {
-    if (!blocked.has(seat.sectionId)) continue;
-    const at = seat.y * width + seat.x;
-    if (reached[at + 1] || reached[at - 1] || reached[at + width] || reached[at - width]) blocked.delete(seat.sectionId);
+    const reached = new Uint8Array(width * height);
+    for (const cell of queue) reached[cell] = 1;
+    for (let head = 0; head < queue.length; head += 1) {
+      const x = queue[head] % width;
+      const y = (queue[head] - x) / width;
+      for (const [nextX, nextY] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        // 입구·출구·계단에서 출발했으면 도면 안에서만 걷는다 (바깥으로 돌아 들어가는 길은 없다)
+        if (nextX < 0 || nextY < 0 || nextX >= width || nextY >= height || (fromInside && !inside(nextX, nextY))) continue;
+        const next = nextY * width + nextX;
+        if (reached[next] || solid[next]) continue;
+        reached[next] = 1;
+        queue.push(next);
+      }
+    }
+    for (const seat of here) {
+      if (!blocked.has(seat.sectionId)) continue;
+      const at = (seat.y - top) * width + seat.x;
+      if (reached[at + 1] || reached[at - 1] || reached[at + width] || reached[at - width]) blocked.delete(seat.sectionId);
+    }
   }
   return blocked;
 }
@@ -296,7 +412,7 @@ export function deriveSeats(draft: SeatMapDraft): SeatDerivation {
   }
 
   const inGrid = (x: number, y: number) => x >= 1 && y >= 1 && x <= draft.columns && y <= draft.rows;
-  type Owner = { target: ProblemTarget; label: string };
+  type Owner = { target: ProblemTarget; label: string; tilted?: boolean };
   const occupied = new Map<SeatKey, Owner>();
   const overlaps = new Set<string>();
   function occupy(key: SeatKey, owner: Owner) {
@@ -309,6 +425,14 @@ export function deriveSeats(draft: SeatMapDraft): SeatDerivation {
     const pair = [current.target.id, owner.target.id].sort().join('|');
     if (overlaps.has(pair)) return;
     overlaps.add(pair);
+    // 기울인 구역은 차지한 칸과 보이는 자리가 달라서, 칸이 겹쳐도 막지 않고 알려만 준다 (저장할 때 겹친 좌석은 빈칸으로 옮겨 적는다)
+    if (current.tilted || owner.tilted) {
+      problems.push({
+        code: 'OVERLAP', severity: 'warning', target: owner.target,
+        message: `${josa(current.label, '과', '와')} ${josa(owner.label, '이', '가')} 차지한 칸이 겹쳐요. 기울인 구역이라 저장은 되지만, 화면에서 겹쳐 보이지 않는지 확인해 주세요.`,
+      });
+      return;
+    }
     error('OVERLAP', `${josa(current.label, '과', '와')} ${josa(owner.label, '이', '가')} 겹쳐요.`, owner.target);
   }
 
@@ -355,10 +479,14 @@ export function deriveSeats(draft: SeatMapDraft): SeatDerivation {
       }
       seats.push(seat);
       usedGrades.add(seat.gradeId);
-      occupy(key, { target, label });
+      occupy(key, { target, label, tilted: isTilted(section) });
       if (seat.name.length > SEAT_NAME_MAX_LENGTH) tooLong = true;
     }
     if (!grades.has(section.gradeId)) error('GRADE_NAME', `${label}의 등급을 골라 주세요.`, target);
+    const sectionBox = sectionRect(section);
+    if (!outside && floorOf(draft, sectionBox.y) !== floorOf(draft, sectionBox.y + sectionBox.height - 1)) {
+      error('OUTSIDE_GRID', `${josa(label, '이', '가')} 그 층 도면 아래로 넘어갔어요. 위로 옮기거나 층 도면을 넓혀 주세요.`, target);
+    }
     if (outside) error('OUTSIDE_GRID', `${josa(label, '이', '가')} 배치도 밖으로 나갔어요. 옮기거나 배치도를 넓혀 주세요.`, target);
     if (tooLong) error('NAME_TOO_LONG', `${label} 좌석 이름이 ${SEAT_NAME_MAX_LENGTH}자를 넘어요. 층·구역·등급 이름을 줄여 주세요.`, target);
   }
@@ -374,6 +502,9 @@ export function deriveSeats(draft: SeatMapDraft): SeatDerivation {
       }
     }
     if (outside) error('OUTSIDE_GRID', `${josa(label, '이', '가')} 배치도 밖으로 나갔어요.`, target);
+    else if (floorOf(draft, facility.y) !== floorOf(draft, facility.y + facility.height - 1)) {
+      error('OUTSIDE_GRID', `${josa(label, '이', '가')} 그 층 도면 아래로 넘어갔어요.`, target);
+    }
   }
 
   const labels = new Map(draft.sections.map(section => [section.id, sectionLabel(section)]));
@@ -400,6 +531,50 @@ export function deriveSeats(draft: SeatMapDraft): SeatDerivation {
     error('TOO_MANY_FACILITIES', `시설은 ${SEAT_MAP_MAX_FACILITIES}개까지 둘 수 있어요.`);
   }
 
+  // 기울인 구역이 화면에서 다른 좌석·시설과 겹쳐 보이는지 (같은 층끼리만). 구역 쌍마다 한 번만 알린다
+  const tilted = draft.sections.filter(isTilted);
+  if (tilted.length) {
+    const labelsById = new Map(draft.sections.map(section => [section.id, sectionLabel(section)]));
+    const placers = new Map(tilted.map(section => [section.id, sectionPlacer(section)]));
+    const placed = seats.map(seat => {
+      const place = placers.get(seat.sectionId);
+      const at = place ? place(seat.x - 0.5, seat.y - 0.5) : { x: seat.x - 0.5, y: seat.y - 0.5 };
+      return { seat, x: at.x, y: at.y, floor: floorOf(draft, seat.y), tilted: Boolean(place) };
+    });
+    const buckets = new Map<string, typeof placed>();
+    for (const item of placed) {
+      const bucket = `${item.floor}:${Math.floor(item.x)}:${Math.floor(item.y)}`;
+      buckets.set(bucket, [...(buckets.get(bucket) ?? []), item]);
+    }
+    const told = new Set<string>();
+    const tell = (id: string, other: string, otherLabel: string) => {
+      const pair = [id, other].sort().join('|');
+      if (told.has(pair)) return;
+      told.add(pair);
+      problems.push({
+        code: 'OVERLAP', severity: 'warning', target: { kind: 'section', id },
+        message: `기울인 ${josa(labelsById.get(id) ?? '구역', '이', '가')} ${josa(otherLabel, '과', '와')} 겹쳐 보여요. 옮기거나 각도를 줄여 주세요.`,
+      });
+    };
+    for (const item of placed) {
+      if (!item.tilted) continue;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          for (const other of buckets.get(`${item.floor}:${Math.floor(item.x) + dx}:${Math.floor(item.y) + dy}`) ?? []) {
+            if (other.seat.sectionId === item.seat.sectionId) continue;
+            if (Math.hypot(other.x - item.x, other.y - item.y) < 0.75) tell(item.seat.sectionId, other.seat.sectionId, labelsById.get(other.seat.sectionId) ?? '다른 구역');
+          }
+        }
+      }
+      for (const facility of draft.facilities) {
+        if (floorOf(draft, facility.y) !== item.floor) continue;
+        if (item.x > facility.x - 1 && item.x < facility.x - 1 + facility.width && item.y > facility.y - 1 && item.y < facility.y - 1 + facility.height) {
+          tell(item.seat.sectionId, facility.id, facilityLabel(facility));
+        }
+      }
+    }
+  }
+
   const blocked = blockedSections(draft, seats);
   const hasDoors = draft.facilities.some(facility => facility.type === 'ENTRANCE' || facility.type === 'EXIT');
   for (const section of draft.sections) {
@@ -414,10 +589,10 @@ export function deriveSeats(draft: SeatMapDraft): SeatDerivation {
   }
 
   const floors = new Set(draft.sections.map(section => tidy(section.floor).toUpperCase()));
-  if (floors.size > 1 && !draft.facilities.some(facility => facility.type === 'STAIRS')) {
+  if ((floors.size > 1 || floorCount(draft) > 1) && !draft.facilities.some(facility => facility.type === 'STAIRS')) {
     problems.push({
       code: 'NO_STAIRS', severity: 'warning',
-      message: `층이 ${floors.size}개인데 계단이 없어요. 위층으로 올라가는 계단을 시설로 그려 주세요.`,
+      message: `층이 ${Math.max(floors.size, floorCount(draft))}개인데 계단이 없어요. 위층으로 올라가는 계단을 시설로 그려 주세요.`,
     });
   }
 
@@ -446,10 +621,35 @@ export function toTicketingPayload(draft: SeatMapDraft): TicketingPayload {
   const { seats, problems } = deriveSeats(draft);
   const blocking = problems.find(problem => problem.severity === 'error');
   if (blocking) throw new Error(blocking.message);
+  // DB는 한 칸에 좌석 하나만 받는다. 기울인 구역 때문에 칸이 겹친 좌석은 비어 있는 칸으로 옮겨 적는다
+  // (예매 화면은 편집기 상태를 읽어 제자리에 그리므로, 옮겨 적은 칸은 겹치지 않기 위한 번호일 뿐이다).
+  const tiltedIds = new Set(draft.sections.filter(isTilted).map(section => section.id));
+  const taken = new Set<SeatKey>();
+  const moved: DerivedSeat[] = [];
+  const placed: TicketingPayload['seats'] = [];
+  for (const seat of [...seats].sort((a, b) => Number(tiltedIds.has(a.sectionId)) - Number(tiltedIds.has(b.sectionId)))) {
+    if (taken.has(seat.key)) {
+      moved.push(seat);
+      continue;
+    }
+    taken.add(seat.key);
+    placed.push({ name: seat.name, x: seat.x, y: seat.y, price: seat.price });
+  }
+  let rows = draft.rows;
+  let cursor = 0;
+  for (const seat of moved) {
+    while (taken.has(seatKey((cursor % draft.columns) + 1, Math.floor(cursor / draft.columns) + 1))) cursor += 1;
+    const x = (cursor % draft.columns) + 1;
+    const y = Math.floor(cursor / draft.columns) + 1;
+    if (y > SEAT_MAP_MAX_ROWS) throw new Error('겹친 좌석을 옮겨 적을 빈칸이 없어요. 기울인 구역을 다른 구역과 떨어뜨려 주세요.');
+    taken.add(seatKey(x, y));
+    rows = Math.max(rows, y);
+    placed.push({ name: seat.name, x, y, price: seat.price });
+  }
   return {
     columns: draft.columns,
-    rows: draft.rows,
-    seats: seats.map(seat => ({ name: seat.name, x: seat.x, y: seat.y, price: seat.price })),
+    rows,
+    seats: placed,
     facilities: draft.facilities.map(facility => ({
       name: facilityLabel(facility).slice(0, FACILITY_NAME_MAX_LENGTH), type: facility.type,
       x: facility.x, y: facility.y, width: facility.width, height: facility.height,
@@ -479,22 +679,25 @@ const fitsGrid = (rect: Rect, columns: number, rows: number) =>
   rect.x >= 1 && rect.y >= 1 && rect.x + rect.width - 1 <= columns && rect.y + rect.height - 1 <= rows;
 
 /** 다른 구역·시설과 겹치지 않는 빈자리. 무대 아래 한 칸 띄운 곳부터, 같은 줄이면 가운데에 가까운 곳 */
-export function findFreeSpot(draft: SeatMapDraft, width: number, height: number): { x: number; y: number } {
+export function findFreeSpot(draft: SeatMapDraft, width: number, height: number, floor = 0): { x: number; y: number } {
+  const top = floorOffset(draft, floor);
+  const bottom = top + floorRows(draft);
   const taken = occupiedRects(draft);
   const center = (draft.columns - width) / 2 + 1;
   const xs = Array.from({ length: Math.max(0, draft.columns - width + 1) }, (_, i) => i + 1)
     .sort((a, b) => Math.abs(a - center) - Math.abs(b - center));
-  const belowStage = Math.max(1, ...draft.facilities.filter(facility => facility.type === 'STAGE')
-    .map(facility => facility.y + facility.height + 1));
-  for (const start of [belowStage, 1]) {
-    for (let y = start; y + height - 1 <= draft.rows; y += 1) {
+  // 무대는 보통 1층에만 있다. 다른 층에서도 같은 자리(무대 아래 한 칸)부터 찾는다
+  const belowStage = Math.max(top + 1, ...draft.facilities.filter(facility => facility.type === 'STAGE')
+    .map(facility => top + facility.y - floorOffset(draft, floorOf(draft, facility.y)) + facility.height + 1));
+  for (const start of [belowStage, top + 1]) {
+    for (let y = start; y + height - 1 <= bottom; y += 1) {
       for (const x of xs) {
         const rect = { x, y, width, height };
         if (!taken.some(other => intersects(rect, other))) return { x, y };
       }
     }
   }
-  return { x: 1, y: 1 };
+  return { x: 1, y: top + 1 };
 }
 
 /** 겹치면 가까운 빈자리로 옮긴다. 자리가 없으면 그대로 둔다 */
@@ -535,10 +738,12 @@ export type SectionShape = Omit<SeatSection, 'id' | 'x' | 'y'>;
 export type SeatMapAction =
   | { type: 'replace'; draft: SeatMapDraft }
   | { type: 'resizeGrid'; columns: number; rows: number }
+  | { type: 'addFloor' }
+  | { type: 'deleteFloor'; floor: number }
   | { type: 'addGrade'; id: string }
   | { type: 'updateGrade'; id: string; patch: Partial<Omit<SeatGrade, 'id'>> }
   | { type: 'deleteGrade'; id: string; replaceWith?: string }
-  | { type: 'addSection'; id: string; section: SectionShape }
+  | { type: 'addSection'; id: string; section: SectionShape; floor?: number }
   | { type: 'updateSection'; id: string; patch: Partial<Omit<SeatSection, 'id'>> }
   | { type: 'duplicateSection'; id: string; newId: string }
   | { type: 'deleteSection'; id: string }
@@ -618,16 +823,76 @@ export function shiftWithinGrid(rect: Rect, dx: number, dy: number, columns: num
   };
 }
 
+/** 이동한 블록이 그 층 도면 안에 남도록 맞춘 위치. 이미 밖에 있으면 더 밖으로만 못 나가게 한다 */
+export function shiftWithinFloor(draft: SeatMapDraft, rect: Rect, dx: number, dy: number) {
+  const top = floorOffset(draft, floorOf(draft, rect.y));
+  return {
+    x: clamp(rect.x + dx, 1, Math.max(rect.x, draft.columns - rect.width + 1, 1)),
+    y: clamp(rect.y + dy, top + 1, Math.max(rect.y, top + floorRows(draft) - rect.height + 1, top + 1)),
+  };
+}
+
+/** 세로 칸을 옮긴 배치도. move가 null을 돌려준 줄의 구역·시설·좌석별 수정은 버린다 */
+function moveRows(draft: SeatMapDraft, move: (y: number) => number | null) {
+  const sections = draft.sections.flatMap(section => { const y = move(section.y); return y === null ? [] : [{ ...section, y }]; });
+  const facilities = draft.facilities.flatMap(facility => { const y = move(facility.y); return y === null ? [] : [{ ...facility, y }]; });
+  const overrides: SeatMapDraft['overrides'] = {};
+  for (const [key, override] of Object.entries(draft.overrides) as [SeatKey, SeatOverride][]) {
+    const [x, y] = key.split(',').map(Number);
+    const to = move(y);
+    if (to !== null) overrides[seatKey(x, to)] = override;
+  }
+  return { sections, facilities, overrides };
+}
+
 export function seatMapReducer(draft: SeatMapDraft, action: SeatMapAction): SeatMapDraft {
   switch (action.type) {
     case 'replace':
       return action.draft;
 
     case 'resizeGrid': {
+      // rows는 한 층 도면의 세로 칸 수다. 층이 여럿이면 위층들이 그만큼 밀린다
+      const count = floorCount(draft);
+      const before = floorRows(draft);
       const columns = clamp(Math.round(action.columns), 1, SEAT_MAP_MAX_COLUMNS);
-      const rows = clamp(Math.round(action.rows), 1, SEAT_MAP_MAX_ROWS);
+      const rows = clamp(Math.round(action.rows), 1, Math.floor(SEAT_MAP_MAX_ROWS / count));
       if (!Number.isFinite(columns) || !Number.isFinite(rows)) return draft;
-      return columns === draft.columns && rows === draft.rows ? draft : { ...draft, columns, rows };
+      if (columns === draft.columns && rows === before) return draft;
+      if (!draft.floors) return { ...draft, columns, rows };
+      return {
+        ...draft, columns, rows: rows * count, floors: { ...draft.floors, rows },
+        ...moveRows(draft, y => y + floorOf(draft, y) * (rows - before)),
+      };
+    }
+
+    case 'addFloor': {
+      const count = floorCount(draft);
+      const rows = floorRows(draft);
+      if (count >= FLOOR_MAX_COUNT || (count + 1) * rows > SEAT_MAP_MAX_ROWS) return draft;
+      const names = draft.floors ? [...draft.floors.names] : ['1층'];
+      const used = new Set([...names, ...draft.sections.map(section => tidy(section.floor))]);
+      let number = names.length + 1;
+      while (used.has(`${number}층`)) number += 1;
+      names.push(`${number}층`);
+      return {
+        ...draft, rows: (count + 1) * rows, floors: { names, rows },
+        // 층을 처음 나눌 때, 층 이름이 없던 구역은 1층이 된다
+        sections: draft.floors ? draft.sections : draft.sections.map(section => (tidy(section.floor) ? section : { ...section, floor: names[0] })),
+      };
+    }
+
+    case 'deleteFloor': {
+      const count = floorCount(draft);
+      const rows = floorRows(draft);
+      if (!draft.floors || count <= 1 || action.floor < 0 || action.floor >= count) return draft;
+      return {
+        ...draft, rows: (count - 1) * rows,
+        floors: { rows, names: draft.floors.names.filter((_, index) => index !== action.floor) },
+        ...moveRows(draft, y => {
+          const floor = floorOf(draft, y);
+          return floor === action.floor ? null : floor > action.floor ? y - rows : y;
+        }),
+      };
     }
 
     case 'addGrade': {
@@ -669,8 +934,11 @@ export function seatMapReducer(draft: SeatMapDraft, action: SeatMapAction): Seat
       const rowSeats = normalizeRowSeats(action.section.rowSeats);
       const shape = { ...action.section, rowSeats, seatStarts: normalizeSeatStarts(action.section.seatStarts, rowSeats.length) };
       const size = sectionSize(shape);
-      const spot = findFreeSpot(draft, size.width, size.height);
-      return { ...draft, sections: [...draft.sections, { ...shape, id: action.id, ...spot }] };
+      const floor = clamp(action.floor ?? 0, 0, floorCount(draft) - 1);
+      const spot = findFreeSpot(draft, size.width, size.height, floor);
+      // 층을 나눈 배치도에서는 구역의 층 이름이 그 층을 따른다
+      const named = draft.floors ? { ...shape, floor: floorLabel(draft, floor) } : shape;
+      return { ...draft, sections: [...draft.sections, { ...named, id: action.id, ...spot }] };
     }
 
     case 'updateSection': {
@@ -692,8 +960,10 @@ export function seatMapReducer(draft: SeatMapDraft, action: SeatMapAction): Seat
       for (let tries = 0; taken.has(name) && tries < 30; tries += 1) name = nextSectionName(name);
       const size = sectionSize(source);
       const beside = { x: source.x + size.width + 1, y: source.y, ...size };
-      const spot = fitsGrid(beside, draft.columns, draft.rows) && !occupiedRects(draft).some(other => intersects(beside, other))
-        ? beside : findFreeSpot(draft, size.width, size.height);
+      const floor = floorOf(draft, source.y);
+      const spot = fitsGrid(beside, draft.columns, floorOffset(draft, floor) + floorRows(draft))
+        && !occupiedRects(draft).some(other => intersects(beside, other))
+        ? beside : findFreeSpot(draft, size.width, size.height, floor);
       const copy: SeatSection = { ...source, id: action.newId, name: name.slice(0, SECTION_NAME_MAX_LENGTH), x: spot.x, y: spot.y };
       const withCopy = { ...draft, sections: [...draft.sections, copy] };
       const overrides = { ...draft.overrides };
@@ -722,7 +992,7 @@ export function seatMapReducer(draft: SeatMapDraft, action: SeatMapAction): Seat
     case 'moveSection': {
       const previous = draft.sections.find(section => section.id === action.id);
       if (!previous) return draft;
-      const spot = shiftWithinGrid(sectionRect(previous), action.dx, action.dy, draft.columns, draft.rows);
+      const spot = shiftWithinFloor(draft, sectionRect(previous), action.dx, action.dy);
       if (spot.x === previous.x && spot.y === previous.y) return draft;
       return replaceSection(draft, previous, { ...previous, ...spot });
     }
@@ -751,7 +1021,7 @@ export function seatMapReducer(draft: SeatMapDraft, action: SeatMapAction): Seat
     case 'moveFacility': {
       const previous = draft.facilities.find(facility => facility.id === action.id);
       if (!previous) return draft;
-      const spot = shiftWithinGrid(previous, action.dx, action.dy, draft.columns, draft.rows);
+      const spot = shiftWithinFloor(draft, previous, action.dx, action.dy);
       if (spot.x === previous.x && spot.y === previous.y) return draft;
       return { ...draft, facilities: draft.facilities.map(facility => (facility.id === action.id ? { ...facility, ...spot } : facility)) };
     }
@@ -949,7 +1219,10 @@ export function fromAnalysis(analysis: SeatMapAnalysis, image: ImageSize = { wid
   const imageHeight = image.height > 0 ? image.height : 1000;
 
   const gradeNames: string[] = [];
-  for (const name of [...analysis.grades, ...analysis.sections.filter(s => s.kind === 'SEATS').map(s => s.gradeName)]) {
+  const usedGrades = new Set(analysis.sections.filter(s => s.kind === 'SEATS').map(s => s.gradeName));
+  // 대화로 만든 배치도는 좌석 구역이 쓰는 등급만 남긴다 (스탠딩 구역에 붙은 등급 등은 뺀다). 사진은 범례에 있던 등급을 그대로 둔다
+  const legend = exact ? analysis.grades.filter(name => usedGrades.has(name)) : analysis.grades;
+  for (const name of [...legend, ...analysis.sections.filter(s => s.kind === 'SEATS').map(s => s.gradeName)]) {
     if (name && !gradeNames.includes(name)) gradeNames.push(name);
   }
   if (!gradeNames.length) gradeNames.push('일반석');
@@ -1013,14 +1286,18 @@ export function fromAnalysis(analysis: SeatMapAnalysis, image: ImageSize = { wid
   };
 
   const facilities: SeatFacility[] = [];
-  const addFacility = (type: FacilityType, name: string, rect: Rect) => {
+  const addFacility = (type: FacilityType, name: string, rect: Rect, floor = '') => {
     const placed = place(rect);
-    facilities.push({ id: `f${facilities.length + 1}`, type, name: name.slice(0, FACILITY_NAME_MAX_LENGTH), ...placed });
+    facilities.push({ id: `f${facilities.length + 1}`, type, name: name.slice(0, FACILITY_NAME_MAX_LENGTH), ...placed, ...(floor ? { floor } : {}) });
   };
 
+  // 메인 무대를 시설 목록에 한 번 더 적어 보낸 것(AI가 가끔 그런다)은 같은 무대로 본다
+  const main = analysis.stage;
+  const sameAsMain = (box: AnalysisBox) => main !== null
+    && box.left < main.right && main.left < box.right && box.top < main.bottom && main.top < box.bottom;
   const stageBoxes = [
-    ...(analysis.stage ? [analysis.stage] : []),
-    ...analysis.facilities.filter(facility => facility.type === 'STAGE').map(facility => facility.box),
+    ...(main ? [main] : []),
+    ...analysis.facilities.filter(facility => facility.type === 'STAGE' && !sameAsMain(facility.box)).map(facility => facility.box),
   ];
   stageBoxes.forEach(box => addFacility('STAGE', '무대', boxRect(box)));
 
@@ -1042,8 +1319,8 @@ export function fromAnalysis(analysis: SeatMapAnalysis, image: ImageSize = { wid
   }
 
   for (const section of analysis.sections.filter(item => item.kind === 'STANDING')) {
-    const label = [section.floor, section.name, '스탠딩'].filter(Boolean).join(' ');
-    addFacility('STANDING', section.capacity > 0 ? `${label} ${section.capacity.toLocaleString('ko-KR')}명` : label, boxRect(section.box));
+    const label = [section.floor, section.name, section.name.includes('스탠딩') ? '' : '스탠딩'].filter(Boolean).join(' ');
+    addFacility('STANDING', section.capacity > 0 ? `${label} ${section.capacity.toLocaleString('ko-KR')}명` : label, boxRect(section.box), section.floor);
   }
   for (const facility of analysis.facilities.filter(item => item.type !== 'STAGE')) {
     addFacility(facility.type, facility.name || FACILITY_LABELS[facility.type], boxRect(facility.box));
@@ -1066,6 +1343,7 @@ export function fromAnalysis(analysis: SeatMapAnalysis, image: ImageSize = { wid
 
 export interface ChatGradePrice { gradeName: string; price: number }
 export interface ChatRowRise { floor: string; name: string; rowRise: number }
+export interface ChatTilt { floor: string; name: string; rotation: number; curve: number }
 const sectionIdentity = (section: Pick<SeatSection, 'floor' | 'name'>) => `${tidy(section.floor)}|${tidy(section.name)}`.toUpperCase();
 const sameList = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((value, index) => value === b[index]);
 
@@ -1123,9 +1401,13 @@ export function toAnalysis(draft: SeatMapDraft): { analysis: SeatMapAnalysis; se
       continue;
     }
     // fromAnalysis가 붙인 "… 스탠딩 500명"을 다시 이름과 정원으로 나눈다
-    const [, name = '', capacity = ''] = /^(.*?)(?:\s*스탠딩)?(?:\s+([\d,]+)명)?$/.exec(facility.name) ?? [];
+    const [, labeled = '', capacity = ''] = /^(.*?)(?:\s*스탠딩)?(?:\s+([\d,]+)명)?$/.exec(facility.name) ?? [];
+    const floor = facility.floor ?? '';
+    // 이름 앞에 붙여 둔 층 이름은 떼어 층 칸으로 보낸다 (다시 받을 때 두 번 붙지 않게)
+    const bare = floor && `${labeled} `.startsWith(`${floor} `) ? labeled.slice(floor.length + 1) : labeled;
+    const name = bare || '스탠딩';
     sections.push({
-      kind: 'STANDING', floor: '', name: name.slice(0, SECTION_NAME_MAX_LENGTH), gradeName: '일반석', rowSeats: [], seatStarts: [],
+      kind: 'STANDING', floor, name: name.slice(0, SECTION_NAME_MAX_LENGTH), gradeName: '일반석', rowSeats: [], seatStarts: [],
       firstRowLabel: '1', frontEdge: 'TOP', numbering: 'LTR', box: boxOf(facility), capacity: Number(capacity.replace(/,/g, '')) || 0,
     });
   }
@@ -1144,7 +1426,7 @@ export function toAnalysis(draft: SeatMapDraft): { analysis: SeatMapAnalysis; se
  * 모양이 그대로인 구역의 좌석별 수정도 남긴다 (carryOverrides).
  */
 export function applyChatResult(draft: SeatMapDraft, analysis: SeatMapAnalysis | null, prices: readonly ChatGradePrice[],
-  rises: readonly ChatRowRise[] = []): SeatMapDraft {
+  rises: readonly ChatRowRise[] = [], tilts: readonly ChatTilt[] = []): SeatMapDraft {
   let next = draft;
   if (analysis?.seatMap && analysis.sections.length) {
     const made = fromAnalysis(analysis, undefined, true);
@@ -1160,10 +1442,10 @@ export function applyChatResult(draft: SeatMapDraft, analysis: SeatMapAnalysis |
       }),
       sections: made.sections.map(section => {
         const old = oldSections.get(sectionIdentity(section));
-        return old ? { ...section, align: old.align, rowRise: old.rowRise } : section;
+        return old ? { ...section, align: old.align, rowRise: old.rowRise, rotation: old.rotation, curve: old.curve } : section;
       }),
     };
-    next = { ...next, overrides: carryOverrides(draft, next) };
+    next = layerize({ ...next, overrides: carryOverrides(draft, next) }, draft);
   }
   const priced = new Map(prices.map(item => [item.gradeName, clamp(Math.round(item.price), 0, SEAT_PRICE_MAX)]));
   if (next.grades.some(grade => priced.has(grade.name) && priced.get(grade.name) !== grade.price)) {
@@ -1176,7 +1458,98 @@ export function applyChatResult(draft: SeatMapDraft, analysis: SeatMapAnalysis |
       sections: next.sections.map(section => (risen.has(sectionIdentity(section)) ? { ...section, rowRise: risen.get(sectionIdentity(section)) } : section)),
     };
   }
+  const turned = new Map(tilts.map(item => [sectionIdentity(item), {
+    rotation: clamp(Math.round(item.rotation), -SECTION_ROTATION_MAX, SECTION_ROTATION_MAX),
+    curve: clamp(Math.round(item.curve), -SECTION_CURVE_MAX, SECTION_CURVE_MAX),
+  }]));
+  if (next.sections.some(section => {
+    const to = turned.get(sectionIdentity(section));
+    return to && (to.rotation !== (section.rotation ?? 0) || to.curve !== (section.curve ?? 0));
+  })) {
+    next = { ...next, sections: next.sections.map(section => ({ ...section, ...turned.get(sectionIdentity(section)) })) };
+  }
   return next;
+}
+
+// ---------- 층별 도면으로 나누기 ----------
+
+const floorNumber = (label: string) => Number(/(\d+)\s*(?:층|F)/i.exec(label)?.[1] ?? NaN);
+
+/**
+ * 한 장에 층을 차례로 그린 배치도(사진 분석·AI 대화 결과)를 층별 도면으로 나눈다.
+ * 구역의 층 이름이 둘 이상이고 층끼리 세로로 겹치지 않게 그려져 있을 때만 나누고, 아니면 그대로 돌려준다.
+ * 시설은 그 층 첫 열부터 다음 층 첫 열 앞까지를 그 층 것으로 본다 (첫 층보다 위에 있는 무대 등은 첫 층).
+ * 층끼리는 맨 뒤 열을 맞춰 겹친다. previous(층을 나눠 둔 이전 배치도)에 모양이 같은 구역이 있으면 그 구역이 있던 자리를 지킨다.
+ */
+export function layerize(flat: SeatMapDraft, previous?: SeatMapDraft): SeatMapDraft {
+  // 좌석 구역이 없어도 층을 아는 시설(스탠딩)이 있으면 그 층도 한 층이다
+  const floored = flat.facilities.filter(facility => tidy(facility.floor ?? ''));
+  const labels: string[] = [];
+  for (const label of [...flat.sections.map(section => tidy(section.floor)), ...floored.map(facility => tidy(facility.floor ?? ''))]) {
+    if (!labels.includes(label)) labels.push(label);
+  }
+  if (labels.length < 2 || labels.length > FLOOR_MAX_COUNT) return flat;
+
+  const spans = labels.map(label => {
+    const rects: Rect[] = [...flat.sections.filter(section => tidy(section.floor) === label).map(sectionRect),
+      ...floored.filter(facility => tidy(facility.floor ?? '') === label)];
+    return { label, top: Math.min(...rects.map(rect => rect.y)), bottom: Math.max(...rects.map(rect => rect.y + rect.height)) };
+  }).sort((a, b) => a.top - b.top);
+  if (spans.some((span, index) => index > 0 && span.top < spans[index - 1].bottom)) return flat;
+
+  const ownerOf = (facility: SeatFacility) => {
+    if (tidy(facility.floor ?? '')) return tidy(facility.floor ?? '');
+    const center = facility.y + facility.height / 2;
+    let owner = spans[0];
+    for (const span of spans) if (span.top <= center) owner = span;
+    return owner.label;
+  };
+  const owners = new Map(flat.facilities.map(facility => [facility.id, ownerOf(facility)]));
+
+  // 층마다 그 층 안에서의 세로 위치 = 지금 위치 + shift
+  const shifts = new Map<string, number>();
+  if (previous?.floors) {
+    const before = new Map(previous.sections.map(section => [sectionIdentity(section), section]));
+    for (const section of flat.sections) {
+      const label = tidy(section.floor);
+      const old = before.get(sectionIdentity(section));
+      if (shifts.has(label) || !old || old.frontEdge !== section.frontEdge || !sameList(old.rowSeats, section.rowSeats)) continue;
+      shifts.set(label, old.y - floorOffset(previous, floorOf(previous, old.y)) - section.y);
+    }
+  }
+  const kept = spans.find(span => shifts.has(span.label));
+  const back = kept ? kept.bottom + shifts.get(kept.label)! : 0;
+  for (const span of spans) if (!shifts.has(span.label)) shifts.set(span.label, back - span.bottom);
+
+  const extents = spans.map(span => {
+    const mine = flat.facilities.filter(facility => owners.get(facility.id) === span.label);
+    const shift = shifts.get(span.label)!;
+    return {
+      top: Math.min(span.top, ...mine.map(facility => facility.y)) + shift,
+      bottom: Math.max(span.bottom, ...mine.map(facility => facility.y + facility.height)) + shift,
+    };
+  });
+  // 어느 층이든 도면 위쪽으로 넘치면 모든 층을 같이 내린다
+  const lift = Math.max(0, GRID_MARGIN + 1 - Math.min(...extents.map(extent => extent.top)));
+  const rows = Math.max(previous?.floors?.rows ?? 0, Math.max(...extents.map(extent => extent.bottom)) - 1 + lift + GRID_MARGIN, 8);
+  if (rows * labels.length > SEAT_MAP_MAX_ROWS) return flat;
+
+  // 아래층부터: 층 번호가 있으면 번호순, 없으면 무대에서 가까운 순
+  const names = spans.map((span, index) => ({ label: span.label, order: Number.isNaN(floorNumber(span.label)) ? 1000 + index : floorNumber(span.label) }))
+    .sort((a, b) => a.order - b.order).map(item => item.label);
+  const moveOf = (label: string) => shifts.get(label)! + lift + names.indexOf(label) * rows;
+
+  const overrides: SeatMapDraft['overrides'] = {};
+  const sections = flat.sections.map(section => {
+    const move = moveOf(tidy(section.floor));
+    for (const cell of sectionCells(section)) {
+      const override = flat.overrides[seatKey(cell.x, cell.y)];
+      if (override) overrides[seatKey(cell.x, cell.y + move)] = override;
+    }
+    return { ...section, y: section.y + move };
+  });
+  const facilities = flat.facilities.map(facility => ({ ...facility, y: facility.y + moveOf(owners.get(facility.id)!) }));
+  return { ...flat, rows: rows * labels.length, floors: { names: names.map(name => name || '1층'), rows }, sections, facilities, overrides };
 }
 
 // ---------- 저장한 편집기 상태 [P-03] ----------
@@ -1232,6 +1605,8 @@ export function parseDraft(raw: unknown): SeatMapDraft | null {
       numbering: oneOf(item.numbering, ['LTR', 'RTL'] as const, 'LTR'),
       align: oneOf(item.align, ['LEFT', 'CENTER', 'RIGHT'] as const, 'CENTER'),
       rowRise: Math.round((numberIn(item.rowRise, 0, SECTION_ROW_RISE_MAX) ?? 0) * 100) / 100,
+      rotation: Math.round(numberIn(item.rotation, -SECTION_ROTATION_MAX, SECTION_ROTATION_MAX) ?? 0),
+      curve: Math.round(numberIn(item.curve, -SECTION_CURVE_MAX, SECTION_CURVE_MAX) ?? 0),
       gradeId: typeof item.gradeId === 'string' && gradeIds.has(item.gradeId) ? item.gradeId : grades[0].id,
     });
   }
@@ -1258,10 +1633,17 @@ export function parseDraft(raw: unknown): SeatMapDraft | null {
     facilities.push({
       id, type: item.type as FacilityType, x, y, width, height,
       name: typeof item.name === 'string' ? item.name.slice(0, FACILITY_NAME_MAX_LENGTH) : '',
+      ...(typeof item.floor === 'string' && item.floor.trim() ? { floor: item.floor.slice(0, FLOOR_MAX_LENGTH) } : {}),
     });
   }
 
-  return { columns, rows, grades, sections, overrides, facilities };
+  // 층 도면 정보는 격자 크기와 맞을 때만 쓴다. 안 맞으면 층을 나누지 않은 배치도로 읽는다
+  const names = isRecord(raw.floors) && Array.isArray(raw.floors.names)
+    ? raw.floors.names.filter((name): name is string => typeof name === 'string').map(name => name.slice(0, FLOOR_MAX_LENGTH)) : [];
+  const perFloor = isRecord(raw.floors) ? intIn(raw.floors.rows, 1, SEAT_MAP_MAX_ROWS) : null;
+  const floors = perFloor !== null && names.length >= 1 && names.length <= FLOOR_MAX_COUNT && names.length * perFloor === rows
+    ? { names, rows: perFloor } : undefined;
+  return { columns, rows, grades, sections, overrides, facilities, ...(floors ? { floors } : {}) };
 }
 
 export interface GradeSummary { grade: SeatGrade; count: number; revenue: number }

@@ -46,6 +46,8 @@ export interface TicketingLayout {
   rows: number;
   seats: { id: number; name: string; x: number; y: number; price: number }[];
   facilities: { id: number; type: string; name: string; x: number; y: number; width: number; height: number }[];
+  /** 편집기 상태(JSON 문자열). 기울이거나 휜 구역을 제자리에 그리는 데 쓴다. 예전 배치도는 없다 */
+  editorDraft?: string | null;
 }
 
 /** [P] 일반예매 페이지의 인원 예약(입장권) 행사. 예매는 행사 상세(eventId)에서 회차를 골라 한다 */

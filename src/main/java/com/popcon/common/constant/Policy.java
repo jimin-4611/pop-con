@@ -81,8 +81,8 @@ public final class Policy {
      * AI 사진 분석 회원당 시간당 횟수와 사진 최대 크기 (application.yaml multipart 한도와 같게 둔다).
      * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
      */
-    public static final int SEAT_MAP_MAX_COLUMNS = 120;
-    public static final int SEAT_MAP_MAX_ROWS = 100;
+    public static final int SEAT_MAP_MAX_COLUMNS = 999;
+    public static final int SEAT_MAP_MAX_ROWS = 999;
     public static final int SEAT_MAP_MAX_SEATS = 5000;
     public static final int SEAT_MAP_MAX_FACILITIES = 500;
     public static final int SEAT_MAP_AI_PER_HOUR = 10;

@@ -3,6 +3,7 @@ import type { TicketingLayout } from '../api/ticketing';
 import { formatSeatPrice } from './ticketingSeat';
 import { priceTierClass, seatPalette, tilePalette } from './ticketingMapPalette';
 import { TicketingMapViewport } from './TicketingMapViewport';
+import { deriveSeats, parseDraft, tiltedSeatPlaces, type SeatPlace } from './seatmap/model';
 
 const roomyCell = { width: 76, height: 44 };
 const compactCell = { width: 20, height: 20 };
@@ -31,6 +32,22 @@ interface SeatView {
   tierClass: string;
   paletteClass: string;
   style: CSSProperties;
+  /** 기울인 구역의 좌석이면 격자 칸 대신 여기에 그린다 */
+  place?: SeatPlace;
+}
+
+/**
+ * [T-02] 기울이거나 휜 구역의 좌석이 놓일 자리 (좌석 이름 → 자리). DB의 좌석 칸은 반듯한 격자뿐이라,
+ * 편집기 상태에서 다시 계산한다. 편집기 상태가 없거나 읽지 못하면 빈 Map이고, 그때는 격자대로 그린다.
+ */
+function tiltedPlaces(layout: TicketingLayout): Map<string, SeatPlace> {
+  if (!layout.editorDraft) return new Map();
+  try {
+    const draft = parseDraft(JSON.parse(layout.editorDraft));
+    return draft ? tiltedSeatPlaces(draft, deriveSeats(draft).seats) : new Map();
+  } catch {
+    return new Map();
+  }
 }
 
 function buildSeatViews(layout: TicketingLayout) {
@@ -38,6 +55,7 @@ function buildSeatViews(layout: TicketingLayout) {
   for (const seat of layout.seats) prices.set(seat.price, (prices.get(seat.price) ?? 0) + 1);
   const priceGroups = [...prices.entries()].sort(([left], [right]) => left - right);
   const tierOf = new Map(priceGroups.map(([price], index) => [price, priceGroups.length - 1 - index]));
+  const places = tiltedPlaces(layout);
   const views: SeatView[] = layout.seats.map(seat => ({
     seat,
     price: formatSeatPrice(seat.price),
@@ -45,8 +63,9 @@ function buildSeatViews(layout: TicketingLayout) {
     tierClass: priceTierClass(tierOf.get(seat.price) ?? 0),
     paletteClass: seatPalette(seat.name),
     style: { gridColumn: seat.x, gridRow: seat.y },
+    place: places.get(seat.name),
   }));
-  return { views, priceGroups, tierOf };
+  return { views, priceGroups, tierOf, tilted: places.size > 0 };
 }
 
 interface Props {
@@ -71,7 +90,7 @@ export const TicketingLayoutInfo = memo(function TicketingLayoutInfo({ layout, s
   const computed = useMemo(() => layout ? buildSeatViews(layout) : null, [layout]);
   if (!layout || !computed || (!layout.seats.length && !layout.facilities.length)) return null;
 
-  const { views, priceGroups, tierOf } = computed;
+  const { views, priceGroups, tierOf, tilted } = computed;
   const inspected = layout.seats.find(seat => seat.id === inspectedSeatId);
   const isUnavailable = (id: number) => unavailableSeatIds?.has(id) ?? false;
   // 고른 뒤 다른 사람이 먼저 가져간 좌석은 선택에서 빠진다
@@ -80,7 +99,8 @@ export const TicketingLayoutInfo = memo(function TicketingLayoutInfo({ layout, s
     : layout.seats.filter(seat => picked.has(seat.id) && !isUnavailable(seat.id));
   const selectedIds = new Set(selectedSeats.map(seat => seat.id));
   const selectedTotal = selectedSeats.reduce((total, seat) => total + seat.price, 0);
-  const compact = layout.seats.length > compactSeatCount;
+  // 기울인 구역이 있으면 칸이 정사각형인 촘촘한 배치도로 그린다 (칸이 길쭉하면 각도가 일그러진다)
+  const compact = tilted || layout.seats.length > compactSeatCount;
   const { width: cellWidth, height: cellHeight } = compact ? compactCell : roomyCell;
 
   function pickSeat(id: number) {
@@ -124,8 +144,12 @@ export const TicketingLayoutInfo = memo(function TicketingLayoutInfo({ layout, s
               <span className="max-w-full truncate">{facilityLabels[facility.type] ?? facility.name}</span>
             </span>
           ))}
-          {views.map(({ seat, price, number, tierClass, paletteClass, style }) => {
+          {views.map(({ seat, price, number, tierClass, paletteClass, style: gridStyle, place }) => {
             const unavailable = isUnavailable(seat.id);
+            const style: CSSProperties = place ? {
+              position: 'absolute', left: (place.x - 0.5) * cellWidth, top: (place.y - 0.5) * cellHeight,
+              width: cellWidth - 2, height: cellHeight - 2, transform: `rotate(${place.angle}deg)`,
+            } : gridStyle;
             const priceText = unavailable ? '선택 불가' : price;
             const pressed = selectionLimit === undefined ? inspectedSeatId === seat.id : selectedIds.has(seat.id);
             if (compact) return (

@@ -22,7 +22,21 @@ public record SeatMapChatReading(
         List<GradePrice> prices,
 
         @JsonPropertyDescription("사용자가 열 단차(경사·계단식)를 말한 구역만. 말하지 않았으면 빈 목록.")
-        List<RowRise> rises) {
+        List<RowRise> rises,
+
+        @JsonPropertyDescription("사용자가 기울이기·회전·휘기(곡선)를 말한 구역만. 말하지 않았으면 빈 목록.")
+        List<Tilt> tilts) {
+
+    public record Tilt(
+            @JsonPropertyDescription("구역의 층. 배치도의 floor와 똑같이 (없으면 빈 문자열).")
+            String floor,
+            @JsonPropertyDescription("구역 이름. 배치도의 name과 똑같이.")
+            String name,
+            @JsonPropertyDescription("기울기(도). 구역 가운데를 축으로 시계 방향이 양수. -180~180. 반듯하면 0.")
+            int rotation,
+            @JsonPropertyDescription("굴곡(도). 가장 긴 열이 무대를 감싸며 휘는 각도. -180~180, 음수는 반대로 휜다. 곧으면 0.")
+            int curve) {
+    }
 
     public record RowRise(
             @JsonPropertyDescription("구역의 층. 배치도의 floor와 똑같이 (없으면 빈 문자열).")

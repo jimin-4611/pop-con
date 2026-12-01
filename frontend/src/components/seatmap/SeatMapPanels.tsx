@@ -5,7 +5,7 @@ import { formatSeatPrice } from '../ticketingSeat';
 import { SectionForm } from './SectionForm';
 import {
   FACILITY_LABELS, FACILITY_NAME_MAX_LENGTH, FACILITY_TYPES, GRADE_NAME_MAX_LENGTH, SEAT_MAP_MAX_COLUMNS, SEAT_MAP_MAX_ROWS,
-  SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS,
+  SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS, floorOf, floorOffset, floorRows,
   facilityLabel, formatWon, isGradeInUse, newId, sectionLabel, sectionSize,
   type FacilityType, type GradeSummary, type ProblemCode, type ProblemTarget, type SeatFacility, type SeatMapAction, type SeatMapDraft, type SeatMapProblem,
   type SeatSection,
@@ -46,8 +46,10 @@ function Stepper({ label, value, onStep, canDown, canUp }: {
   );
 }
 
-export function SummaryPanel({ summaries, problems, onJump }: {
+export function SummaryPanel({ summaries, floors, problems, onJump }: {
   summaries: GradeSummary[];
+  /** 층을 나눈 배치도일 때 층별 구역·좌석 수 (아래층부터) */
+  floors?: { name: string; sections: number; seats: number }[];
   problems: SeatMapProblem[];
   onJump(target: ProblemTarget): void;
 }) {
@@ -86,6 +88,23 @@ export function SummaryPanel({ summaries, problems, onJump }: {
           </tr>
         </tbody>
       </table>
+
+      {floors && floors.length > 1 && (
+        <table className="mt-3 w-full border-t border-stone-100 text-left text-sm">
+          <thead className="text-xs text-stone-500">
+            <tr><th className="pt-3 pb-1 font-medium">층</th><th className="pt-3 pb-1 text-right font-medium">구역</th><th className="pt-3 pb-1 text-right font-medium">좌석</th></tr>
+          </thead>
+          <tbody className="tabular-nums">
+            {[...floors].reverse().map(floor => (
+              <tr key={floor.name} className="border-t border-stone-100">
+                <td className="py-1.5">{floor.name}</td>
+                <td className="py-1.5 text-right">{floor.sections}개</td>
+                <td className="py-1.5 text-right">{floor.seats.toLocaleString('ko-KR')}석</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
 
       <ul aria-label="점검표" className="mt-3 space-y-1 border-t border-stone-100 pt-3 text-xs">
         {checks.map(check => {
@@ -292,11 +311,13 @@ export function FacilityPanel({ draft, selection, onSelect, act }: {
 export function SectionInspector({ draft, section, seatCount, onSelect, act, endGroup }: {
   draft: SeatMapDraft; section: SeatSection; seatCount: number; onSelect(selection: Selection): void; act: Act; endGroup(): void;
 }) {
+  // 세로 위치는 그 층 도면 안에서의 줄로 보여 주고 받는다
+  const rowOffset = floorOffset(draft, floorOf(draft, section.y));
   const label = sectionLabel(section);
   const size = sectionSize(section);
   // 되돌리기·이미지 생성으로 구역이 바뀌면 양식을 새 값으로 다시 연다
   const formKey = JSON.stringify([section.id, section.floor, section.name, section.rowSeats, section.seatStarts,
-    section.firstRowLabel, section.frontEdge, section.numbering, section.align, section.gradeId, section.rowRise]);
+    section.firstRowLabel, section.frontEdge, section.numbering, section.align, section.gradeId, section.rowRise, section.rotation, section.curve]);
   const fewest = Math.min(...section.rowSeats);
   const most = Math.max(...section.rowSeats);
   const stepRows = (delta: 1 | -1) => {
@@ -312,7 +333,9 @@ export function SectionInspector({ draft, section, seatCount, onSelect, act, end
     type: 'updateSection', id: section.id, patch: { rowSeats: section.rowSeats.map(seats => seats + delta) },
   });
   const moveTo = (axis: 'x' | 'y', value: string) => {
-    if (value) act({ type: 'updateSection', id: section.id, patch: { [axis]: Math.max(1, Math.round(Number(value))) } }, `section-position-${section.id}`);
+    if (!value) return;
+    const at = Math.max(1, Math.round(Number(value)));
+    act({ type: 'updateSection', id: section.id, patch: { [axis]: axis === 'y' ? rowOffset + Math.min(at, floorRows(draft)) : at } }, `section-position-${section.id}`);
   };
   return (
     <section aria-labelledby="seatmap-inspector" className={cardClass}>
@@ -343,7 +366,7 @@ export function SectionInspector({ draft, section, seatCount, onSelect, act, end
             onChange={e => moveTo('x', e.target.value)} onBlur={endGroup} />
         </label>
         <label className={labelClass}><span>세로 위치 (칸)</span>
-          <input type="number" inputMode="numeric" min={1} max={draft.rows} value={section.y} className={inputClass}
+          <input type="number" inputMode="numeric" min={1} max={floorRows(draft)} value={section.y - rowOffset} className={inputClass}
             onChange={e => moveTo('y', e.target.value)} onBlur={endGroup} />
         </label>
       </div>

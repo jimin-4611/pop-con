@@ -4,12 +4,14 @@
 // 좌석을 누르면 그 자리에 앉아 무대를 바라본 모습을 보여 준다.
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
-  sectionCells, sectionRect, seatKey,
+  floorCount, floorOf, floorOffset, sectionCells, sectionPlacer, sectionRect, seatKey,
   type FacilityType, type Rect, type SeatDerivation, type SeatFacility, type SeatKey, type SeatMapDraft, type SeatSection,
 } from './model';
 import { facilityColors, ghostButton } from './styles';
 
+/** 층 사이 기본 높이. 아래층이 계단식이면 맨 뒷열 위로 HEADROOM만큼 띄운다 (둘 다 실제 치수가 없어 정한 보기용 값) */
 const FLOOR_LIFT = 4;
+const HEADROOM = 3;
 const FLOOR_SLAB = 0.3;
 const SEAT_SIZE = 0.82;
 const SEAT_HEIGHT = 0.5;
@@ -106,6 +108,8 @@ interface SeatSpot { key: SeatKey; name: string; position: Vec3; front: Vec3 }
 interface Model {
   instances: Float32Array; center: Vec3; radius: number;
   seats: Map<SeatKey, SeatSpot>;
+  /** instances와 같은 순서. 그 상자가 좌석이면 좌석 키, 바닥·단·시설이면 null */
+  owners: (SeatKey | null)[];
   /** 좌석 시점에서 바라볼 곳: 첫 무대의 윗면 가운데. 무대가 없으면 null */
   stage: Vec3 | null;
 }
@@ -130,8 +134,11 @@ function buildModel(draft: SeatMapDraft, derivation: SeatDerivation): Model {
   const data: number[] = [];
   const low: Vec3 = [Infinity, 0, Infinity];
   const high: Vec3 = [-Infinity, 0, -Infinity];
-  const box = (centerX: number, baseY: number, centerZ: number, width: number, height: number, depth: number, color: string) => {
+  const owners: (SeatKey | null)[] = [];
+  const box = (centerX: number, baseY: number, centerZ: number, width: number, height: number, depth: number, color: string,
+    owner: SeatKey | null = null) => {
     data.push(centerX, baseY + height / 2, centerZ, width, height, depth, ...rgb(color));
+    owners.push(owner);
     low[0] = Math.min(low[0], centerX - width / 2);
     low[2] = Math.min(low[2], centerZ - depth / 2);
     high[0] = Math.max(high[0], centerX + width / 2);
@@ -139,16 +146,37 @@ function buildModel(draft: SeatMapDraft, derivation: SeatDerivation): Model {
     high[2] = Math.max(high[2], centerZ + depth / 2);
   };
 
-  const levelOf = floorLevels(draft);
-  const stack = stackFloors(draft, levelOf);
+  // 층을 나눈 배치도는 도면이 같은 좌표를 쓰므로 그대로 포갠다. 나누지 않은 배치도는 층 이름과 그려진 위치로 어림한다
+  const layered = floorCount(draft) > 1;
+  const levelOf: (section: SeatSection) => number = layered ? section => floorOf(draft, section.y) + 1 : floorLevels(draft);
+  const stack: FloorStack = layered ? {
+    axis: 'y', stageFirst: true,
+    shifts: new Map(draft.sections.map(section => [section.id, -floorOffset(draft, floorOf(draft, section.y))])),
+    floors: Array.from({ length: floorCount(draft) }, (_, index) => ({
+      level: index + 1, span: [floorOffset(draft, index) + 1, floorOffset(draft, index + 1) + 1] as Span, shift: -floorOffset(draft, index),
+    })),
+  } : stackFloors(draft, levelOf);
   const { axis, shifts } = stack;
   const topLevel = Math.max(1, ...stack.floors.map(floor => floor.level));
+  // 층 높이: 아래층의 가장 높은 열(열 단차 × 열 수) 위로 머리 공간이 남게 쌓는다
+  const levels = [...new Set([...draft.sections.map(levelOf), ...stack.floors.map(floor => floor.level)])].sort((a, b) => a - b);
+  const tallest = (level: number) => Math.max(0, ...draft.sections.filter(section => levelOf(section) === level)
+    .map(section => (section.rowRise ?? 0) * (section.rowSeats.length - 1)));
+  const lifts = new Map<number, number>();
+  levels.forEach((level, index) => {
+    const below = levels[index - 1];
+    lifts.set(level, below === undefined ? (level - 1) * FLOOR_LIFT
+      : lifts.get(below)! + Math.max(FLOOR_LIFT, tallest(below) + SEAT_HEIGHT + HEADROOM) + (level - below - 1) * FLOOR_LIFT);
+  });
+  const liftOf = (level: number) => lifts.get(level) ?? (level - 1) * FLOOR_LIFT;
+  /** 그 층 바로 아래층의 바닥 높이 (없으면 0) */
+  const liftBelow = (level: number) => liftOf(Math.max(...levels.filter(other => other < level), level - 1));
 
   for (const facility of draft.facilities) {
     // 무대는 층을 따라 올라가지 않는다
     const floor = facility.type === 'STAGE' ? undefined : floorOfFacility(facility, stack);
     const level = floor?.level ?? 1;
-    const lift = (level - 1) * FLOOR_LIFT;
+    const lift = liftOf(level);
     const shift = floor?.shift ?? 0;
     const left = facility.x - 1 + (axis === 'x' ? shift : 0);
     const top = facility.y - 1 + (axis === 'y' ? shift : 0);
@@ -157,8 +185,9 @@ function buildModel(draft: SeatMapDraft, derivation: SeatDerivation): Model {
 
     if (facility.type === 'STAIRS') {
       // 위층 계단은 아래층에서 그 층으로, 1층 계단은 (위층이 있으면) 2층으로 올라간다. 긴 변을 따라 오른다
-      const rise = level > 1 || topLevel > 1 ? FLOOR_LIFT : FACILITY_HEIGHT.STAIRS;
-      const base = level > 1 ? lift - FLOOR_LIFT : 0;
+      const next = levels.find(other => other > level);
+      const base = level > 1 ? liftBelow(level) : 0;
+      const rise = level > 1 ? lift - base : topLevel > 1 && next !== undefined ? liftOf(next) : FACILITY_HEIGHT.STAIRS;
       const alongX = facility.width >= facility.height;
       const length = alongX ? facility.width : facility.height;
       const steps = Math.max(2, Math.round(length / STEP_DEPTH));
@@ -193,7 +222,7 @@ function buildModel(draft: SeatMapDraft, derivation: SeatDerivation): Model {
   const seats = new Map(derivation.seats.map(seat => [seat.key, seat]));
   const spots = new Map<SeatKey, SeatSpot>();
   for (const section of draft.sections) {
-    const lift = (levelOf(section) - 1) * FLOOR_LIFT;
+    const lift = liftOf(levelOf(section));
     const shift = shifts.get(section.id) ?? 0;
     const shiftX = axis === 'x' ? shift : 0;
     const shiftZ = axis === 'y' ? shift : 0;
@@ -202,14 +231,17 @@ function buildModel(draft: SeatMapDraft, derivation: SeatDerivation): Model {
       box(rect.x - 1 + rect.width / 2 + shiftX, lift - FLOOR_SLAB, rect.y - 1 + rect.height / 2 + shiftZ,
         rect.width + 0.4, FLOOR_SLAB, rect.height + 0.4, '#a8a29e');
     }
+    const place = sectionPlacer(section);
     for (const cell of sectionCells(section)) {
       const seat = seats.get(seatKey(cell.x, cell.y));
       if (!seat || seat.sectionId !== section.id) continue;
       // 열 단차가 있는 구역은 뒤 열일수록 높다. 그만큼 좌석 아래를 단으로 채운다
       const rise = (section.rowRise ?? 0) * cell.row;
-      const position: Vec3 = [cell.x - 0.5 + shiftX, lift + rise, cell.y - 0.5 + shiftZ];
+      // 기울이거나 휜 구역은 좌석이 놓이는 자리만 옮긴다 (상자는 돌리지 않는다)
+      const at = place(cell.x - 0.5, cell.y - 0.5);
+      const position: Vec3 = [at.x + shiftX, lift + rise, at.y + shiftZ];
       if (rise > 0) box(position[0], lift, position[2], 1, rise, 1, '#a8a29e');
-      box(position[0], position[1], position[2], SEAT_SIZE, SEAT_HEIGHT, SEAT_SIZE, gradeColors.get(seat.gradeId) ?? '#a8a29e');
+      box(position[0], position[1], position[2], SEAT_SIZE, SEAT_HEIGHT, SEAT_SIZE, gradeColors.get(seat.gradeId) ?? '#a8a29e', seat.key);
       spots.set(seat.key, { key: seat.key, name: seat.name, position, front: FRONT[section.frontEdge] });
     }
   }
@@ -226,7 +258,7 @@ function buildModel(draft: SeatMapDraft, derivation: SeatDerivation): Model {
   const mainStage = draft.facilities.find(facility => facility.type === 'STAGE');
   const stage: Vec3 | null = mainStage
     ? [mainStage.x - 1 + mainStage.width / 2, FACILITY_HEIGHT.STAGE, mainStage.y - 1 + mainStage.height / 2] : null;
-  return { instances: new Float32Array([...ground, ...data]), center, radius, seats: spots, stage };
+  return { instances: new Float32Array([...ground, ...data]), center, radius, seats: spots, owners: [null, ...owners], stage };
 }
 
 // ---------- 행렬 (열 우선 4×4) ----------
@@ -372,7 +404,10 @@ function viewOf(model: Model, camera: Camera, look: SeatLook): View {
   };
 }
 
-/** 화면의 한 점(-1~1)을 지나는 시선이 가장 먼저 닿는 좌석 */
+/**
+ * 화면의 한 점(-1~1)을 지나는 시선이 가장 먼저 닿는 좌석. 그려진 모든 상자와 견줘서,
+ * 바닥·단·시설에 먼저 닿으면(좌석이 가려져 있으면) 아무것도 고르지 않는다.
+ */
 function pickSeat(model: Model, view: View, aspect: number, screenX: number, screenY: number): SeatSpot | null {
   const forward = normalize(subtract(view.target, view.eye));
   const right = normalize(cross(forward, [0, 1, 0]));
@@ -380,27 +415,29 @@ function pickSeat(model: Model, view: View, aspect: number, screenX: number, scr
   const reach = Math.tan(view.fov / 2);
   const ray = normalize([0, 1, 2].map(axis =>
     forward[axis] + right[axis] * screenX * reach * aspect + up[axis] * screenY * reach) as Vec3);
-  // 좌석 사이 틈을 눌러도 잡히게, 그려진 좌석(SEAT_SIZE)보다 넓은 한 칸 전체를 좌석으로 본다
-  const half: Vec3 = [0.5, SEAT_HEIGHT / 2, 0.5];
-  let nearest: SeatSpot | null = null;
+  const boxes = model.instances;
+  let nearest: SeatKey | null = null;
   let nearestAt = Infinity;
-  for (const spot of model.seats.values()) {
-    const center: Vec3 = [spot.position[0], spot.position[1] + SEAT_HEIGHT / 2, spot.position[2]];
+  for (let index = 0; index < model.owners.length; index += 1) {
+    const at = index * INSTANCE_FLOATS;
+    const owner = model.owners[index];
     let enter = 0;
     let leave = nearestAt;
     for (let axis = 0; axis < 3 && enter <= leave; axis += 1) {
-      const a = (center[axis] - half[axis] - view.eye[axis]) / ray[axis];
-      const b = (center[axis] + half[axis] - view.eye[axis]) / ray[axis];
+      // 좌석 사이 틈을 눌러도 잡히게, 좌석은 그려진 크기보다 넓은 한 칸 전체로 본다
+      const half = owner && axis !== 1 ? 0.5 : boxes[at + 3 + axis] / 2;
+      const a = (boxes[at + axis] - half - view.eye[axis]) / ray[axis];
+      const b = (boxes[at + axis] + half - view.eye[axis]) / ray[axis];
       enter = Math.max(enter, Math.min(a, b));
       leave = Math.min(leave, Math.max(a, b));
     }
-    // 앉아 있는 좌석(시선이 상자 안에서 시작)은 고르지 않는다
+    // 앉아 있는 좌석처럼 시선이 상자 안에서 시작하는 것은 건너뛴다
     if (enter <= leave && enter > 0.05 && enter < nearestAt) {
-      nearest = spot;
+      nearest = owner;
       nearestAt = enter;
     }
   }
-  return nearest;
+  return nearest ? model.seats.get(nearest) ?? null : null;
 }
 
 export function SeatMap3DPreview({ draft, derivation }: { draft: SeatMapDraft; derivation: SeatDerivation }) {
