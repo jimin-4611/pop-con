@@ -25,6 +25,10 @@ interface Props {
   paintGradeId: string;
   facilityType: FacilityType;
   cell: number;
+  /** 좌석 번호를 적을지 (칸이 작으면 켜도 적지 않는다) */
+  numbers: boolean;
+  /** 격자선을 그릴지 */
+  grid: boolean;
   selection: Selection;
   scrollRef: RefObject<HTMLDivElement | null>;
   onSelect(selection: Selection): void;
@@ -63,7 +67,7 @@ const toolHints: Record<Tool, string> = {
 };
 
 export function SeatMapCanvas({
-  draft, derivation, tool, paintGradeId, facilityType, cell, selection, scrollRef, onSelect, onAction, onEndGroup,
+  draft, derivation, tool, paintGradeId, facilityType, cell, numbers, grid, selection, scrollRef, onSelect, onAction, onEndGroup,
 }: Props) {
   const gridId = `seat-grid${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const infoId = useId();
@@ -292,7 +296,8 @@ export function SeatMapCanvas({
   const offsetFor = (kind: 'section' | 'facility', id: string) =>
     moving && moving.kind === kind && moving.id === id ? `translate(${moving.dx * cell} ${moving.dy * cell})` : undefined;
   const gap = cell >= 8 ? 1 : 0.5;
-  const showNumbers = cell >= 14;
+  const showNumbers = numbers && cell >= 14;
+  const radius = cell / 2 - gap;
   const movingKey = moving ? `${moving.kind}:${moving.id}:${moving.dx}:${moving.dy}` : '';
 
   const seatLayer = useMemo(() => {
@@ -305,17 +310,16 @@ export function SeatMapCanvas({
     return draft.sections.map(section => (
       <g key={section.id} transform={offsetFor('section', section.id)}>
         {(bySection.get(section.id) ?? []).map(seat => (seat.removed
-          ? <rect key={seat.key} x={(seat.x - 1) * cell + gap} y={(seat.y - 1) * cell + gap} width={cell - gap * 2} height={cell - gap * 2}
-            rx={cell * 0.2} fill="none" stroke="#d6d3d1" strokeWidth={1} strokeDasharray={cell >= 8 ? '2 2' : undefined} />
+          ? <circle key={seat.key} cx={(seat.x - 0.5) * cell} cy={(seat.y - 0.5) * cell} r={radius}
+            fill="none" stroke="#d6d3d1" strokeWidth={1} strokeDasharray={cell >= 8 ? '2 2' : undefined} />
           : <g key={seat.key}>
-            <rect x={(seat.x - 1) * cell + gap} y={(seat.y - 1) * cell + gap} width={cell - gap * 2} height={cell - gap * 2}
-              rx={cell * 0.2} fill={gradeColors.get(seat.gradeId) ?? '#a8a29e'} />
+            <circle cx={(seat.x - 0.5) * cell} cy={(seat.y - 0.5) * cell} r={radius} fill={gradeColors.get(seat.gradeId) ?? '#a8a29e'} />
             {showNumbers && <text x={(seat.x - 0.5) * cell} y={(seat.y - 0.5) * cell} dy="0.35em" textAnchor="middle"
               fontSize={Math.min(11, cell * 0.42)} fontWeight={700} fill="#ffffff">{seat.number}</text>}
           </g>))}
       </g>
     ));
-  }, [derivation, draft.sections, gradeColors, cell, gap, showNumbers, movingKey]);
+  }, [derivation, draft.sections, gradeColors, cell, radius, showNumbers, movingKey]);
 
   const selectedRect = selection?.kind === 'section'
     ? (() => { const section = draft.sections.find(item => item.id === selection.id); return section && sectionRect(section); })()
@@ -339,11 +343,11 @@ export function SeatMapCanvas({
           onPointerLeave={() => { if (!drag.current) setHover(null); }}>
           <defs>
             <pattern id={gridId} width={cell} height={cell} patternUnits="userSpaceOnUse">
-              <path d={`M ${cell} 0 L 0 0 0 ${cell}`} fill="none" stroke="#e7e5e4" strokeWidth={0.75} />
+              <path d={`M ${cell} 0 L 0 0 0 ${cell}`} fill="none" stroke="#f0eeec" strokeWidth={0.75} />
             </pattern>
           </defs>
           <rect width={width} height={height} fill="#ffffff" />
-          {cell >= 6 && <rect width={width} height={height} fill={`url(#${gridId})`} />}
+          {grid && cell >= 6 && <rect width={width} height={height} fill={`url(#${gridId})`} />}
 
           {draft.facilities.map(facility => {
             const color = facilityColors[facility.type];

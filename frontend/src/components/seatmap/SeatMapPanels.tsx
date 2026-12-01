@@ -1,18 +1,50 @@
 // [T-02] 좌석 배치 편집기 옆 패널: 요약·문제, 등급, 구역, 시설, 배치도 크기, 고른 구역·시설의 속성
 import { useState } from 'react';
-import { CircleAlert, Copy, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, CircleAlert, Copy, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { formatSeatPrice } from '../ticketingSeat';
 import { SectionForm } from './SectionForm';
 import {
   FACILITY_LABELS, FACILITY_NAME_MAX_LENGTH, FACILITY_TYPES, GRADE_NAME_MAX_LENGTH, SEAT_MAP_MAX_COLUMNS, SEAT_MAP_MAX_ROWS,
+  SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS,
   facilityLabel, formatWon, isGradeInUse, newId, sectionLabel, sectionSize,
-  type FacilityType, type GradeSummary, type ProblemTarget, type SeatFacility, type SeatMapAction, type SeatMapDraft, type SeatMapProblem,
+  type FacilityType, type GradeSummary, type ProblemCode, type ProblemTarget, type SeatFacility, type SeatMapAction, type SeatMapDraft, type SeatMapProblem,
   type SeatSection,
 } from './model';
 import type { Selection } from './SeatMapCanvas';
 import { cardClass, ghostButton, iconButton, inputClass, labelClass } from './styles';
 
 type Act = (action: SeatMapAction, group?: string) => void;
+
+/** 점검표 한 줄에 묶어 보여 줄 문제 종류. 문제가 하나도 없으면 통과로 표시한다 */
+const checks: { label: string; codes: readonly ProblemCode[] }[] = [
+  { label: '예매할 좌석이 있고 한도 안이에요', codes: ['NO_SEATS', 'TOO_MANY_SEATS', 'TOO_MANY_FACILITIES', 'GRID_SIZE'] },
+  { label: '겹치거나 배치도 밖으로 나간 것이 없어요', codes: ['OVERLAP', 'OUTSIDE_GRID'] },
+  { label: '좌석 이름이 모두 다르고 규칙에 맞아요', codes: ['DUPLICATE_SECTION', 'DUPLICATE_NAME', 'NAME_TOO_LONG', 'ROW_LABEL', 'SEAT_START'] },
+  { label: '등급 이름과 가격이 들어 있어요', codes: ['GRADE_NAME', 'PRICE_INVALID', 'FREE_PRICE'] },
+  { label: '모든 구역에 들어갈 길이 있어요', codes: ['BLOCKED_SECTION', 'NO_STAIRS'] },
+];
+
+/** 누르면 바로 반영되는 숫자 조절 (◀ 값 ▶) */
+function Stepper({ label, value, onStep, canDown, canUp }: {
+  label: string; value: string; onStep(delta: 1 | -1): void; canDown: boolean; canUp: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-xs font-bold text-stone-600">{label}</span>
+      <span role="group" aria-label={label} className="flex shrink-0 items-center rounded-lg border border-stone-300 bg-white">
+        <button type="button" aria-label={`${label} 줄이기`} disabled={!canDown} onClick={() => onStep(-1)}
+          className="grid size-7 cursor-pointer place-items-center rounded-l-lg text-stone-700 hover:bg-stone-100 disabled:cursor-default disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-amber-600">
+          <ChevronLeft size={14} />
+        </button>
+        <span className="min-w-12 px-1 text-center text-sm tabular-nums" aria-live="polite">{value}</span>
+        <button type="button" aria-label={`${label} 늘리기`} disabled={!canUp} onClick={() => onStep(1)}
+          className="grid size-7 cursor-pointer place-items-center rounded-r-lg text-stone-700 hover:bg-stone-100 disabled:cursor-default disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-amber-600">
+          <ChevronRight size={14} />
+        </button>
+      </span>
+    </div>
+  );
+}
 
 export function SummaryPanel({ summaries, problems, onJump }: {
   summaries: GradeSummary[];
@@ -54,6 +86,21 @@ export function SummaryPanel({ summaries, problems, onJump }: {
           </tr>
         </tbody>
       </table>
+
+      <ul aria-label="점검표" className="mt-3 space-y-1 border-t border-stone-100 pt-3 text-xs">
+        {checks.map(check => {
+          const found = problems.filter(problem => check.codes.includes(problem.code));
+          const failed = found.some(problem => problem.severity === 'error');
+          const Icon = !found.length ? Check : failed ? CircleAlert : TriangleAlert;
+          return (
+            <li key={check.label} className={`flex items-start gap-1.5 ${!found.length ? 'text-emerald-700' : failed ? 'text-rose-800' : 'text-amber-800'}`}>
+              <Icon size={14} className="mt-px shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1">{check.label}</span>
+              <span className="shrink-0 font-bold">{found.length ? `확인 ${found.length}` : '통과'}</span>
+            </li>
+          );
+        })}
+      </ul>
 
       {problems.length > 0 && (
         <div className="mt-3 space-y-1.5">
@@ -241,7 +288,7 @@ export function FacilityPanel({ draft, selection, onSelect, act }: {
   );
 }
 
-/** 고른 구역의 속성. 위치는 바로 바뀌고, 모양·번호·등급은 ‘수정 적용’을 눌러야 바뀐다 */
+/** 고른 구역의 속성. 위치와 열 수·좌석 수(◀ ▶)는 바로 바뀌고, 나머지는 ‘수정 적용’을 눌러야 바뀐다 */
 export function SectionInspector({ draft, section, seatCount, onSelect, act, endGroup }: {
   draft: SeatMapDraft; section: SeatSection; seatCount: number; onSelect(selection: Selection): void; act: Act; endGroup(): void;
 }) {
@@ -250,6 +297,20 @@ export function SectionInspector({ draft, section, seatCount, onSelect, act, end
   // 되돌리기·이미지 생성으로 구역이 바뀌면 양식을 새 값으로 다시 연다
   const formKey = JSON.stringify([section.id, section.floor, section.name, section.rowSeats, section.seatStarts,
     section.firstRowLabel, section.frontEdge, section.numbering, section.align, section.gradeId, section.rowRise]);
+  const fewest = Math.min(...section.rowSeats);
+  const most = Math.max(...section.rowSeats);
+  const stepRows = (delta: 1 | -1) => {
+    const rows = section.rowSeats.length + delta;
+    act({
+      type: 'updateSection', id: section.id,
+      patch: delta > 0
+        ? { rowSeats: [...section.rowSeats, section.rowSeats[rows - 2]], seatStarts: [...section.seatStarts, section.seatStarts[rows - 2] ?? 1] }
+        : { rowSeats: section.rowSeats.slice(0, rows), seatStarts: section.seatStarts.slice(0, rows) },
+    });
+  };
+  const stepSeats = (delta: 1 | -1) => act({
+    type: 'updateSection', id: section.id, patch: { rowSeats: section.rowSeats.map(seats => seats + delta) },
+  });
   const moveTo = (axis: 'x' | 'y', value: string) => {
     if (value) act({ type: 'updateSection', id: section.id, patch: { [axis]: Math.max(1, Math.round(Number(value))) } }, `section-position-${section.id}`);
   };
@@ -285,6 +346,12 @@ export function SectionInspector({ draft, section, seatCount, onSelect, act, end
           <input type="number" inputMode="numeric" min={1} max={draft.rows} value={section.y} className={inputClass}
             onChange={e => moveTo('y', e.target.value)} onBlur={endGroup} />
         </label>
+      </div>
+      <div className="mt-3 space-y-2">
+        <Stepper label="열 수" value={`${section.rowSeats.length}열`} onStep={stepRows}
+          canDown={section.rowSeats.length > 1} canUp={section.rowSeats.length < SECTION_MAX_ROWS} />
+        <Stepper label={fewest === most ? '열당 좌석 수' : '모든 열 좌석 수'} value={fewest === most ? `${most}석` : `${fewest}~${most}석`} onStep={stepSeats}
+          canDown={fewest > 1} canUp={most < SECTION_MAX_ROW_SEATS} />
       </div>
       <div className="mt-3">
         <SectionForm key={formKey} grades={draft.grades} initial={section} submitLabel="수정 적용" onCancel={() => onSelect(null)}

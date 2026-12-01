@@ -10,7 +10,8 @@ import { SeatMap3DPreview } from './SeatMap3DPreview';
 import { SeatMapCanvas, type Selection, type Tool } from './SeatMapCanvas';
 import { FacilityInspector, FacilityPanel, GradePanel, GridPanel, SectionInspector, SectionPanel, SummaryPanel } from './SeatMapPanels';
 import {
-  FACILITY_LABELS, FACILITY_TYPES, deriveSeats, emptyDraft, historyReducer, sectionRect, startHistory, summarizeGrades, toTicketingPayload,
+  FACILITY_LABELS, FACILITY_TYPES, deriveSeats, emptyDraft, facilityLabel, historyReducer, sectionLabel, sectionRect, startHistory, summarizeGrades,
+  toTicketingPayload,
   type FacilityType, type ProblemTarget, type SeatMapAction, type SeatMapDraft,
 } from './model';
 import { ghostButton, iconButton, inputClass, primaryButton } from './styles';
@@ -23,13 +24,18 @@ interface Props {
   onDirtyChange?(dirty: boolean): void;
 }
 
-const tools: { id: Tool; label: string; icon: typeof MousePointer2 }[] = [
-  { id: 'select', label: '선택·이동', icon: MousePointer2 },
-  { id: 'paint', label: '등급 칠하기', icon: Paintbrush },
-  { id: 'remove', label: '좌석 빼기/되살리기', icon: SquareX },
-  { id: 'facility', label: '시설 그리기', icon: Square },
-  { id: 'erase', label: '시설 지우개', icon: Eraser },
+/** 순서가 곧 단축키 번호(1~5)다. hint는 아래 상태 줄에 보인다 */
+const tools: { id: Tool; label: string; icon: typeof MousePointer2; hint: string }[] = [
+  { id: 'select', label: '선택·이동', icon: MousePointer2, hint: '끌어서 옮기기 · 빈 곳을 끌면 화면 이동' },
+  { id: 'paint', label: '등급 칠하기', icon: Paintbrush, hint: '좌석을 누르거나 끌어서 칠하기' },
+  { id: 'remove', label: '좌석 빼기/되살리기', icon: SquareX, hint: '좌석을 눌러 빼기 · 다시 누르면 되살리기' },
+  { id: 'facility', label: '시설 그리기', icon: Square, hint: '빈 곳을 끌어서 그리기' },
+  { id: 'erase', label: '시설 지우개', icon: Eraser, hint: '시설을 눌러 지우기' },
 ];
+/** 켜고 끄는 작은 버튼 (번호·격자). 켜진 쪽은 2D/3D 전환 버튼처럼 진하게 */
+const toggleClass = (on: boolean) => `inline-flex h-8 cursor-pointer items-center rounded-lg border px-2 text-xs font-bold focus-visible:outline-2 focus-visible:outline-amber-600 ${on
+  ? 'border-stone-900 bg-stone-900 text-white hover:bg-stone-700' : 'border-stone-300 bg-white text-stone-600 hover:bg-stone-100'}`;
+const kbdClass = 'rounded border border-stone-300 bg-stone-50 px-1 font-sans text-[11px] font-bold text-stone-700';
 const leftTabs = [['layers', '구역·시설'], ['grades', '등급']] as const;
 type LeftTab = typeof leftTabs[number][0];
 const rightTabs = [['inspect', '속성·요약'], ['chat', 'AI 대화']] as const;
@@ -55,6 +61,8 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
   const [applyError, setApplyError] = useState('');
   const [view, setView] = useState<'2d' | '3d'>('2d');
   const [rightTab, setRightTab] = useState<RightTab>('inspect');
+  const [showNumbers, setShowNumbers] = useState(true);
+  const [showGrid, setShowGrid] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const derivation = useMemo(() => deriveSeats(draft), [draft]);
@@ -69,6 +77,7 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
   const selection: Selection = selectedSection || selectedFacility ? rawSelection : null;
   const activePaintGrade = draft.grades.some(grade => grade.id === paintGradeId) ? paintGradeId : draft.grades[0]?.id ?? '';
   const errors = derivation.problems.filter(problem => problem.severity === 'error');
+  const activeTool = tools.find(item => item.id === tool) ?? tools[0];
   const problemMessages = useMemo(() => derivation.problems.map(problem => problem.message), [derivation]);
   const dirty = history.past.length > 0;
 
@@ -155,6 +164,13 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
     if ((event.ctrlKey || event.metaKey) && (key === 'z' || key === 'y')) {
       event.preventDefault();
       dispatch({ type: key === 'y' || event.shiftKey ? 'redo' : 'undo' });
+      return;
+    }
+    // 숫자 1~5: 도구 바꾸기 (2D 편집에서만)
+    const picked = view === '2d' && !event.ctrlKey && !event.metaKey && !event.altKey ? tools[Number(event.key) - 1] : undefined;
+    if (picked) {
+      event.preventDefault();
+      setTool(picked.id);
     }
   }
 
@@ -195,6 +211,10 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
             <span className="w-12 text-center text-xs tabular-nums text-stone-600" aria-label="칸 크기">{cell}px</span>
             <button type="button" aria-label="확대" onClick={() => zoomBy(1.25)} disabled={cell >= MAX_CELL} className={iconButton}><Plus size={15} /></button>
             <button type="button" aria-label="화면에 맞추기" title="화면에 맞추기" onClick={() => fitCell(draft.columns, draft.rows)} className={iconButton}><Maximize2 size={14} /></button>
+            <button type="button" aria-pressed={showNumbers} title="좌석 번호 보이기" onClick={() => setShowNumbers(value => !value)}
+              className={toggleClass(showNumbers)}>번호</button>
+            <button type="button" aria-pressed={showGrid} title="격자선 보이기" onClick={() => setShowGrid(value => !value)}
+              className={toggleClass(showGrid)}>격자</button>
           </span>
           {aiEnabled && (
             <>
@@ -240,7 +260,7 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
           {view === '3d' ? <SeatMap3DPreview draft={draft} derivation={derivation} /> : (
             <>
             <SeatMapCanvas draft={draft} derivation={derivation} tool={tool} paintGradeId={activePaintGrade} facilityType={facilityType}
-              cell={cell} selection={selection} scrollRef={scrollRef} onSelect={select} onAction={act} onEndGroup={endGroup} />
+              cell={cell} numbers={showNumbers} grid={showGrid} selection={selection} scrollRef={scrollRef} onSelect={select} onAction={act} onEndGroup={endGroup} />
             <div className="pointer-events-none absolute inset-x-0 bottom-4 flex flex-col items-center gap-2 px-4">
               {tool === 'paint' && (
                 <div role="radiogroup" aria-label="칠할 등급" className="pointer-events-auto flex max-w-full flex-wrap justify-center gap-1.5 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-lg">
@@ -262,7 +282,7 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
               )}
               <div role="toolbar" aria-label="편집 도구" className="pointer-events-auto flex gap-1 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-lg">
                 {tools.map(({ id, label, icon: Icon }) => (
-                  <button key={id} type="button" aria-pressed={tool === id} aria-label={label} title={label} onClick={() => setTool(id)}
+                  <button key={id} type="button" aria-pressed={tool === id} aria-label={label} title={`${label} (${tools.findIndex(item => item.id === id) + 1})`} onClick={() => setTool(id)}
                     className={`grid size-11 cursor-pointer place-items-center rounded-xl focus-visible:outline-2 focus-visible:outline-amber-600 ${tool === id
                       ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-100'}`}>
                     <Icon size={18} />
@@ -311,6 +331,30 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
           )}
         </aside>
       </div>
+
+      <footer aria-label="지금 상태" className="flex h-8 shrink-0 items-center justify-between gap-4 border-t border-stone-200 bg-white px-4 text-xs text-stone-600">
+        <p className="flex min-w-0 items-center gap-2 truncate">
+          {view === '3d' ? (
+            <>
+              <strong className="text-stone-900">3D 미리보기</strong>
+              <span className="truncate">끌어서 돌리기 · 휠로 확대 · 좌석을 누르면 그 자리 시점</span>
+              <span className="shrink-0"><kbd className={kbdClass}>Esc</kbd> 전체 보기</span>
+            </>
+          ) : (
+            <>
+              <strong className="text-stone-900">{activeTool.label}</strong>
+              <span className="truncate">{activeTool.hint}</span>
+              <span className="shrink-0"><kbd className={kbdClass}>1</kbd>~<kbd className={kbdClass}>5</kbd> 도구</span>
+              <span className="shrink-0"><kbd className={kbdClass}>Ctrl</kbd>+<kbd className={kbdClass}>Z</kbd> 되돌리기</span>
+            </>
+          )}
+        </p>
+        <p className="shrink-0 tabular-nums" aria-live="polite">
+          {selectedSection
+            ? `선택: ${sectionLabel(selectedSection)} · ${(seatCounts.get(selectedSection.id) ?? 0).toLocaleString('ko-KR')}석`
+            : selectedFacility ? `선택: ${facilityLabel(selectedFacility)} · ${selectedFacility.width}×${selectedFacility.height}칸` : '선택한 것 없음'}
+        </p>
+      </footer>
 
       {aiOpen && (
         <AiImportDialog onClose={() => setAiOpen(false)}
