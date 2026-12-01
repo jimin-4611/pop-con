@@ -21,7 +21,7 @@ public record SeatMapAnalysisResponse(
     /** 좌석 번호가 커지는 방향, 무대를 바라보는 관객 기준 */
     public enum Numbering { LTR, RTL }
 
-    public enum FacilityType { ENTRANCE, EXIT, CONSOLE, WALL, STAGE, PATH }
+    public enum FacilityType { ENTRANCE, EXIT, CONSOLE, WALL, STAGE, PATH, STAIRS }
 
     public record Stage(boolean found, double left, double top, double right, double bottom) {
         public static final Stage NONE = new Stage(false, 0, 0, 0, 0);

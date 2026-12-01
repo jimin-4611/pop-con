@@ -249,7 +249,7 @@ export function SectionInspector({ draft, section, seatCount, onSelect, act, end
   const size = sectionSize(section);
   // 되돌리기·이미지 생성으로 구역이 바뀌면 양식을 새 값으로 다시 연다
   const formKey = JSON.stringify([section.id, section.floor, section.name, section.rowSeats, section.seatStarts,
-    section.firstRowLabel, section.frontEdge, section.numbering, section.align, section.gradeId]);
+    section.firstRowLabel, section.frontEdge, section.numbering, section.align, section.gradeId, section.rowRise]);
   const moveTo = (axis: 'x' | 'y', value: string) => {
     if (value) act({ type: 'updateSection', id: section.id, patch: { [axis]: Math.max(1, Math.round(Number(value))) } }, `section-position-${section.id}`);
   };

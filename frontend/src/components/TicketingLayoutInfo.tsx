@@ -12,7 +12,7 @@ const countLabel = (count: number) => `${count.toLocaleString('ko-KR')}석`;
 
 const facilityLabels: Record<string, string> = {
   STAGE: '무대', WALL: '가벽', ENTRANCE: '입구', EXIT: '출구',
-  PATH: '통로', PATH_ARROW_R: '→', PATH_ARROW_D: '↓', PATH_ARROW_L: '←', PATH_ARROW_U: '↑',
+  PATH: '통로', STAIRS: '계단', PATH_ARROW_R: '→', PATH_ARROW_D: '↓', PATH_ARROW_L: '←', PATH_ARROW_U: '↑',
   QUEUE: '대기선', BOOTH_MERCH: 'MD', BOOTH_PHOTO: '포토존', BOOTH_KIOSK: '발권기',
   CAFE_TABLE: '카페 테이블', BOOTH_GACHA: '가챠', RESTROOM: '화장실', CONSOLE: '콘솔',
 };

@@ -2,6 +2,7 @@ const palette: Record<string, string> = {
   ENTRANCE: 'bg-emerald-500 border-emerald-700 text-white',
   EXIT: 'bg-red-500 border-red-700 text-white',
   PATH: 'bg-stone-200 border-stone-300 text-stone-600',
+  STAIRS: 'bg-slate-300 border-slate-500 text-slate-800',
   PATH_ARROW_R: 'bg-amber-200 border-amber-400 text-amber-900',
   PATH_ARROW_D: 'bg-amber-200 border-amber-400 text-amber-900',
   PATH_ARROW_L: 'bg-amber-200 border-amber-400 text-amber-900',

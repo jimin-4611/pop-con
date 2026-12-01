@@ -1,9 +1,10 @@
 // [T-02] 좌석 배치도 편집기 (편집 창 한 화면). 왼쪽 목록 · 가운데 캔버스 · 오른쪽 속성.
 // 구역(열·좌석 묶음)과 시설로 배치도를 만들고, 좌석 이름·가격은 자동으로 붙는다.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
-import { Eraser, Maximize2, Minus, MousePointer2, Paintbrush, Plus, Redo2, Sparkles, Square, SquareX, Undo2 } from 'lucide-react';
+import { Eraser, Maximize2, MessagesSquare, Minus, MousePointer2, Paintbrush, Plus, Redo2, Sparkles, Square, SquareX, Undo2 } from 'lucide-react';
 import { ApiError } from '../../api/http';
 import { fetchSeatMapAiEnabled } from '../../api/seatMap';
+import { AiChatPanel } from './AiChatPanel';
 import { AiImportDialog } from './AiImportDialog';
 import { SeatMap3DPreview } from './SeatMap3DPreview';
 import { SeatMapCanvas, type Selection, type Tool } from './SeatMapCanvas';
@@ -31,6 +32,8 @@ const tools: { id: Tool; label: string; icon: typeof MousePointer2 }[] = [
 ];
 const leftTabs = [['layers', '구역·시설'], ['grades', '등급']] as const;
 type LeftTab = typeof leftTabs[number][0];
+const rightTabs = [['inspect', '속성·요약'], ['chat', 'AI 대화']] as const;
+type RightTab = typeof rightTabs[number][0];
 const AI_STATUS_RETRY_MS = 5000;
 const MIN_CELL = 4;
 const MAX_CELL = 32;
@@ -51,6 +54,7 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
   const [aiOpen, setAiOpen] = useState(false);
   const [applyError, setApplyError] = useState('');
   const [view, setView] = useState<'2d' | '3d'>('2d');
+  const [rightTab, setRightTab] = useState<RightTab>('inspect');
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const derivation = useMemo(() => deriveSeats(draft), [draft]);
@@ -65,6 +69,7 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
   const selection: Selection = selectedSection || selectedFacility ? rawSelection : null;
   const activePaintGrade = draft.grades.some(grade => grade.id === paintGradeId) ? paintGradeId : draft.grades[0]?.id ?? '';
   const errors = derivation.problems.filter(problem => problem.severity === 'error');
+  const problemMessages = useMemo(() => derivation.problems.map(problem => problem.message), [derivation]);
   const dirty = history.past.length > 0;
 
   const act = useCallback((action: SeatMapAction, group?: string) => {
@@ -72,6 +77,12 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
     dispatch({ type: 'do', action, group });
   }, []);
   const endGroup = useCallback(() => dispatch({ type: 'endGroup' }), []);
+  /** 구역·시설을 고르면 고칠 수 있게 속성 탭을 보여 준다 */
+  const select = useCallback((next: Selection) => {
+    setSelection(next);
+    if (next) setRightTab('inspect');
+  }, []);
+  const chatOpen = aiEnabled && rightTab === 'chat';
 
   const fitCell = useCallback((columns: number, rows: number) => {
     const scroller = scrollRef.current;
@@ -119,7 +130,7 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
     }
     setTool('select');
     setLeftTab('layers');
-    setSelection({ kind: target.kind, id: target.id });
+    select({ kind: target.kind, id: target.id });
     const rect = target.kind === 'section'
       ? (() => { const section = draft.sections.find(item => item.id === target.id); return section && sectionRect(section); })()
       : draft.facilities.find(item => item.id === target.id);
@@ -165,7 +176,7 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
             {errors.length ? `고칠 것 ${errors.length}개` : '적용할 수 있어요'}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
           <button type="button" aria-label="되돌리기 (Ctrl+Z)" title="되돌리기 (Ctrl+Z)" disabled={!history.past.length}
             onClick={() => dispatch({ type: 'undo' })} className={iconButton}><Undo2 size={15} /></button>
           <button type="button" aria-label="다시 하기 (Ctrl+Shift+Z)" title="다시 하기 (Ctrl+Shift+Z)" disabled={!history.future.length}
@@ -186,9 +197,15 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
             <button type="button" aria-label="화면에 맞추기" title="화면에 맞추기" onClick={() => fitCell(draft.columns, draft.rows)} className={iconButton}><Maximize2 size={14} /></button>
           </span>
           {aiEnabled && (
-            <button type="button" onClick={() => setAiOpen(true)} className={`${ghostButton} border-amber-300 bg-amber-50 hover:bg-amber-100`}>
-              <Sparkles size={15} className="text-amber-600" />이미지로 자동 생성
-            </button>
+            <>
+              <button type="button" aria-pressed={chatOpen} onClick={() => { setRightTab('chat'); setView('3d'); }}
+                className={`${ghostButton} border-amber-300 bg-amber-50 hover:bg-amber-100`}>
+                <MessagesSquare size={15} className="text-amber-600" />AI와 대화로 만들기
+              </button>
+              <button type="button" onClick={() => setAiOpen(true)} className={`${ghostButton} border-amber-300 bg-amber-50 hover:bg-amber-100`}>
+                <Sparkles size={15} className="text-amber-600" />이미지로 자동 생성
+              </button>
+            </>
           )}
           <button type="button" onClick={onCancel} className={ghostButton}>취소</button>
           <button type="button" onClick={apply} className={primaryButton}>배치 적용</button>
@@ -198,11 +215,11 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
 
       <div className="flex min-h-0 flex-1">
         <aside aria-label="구역·시설·등급" className="flex w-72 shrink-0 flex-col border-r border-stone-200">
-          <div role="tablist" aria-label="왼쪽 패널" className="flex shrink-0 gap-1 border-b border-stone-200 p-2">
+          <div role="tablist" aria-label="왼쪽 패널" className="flex h-10 shrink-0 items-center gap-1 border-b border-stone-200 bg-white px-2">
             {leftTabs.map(([id, label]) => (
               <button key={id} type="button" role="tab" id={`seatmap-tab-${id}`} aria-selected={leftTab === id} aria-controls="seatmap-left-panel"
                 onClick={() => setLeftTab(id)}
-                className={`cursor-pointer rounded-lg px-3 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-amber-600 ${leftTab === id
+                className={`cursor-pointer rounded-lg px-3 py-1 text-sm focus-visible:outline-2 focus-visible:outline-amber-600 ${leftTab === id
                   ? 'bg-stone-100 font-bold' : 'text-stone-600 hover:bg-stone-50'}`}>
                 {label}
               </button>
@@ -211,8 +228,8 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
           <div role="tabpanel" id="seatmap-left-panel" aria-labelledby={`seatmap-tab-${leftTab}`} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-stone-50 p-3">
             {leftTab === 'layers' ? (
               <>
-                <SectionPanel draft={draft} seatCounts={seatCounts} selection={selection} onSelect={setSelection} act={act} />
-                <FacilityPanel draft={draft} selection={selection} onSelect={setSelection} act={act} />
+                <SectionPanel draft={draft} seatCounts={seatCounts} selection={selection} onSelect={select} act={act} />
+                <FacilityPanel draft={draft} selection={selection} onSelect={select} act={act} />
                 <GridPanel draft={draft} act={act} />
               </>
             ) : <GradePanel draft={draft} summaries={summaries} act={act} endGroup={endGroup} />}
@@ -223,7 +240,7 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
           {view === '3d' ? <SeatMap3DPreview draft={draft} derivation={derivation} /> : (
             <>
             <SeatMapCanvas draft={draft} derivation={derivation} tool={tool} paintGradeId={activePaintGrade} facilityType={facilityType}
-              cell={cell} selection={selection} scrollRef={scrollRef} onSelect={setSelection} onAction={act} onEndGroup={endGroup} />
+              cell={cell} selection={selection} scrollRef={scrollRef} onSelect={select} onAction={act} onEndGroup={endGroup} />
             <div className="pointer-events-none absolute inset-x-0 bottom-4 flex flex-col items-center gap-2 px-4">
               {tool === 'paint' && (
                 <div role="radiogroup" aria-label="칠할 등급" className="pointer-events-auto flex max-w-full flex-wrap justify-center gap-1.5 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-lg">
@@ -257,16 +274,41 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
           )}
         </main>
 
-        <aside aria-label="속성과 요약" className="w-80 shrink-0 space-y-3 overflow-y-auto border-l border-stone-200 bg-stone-50 p-3">
+        <aside aria-label="속성·요약과 AI 대화" className={`flex shrink-0 flex-col border-l border-stone-200 bg-stone-50 ${aiEnabled ? 'w-80 xl:w-96' : 'w-80'}`}>
+          {aiEnabled && (
+            <div role="tablist" aria-label="오른쪽 패널" className="flex h-10 shrink-0 items-center gap-1 border-b border-stone-200 bg-white px-2">
+              {rightTabs.map(([id, label]) => (
+                <button key={id} type="button" role="tab" id={`seatmap-right-tab-${id}`} aria-selected={rightTab === id} aria-controls={`seatmap-right-panel-${id}`}
+                  onClick={() => setRightTab(id)}
+                  className={`cursor-pointer rounded-lg px-3 py-1 text-sm focus-visible:outline-2 focus-visible:outline-amber-600 ${rightTab === id
+                    ? 'bg-stone-100 font-bold' : 'text-stone-600 hover:bg-stone-50'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <div role={aiEnabled ? 'tabpanel' : undefined} id="seatmap-right-panel-inspect" aria-labelledby={aiEnabled ? 'seatmap-right-tab-inspect' : undefined}
+            className={`min-h-0 flex-1 space-y-3 overflow-y-auto p-3 ${chatOpen ? 'hidden' : ''}`}>
           {selectedSection
             ? <SectionInspector draft={draft} section={selectedSection} seatCount={seatCounts.get(selectedSection.id) ?? 0}
-              onSelect={setSelection} act={act} endGroup={endGroup} />
+              onSelect={select} act={act} endGroup={endGroup} />
             : selectedFacility
-              ? <FacilityInspector draft={draft} facility={selectedFacility} onSelect={setSelection} act={act} endGroup={endGroup} />
+              ? <FacilityInspector draft={draft} facility={selectedFacility} onSelect={select} act={act} endGroup={endGroup} />
               : <p className="rounded-2xl border border-dashed border-stone-300 bg-white px-4 py-3 text-sm text-stone-600">
                 구역이나 시설을 고르면 여기서 고칠 수 있어요.
               </p>}
           <SummaryPanel summaries={summaries} problems={derivation.problems} onJump={jump} />
+          </div>
+          {/* 탭을 오가도 대화가 남도록 계속 그려 두고 숨기기만 한다 */}
+          {aiEnabled && (
+            <div role="tabpanel" id="seatmap-right-panel-chat" aria-labelledby="seatmap-right-tab-chat" className={`min-h-0 flex-1 ${chatOpen ? '' : 'hidden'}`}>
+              <AiChatPanel draft={draft} problems={problemMessages} onChange={next => {
+                act({ type: 'replace', draft: next });
+                setSelection(null);
+                setTool('select');
+              }} />
+            </div>
+          )}
         </aside>
       </div>
 

@@ -16,5 +16,6 @@ export const facilityColors: Record<FacilityType, { fill: string; stroke: string
   CONSOLE: { fill: '#a5b4fc', stroke: '#4f46e5', text: '#1e1b4b' },
   WALL: { fill: '#1c1917', stroke: '#000000', text: '#e7e5e4' },
   PATH: { fill: '#e7e5e4', stroke: '#d6d3d1', text: '#57534e' },
+  STAIRS: { fill: '#cbd5e1', stroke: '#64748b', text: '#1e293b' },
   STANDING: { fill: '#fef3c7', stroke: '#f59e0b', text: '#78350f' },
 };

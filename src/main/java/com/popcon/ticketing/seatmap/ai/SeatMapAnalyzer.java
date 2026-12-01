@@ -69,7 +69,7 @@ public class SeatMapAnalyzer {
             등급 (grades): 범례에 나온 등급 이름을 범례 순서대로 적는다.
             무대 (stage): 메인 무대나 스크린의 상자. 없으면 found false.
             시설물 (facilities): 입구·게이트 ENTRANCE, 출구 EXIT, 음향·조명 콘솔 CONSOLE, 벽·기둥 WALL,
-            돌출·보조 무대 STAGE, 통로 PATH. 메인 무대는 stage에만 적는다.
+            돌출·보조 무대 STAGE, 통로 PATH, 계단 STAIRS. 메인 무대는 stage에만 적는다.
 
             좌석 배치도가 아닌 사진이거나 좌석 구역을 하나도 읽을 수 없으면 seatMap false, 목록은 모두 비우고 note에 이유를 적는다.
             note는 무엇을 읽었고 무엇이 불확실한지 한국어 한두 문장으로 적는다.

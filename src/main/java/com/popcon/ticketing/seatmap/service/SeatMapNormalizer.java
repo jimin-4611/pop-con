@@ -49,6 +49,7 @@ public final class SeatMapNormalizer {
     private static final Pattern LETTER_ROW_LABEL = Pattern.compile("[A-Z]{1,2}");
 
     private static final Map<FacilityType, String> FACILITY_LABELS = Map.of(
+            FacilityType.STAIRS, "계단",
             FacilityType.ENTRANCE, "입구",
             FacilityType.EXIT, "출구",
             FacilityType.CONSOLE, "콘솔",

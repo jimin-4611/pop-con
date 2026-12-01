@@ -1,10 +1,55 @@
-// [T-02] 좌석 배치도 이미지 자동 생성(AI) API
+// [T-02] 좌석 배치도 이미지 자동 생성·대화로 만들기(AI) API
 import { apiFetch, apiUpload } from './http';
-import { parseAnalysis, type SeatMapAnalysis } from '../components/seatmap/model';
+import {
+  parseAnalysis, toAnalysis, type ChatGradePrice, type ChatRowRise, type SeatMapAnalysis, type SeatMapDraft,
+} from '../components/seatmap/model';
 
 export async function fetchSeatMapAiEnabled(signal?: AbortSignal) {
   const body = await apiFetch<{ enabled?: unknown }>('/api/partner/seat-map/ai-status', { signal });
   return body?.enabled === true;
+}
+
+export interface SeatMapChatTurn { role: 'user' | 'assistant'; text: string }
+export interface SeatMapChatReply { reply: string; analysis: SeatMapAnalysis | null; prices: ChatGradePrice[]; rises: ChatRowRise[] }
+
+/**
+ * AI와 대화하며 배치도 만들기. 지금 배치도와 편집기가 찾은 문제(problems)를 함께 보내고,
+ * 답과 (바뀌었으면) 바뀐 배치도 전체, 가격, 열 단차를 받는다.
+ */
+export async function chatSeatMap(messages: readonly SeatMapChatTurn[], draft: SeatMapDraft, problems: readonly string[],
+  signal?: AbortSignal): Promise<SeatMapChatReply> {
+  const { analysis, seatUnit } = toAnalysis(draft);
+  const current = {
+    seatMap: analysis.sections.length > 0,
+    note: '',
+    stage: analysis.stage ? { found: true, ...analysis.stage } : { found: false, left: 0, top: 0, right: 0, bottom: 0 },
+    grades: analysis.grades.map(name => ({ name })),
+    sections: analysis.sections.map(({ box, ...section }) => ({ ...section, rows: section.rowSeats.length, ...box })),
+    facilities: analysis.facilities.map(({ box, ...facility }) => ({ ...facility, ...box })),
+  };
+  const currentRises = draft.sections.filter(section => (section.rowRise ?? 0) > 0)
+    .map(section => ({ floor: section.floor, name: section.name, rowRise: section.rowRise }));
+  const body = await apiFetch<{ reply?: unknown; layout?: unknown; prices?: unknown; rises?: unknown }>('/api/partner/seat-map/chat', {
+    method: 'POST', body: JSON.stringify({ messages, current, seatUnit, rises: currentRises, problems }), signal,
+  });
+  const rises: ChatRowRise[] = [];
+  for (const item of Array.isArray(body?.rises) ? body.rises : []) {
+    const { floor, name, rowRise } = (item ?? {}) as { floor?: unknown; name?: unknown; rowRise?: unknown };
+    if (typeof name === 'string' && typeof rowRise === 'number' && Number.isFinite(rowRise) && rowRise >= 0) {
+      rises.push({ floor: typeof floor === 'string' ? floor : '', name, rowRise });
+    }
+  }
+  const prices: ChatGradePrice[] = [];
+  for (const item of Array.isArray(body?.prices) ? body.prices : []) {
+    const { gradeName, price } = (item ?? {}) as { gradeName?: unknown; price?: unknown };
+    if (typeof gradeName === 'string' && typeof price === 'number' && Number.isFinite(price) && price >= 0) prices.push({ gradeName, price });
+  }
+  return {
+    reply: typeof body?.reply === 'string' ? body.reply : '',
+    analysis: body?.layout ? parseAnalysis(body.layout) : null,
+    prices,
+    rises,
+  };
 }
 
 export async function analyzeSeatMapImage(image: File, signal?: AbortSignal): Promise<SeatMapAnalysis> {

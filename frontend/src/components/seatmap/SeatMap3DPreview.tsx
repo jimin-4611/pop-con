@@ -1,19 +1,27 @@
 // [T-02] 좌석 배치 3D 미리보기 (보기 전용, WebGL2).
-// 좌석은 층마다 평평하게 놓고, 배치도에 적힌 층(1층, 2층 …)만큼 위로 띄운다. 열 경사 같은 값은 지어내지 않는다.
+// 좌석은 배치도에 적힌 층(1층, 2층 …)만큼 위로 띄우고, 구역에 열 단차를 적었으면 뒤 열을 그만큼 올린다. 적지 않은 높이는 지어내지 않는다.
+// 통로·입구·출구·계단은 가장 가까운 층에 붙여 그 층과 함께 올린다.
+// 좌석을 누르면 그 자리에 앉아 무대를 바라본 모습을 보여 준다.
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
   sectionCells, sectionRect, seatKey,
-  type FacilityType, type Rect, type SeatDerivation, type SeatMapDraft, type SeatSection,
+  type FacilityType, type Rect, type SeatDerivation, type SeatFacility, type SeatKey, type SeatMapDraft, type SeatSection,
 } from './model';
-import { facilityColors } from './styles';
+import { facilityColors, ghostButton } from './styles';
 
 const FLOOR_LIFT = 4;
 const FLOOR_SLAB = 0.3;
 const SEAT_SIZE = 0.82;
 const SEAT_HEIGHT = 0.5;
+/** 좌석 시점의 눈높이: 좌석이 놓인 바닥에서 한 칸 반 위. 실제 치수가 없어 정한 보기용 값이다 */
+const EYE_HEIGHT = 1.5;
+/** 입구·출구는 문처럼 세워서 멀리서도 보이게 한다. 계단은 층 높이만큼 따로 그린다 */
 const FACILITY_HEIGHT: Record<FacilityType, number> = {
-  STAGE: 1.2, WALL: 2.5, CONSOLE: 1, ENTRANCE: 0.1, EXIT: 0.1, PATH: 0.05, STANDING: 0.1,
+  STAGE: 1.2, WALL: 2.5, CONSOLE: 1, ENTRANCE: 2, EXIT: 2, PATH: 0.06, STAIRS: 1, STANDING: 0.1,
 };
+/** 통로는 2D 색이 바닥과 같아 3D에서는 조금 진하게 칠한다 */
+const PATH_COLOR = '#c7bfb1';
+const STEP_DEPTH = 0.5;
 type Vec3 = [number, number, number];
 /** 상자 하나 = 가운데 위치 3 + 크기 3 + 색 3 */
 const INSTANCE_FLOATS = 9;
@@ -53,12 +61,23 @@ const spanOf = (rects: Rect[], axis: 'x' | 'y'): Span => [
 /**
  * 층별 평면도를 한 장에 따로 그린 배치도(2층 아래에 3층을 그린 그림 등)는 그대로 세우면 층이 앞뒤로 늘어선다.
  * 아래층과 무대 방향으로 겹치지 않게 그려진 층은, 무대에서 가장 먼 끝(뒷벽)을 아래층 뒷벽에 맞춰 위로 포갠다.
- * 이미 겹쳐 그려진 층(1층을 2층이 둘러싼 그림)은 옮기지 않는다. 구역 id → 무대 방향 축으로 옮길 칸 수.
+ * 이미 겹쳐 그려진 층(1층을 2층이 둘러싼 그림)은 옮기지 않는다.
  */
-function stackFloors(draft: SeatMapDraft, levelOf: (section: SeatSection) => number): { axis: 'x' | 'y'; shifts: Map<string, number> } {
+interface FloorStack {
+  /** 무대 쪽을 향한 축 */
+  axis: 'x' | 'y';
+  /** 무대가 축의 작은 쪽(위·왼쪽)에 있으면 true */
+  stageFirst: boolean;
+  /** 구역 id → 무대 방향 축으로 옮길 칸 수 */
+  shifts: Map<string, number>;
+  /** 층마다 배치도에서 차지한 범위(옮기기 전)와 옮길 칸 수. 아래층부터 */
+  floors: { level: number; span: Span; shift: number }[];
+}
+function stackFloors(draft: SeatMapDraft, levelOf: (section: SeatSection) => number): FloorStack {
   const shifts = new Map<string, number>();
+  const floors: FloorStack['floors'] = [];
   const rects = draft.sections.map(sectionRect);
-  if (!rects.length) return { axis: 'y', shifts };
+  if (!rects.length) return { axis: 'y', stageFirst: true, shifts, floors };
   const stage = draft.facilities.find(facility => facility.type === 'STAGE');
   const [minX, maxX] = spanOf(rects, 'x');
   const [minY, maxY] = spanOf(rects, 'y');
@@ -76,12 +95,36 @@ function stackFloors(draft: SeatMapDraft, levelOf: (section: SeatSection) => num
     const apart: boolean = below !== null && (span[0] >= below[1] || span[1] <= below[0]);
     const shift: number = apart && below ? backOf(below) - backOf(span) : 0;
     for (const section of sections) shifts.set(section.id, shift);
+    floors.push({ level, span, shift });
     below = [span[0] + shift, span[1] + shift];
   }
-  return { axis, shifts };
+  return { axis, stageFirst, shifts, floors };
 }
 
-interface Model { instances: Float32Array; center: Vec3; radius: number }
+/** 좌석 하나의 자리. position은 좌석 바닥 가운데, front는 구역이 향한 쪽(무대가 없을 때 바라보는 방향) */
+interface SeatSpot { key: SeatKey; name: string; position: Vec3; front: Vec3 }
+interface Model {
+  instances: Float32Array; center: Vec3; radius: number;
+  seats: Map<SeatKey, SeatSpot>;
+  /** 좌석 시점에서 바라볼 곳: 첫 무대의 윗면 가운데. 무대가 없으면 null */
+  stage: Vec3 | null;
+}
+const FRONT: Record<SeatSection['frontEdge'], Vec3> = { TOP: [0, 0, -1], BOTTOM: [0, 0, 1], LEFT: [-1, 0, 0], RIGHT: [1, 0, 0] };
+
+/**
+ * 시설이 어느 층 것인지. 층은 무대에서 먼 쪽으로 차례로 그려져 있으므로, 한 층의 첫 열부터 다음 층의 첫 열 앞까지를 그 층으로 본다
+ * (구역 뒤의 가로 통로·입구·출구·계단이 그 층에 붙는다). 첫 층보다 무대 쪽에 있는 시설은 첫 층 것이다.
+ */
+function floorOfFacility(facility: SeatFacility, { axis, stageFirst, floors }: FloorStack) {
+  const center = axis === 'x' ? facility.x + facility.width / 2 : facility.y + facility.height / 2;
+  const fromStage = (at: number) => (stageFirst ? at : -at);
+  const ordered = [...floors].sort((a, b) => fromStage(stageFirst ? a.span[0] : a.span[1]) - fromStage(stageFirst ? b.span[0] : b.span[1]));
+  let owner = ordered[0];
+  for (const floor of ordered) {
+    if (fromStage(stageFirst ? floor.span[0] : floor.span[1]) <= fromStage(center)) owner = floor;
+  }
+  return owner;
+}
 
 function buildModel(draft: SeatMapDraft, derivation: SeatDerivation): Model {
   const data: number[] = [];
@@ -96,15 +139,59 @@ function buildModel(draft: SeatMapDraft, derivation: SeatDerivation): Model {
     high[2] = Math.max(high[2], centerZ + depth / 2);
   };
 
+  const levelOf = floorLevels(draft);
+  const stack = stackFloors(draft, levelOf);
+  const { axis, shifts } = stack;
+  const topLevel = Math.max(1, ...stack.floors.map(floor => floor.level));
+
   for (const facility of draft.facilities) {
-    box(facility.x - 1 + facility.width / 2, 0, facility.y - 1 + facility.height / 2,
-      facility.width, FACILITY_HEIGHT[facility.type], facility.height, facilityColors[facility.type].fill);
+    // 무대는 층을 따라 올라가지 않는다
+    const floor = facility.type === 'STAGE' ? undefined : floorOfFacility(facility, stack);
+    const level = floor?.level ?? 1;
+    const lift = (level - 1) * FLOOR_LIFT;
+    const shift = floor?.shift ?? 0;
+    const left = facility.x - 1 + (axis === 'x' ? shift : 0);
+    const top = facility.y - 1 + (axis === 'y' ? shift : 0);
+    const centerX = left + facility.width / 2;
+    const centerZ = top + facility.height / 2;
+
+    if (facility.type === 'STAIRS') {
+      // 위층 계단은 아래층에서 그 층으로, 1층 계단은 (위층이 있으면) 2층으로 올라간다. 긴 변을 따라 오른다
+      const rise = level > 1 || topLevel > 1 ? FLOOR_LIFT : FACILITY_HEIGHT.STAIRS;
+      const base = level > 1 ? lift - FLOOR_LIFT : 0;
+      const alongX = facility.width >= facility.height;
+      const length = alongX ? facility.width : facility.height;
+      const steps = Math.max(2, Math.round(length / STEP_DEPTH));
+      // 높은 쪽 끝: 그 층 구역에 가까운 끝. 1층 계단은 무대에서 먼 끝(위층이 놓이는 쪽)
+      const sections = draft.sections.filter(section => levelOf(section) === level).map(sectionRect);
+      const target = sections.length
+        ? sections.reduce((sum, rect) => sum + (alongX ? rect.x - 1 + rect.width / 2 : rect.y - 1 + rect.height / 2), 0) / sections.length
+          + (alongX === (axis === 'x') ? shift : 0)
+        : Infinity;
+      const start = alongX ? left : top;
+      const highAtEnd = level > 1
+        ? Math.abs(start + length - target) < Math.abs(start - target)
+        : (alongX === (axis === 'x') ? stack.stageFirst : true);
+      for (let step = 0; step < steps; step += 1) {
+        const height = rise * (step + 1) / steps;
+        const offset = (highAtEnd ? step + 0.5 : steps - step - 0.5) * length / steps;
+        box(alongX ? left + offset : centerX, base, alongX ? centerZ : top + offset,
+          alongX ? length / steps : facility.width, height, alongX ? facility.height : length / steps, facilityColors.STAIRS.fill);
+      }
+      continue;
+    }
+
+    const color = facility.type === 'PATH' ? PATH_COLOR : facilityColors[facility.type].fill;
+    if (lift > 0) {
+      // 위층 시설 아래에도 바닥을 깔아 그 층 바닥이 이어져 보이게 한다
+      box(centerX, lift - FLOOR_SLAB, centerZ, facility.width, FLOOR_SLAB, facility.height, '#a8a29e');
+    }
+    box(centerX, lift, centerZ, facility.width, FACILITY_HEIGHT[facility.type], facility.height, color);
   }
 
   const gradeColors = new Map(draft.grades.map(grade => [grade.id, grade.color]));
   const seats = new Map(derivation.seats.map(seat => [seat.key, seat]));
-  const levelOf = floorLevels(draft);
-  const { axis, shifts } = stackFloors(draft, levelOf);
+  const spots = new Map<SeatKey, SeatSpot>();
   for (const section of draft.sections) {
     const lift = (levelOf(section) - 1) * FLOOR_LIFT;
     const shift = shifts.get(section.id) ?? 0;
@@ -118,7 +205,12 @@ function buildModel(draft: SeatMapDraft, derivation: SeatDerivation): Model {
     for (const cell of sectionCells(section)) {
       const seat = seats.get(seatKey(cell.x, cell.y));
       if (!seat || seat.sectionId !== section.id) continue;
-      box(cell.x - 0.5 + shiftX, lift, cell.y - 0.5 + shiftZ, SEAT_SIZE, SEAT_HEIGHT, SEAT_SIZE, gradeColors.get(seat.gradeId) ?? '#a8a29e');
+      // 열 단차가 있는 구역은 뒤 열일수록 높다. 그만큼 좌석 아래를 단으로 채운다
+      const rise = (section.rowRise ?? 0) * cell.row;
+      const position: Vec3 = [cell.x - 0.5 + shiftX, lift + rise, cell.y - 0.5 + shiftZ];
+      if (rise > 0) box(position[0], lift, position[2], 1, rise, 1, '#a8a29e');
+      box(position[0], position[1], position[2], SEAT_SIZE, SEAT_HEIGHT, SEAT_SIZE, gradeColors.get(seat.gradeId) ?? '#a8a29e');
+      spots.set(seat.key, { key: seat.key, name: seat.name, position, front: FRONT[section.frontEdge] });
     }
   }
 
@@ -131,7 +223,10 @@ function buildModel(draft: SeatMapDraft, derivation: SeatDerivation): Model {
   const center: Vec3 = [(low[0] + high[0]) / 2, high[1] / 2, (low[2] + high[2]) / 2];
   const radius = Math.max(4, Math.hypot(high[0] - low[0], high[1], high[2] - low[2]) / 2);
   const ground = [center[0], -0.1, center[2], high[0] - low[0] + 4, 0.2, high[2] - low[2] + 4, ...rgb('#e7e5e4')];
-  return { instances: new Float32Array([...ground, ...data]), center, radius };
+  const mainStage = draft.facilities.find(facility => facility.type === 'STAGE');
+  const stage: Vec3 | null = mainStage
+    ? [mainStage.x - 1 + mainStage.width / 2, FACILITY_HEIGHT.STAGE, mainStage.y - 1 + mainStage.height / 2] : null;
+  return { instances: new Float32Array([...ground, ...data]), center, radius, seats: spots, stage };
 }
 
 // ---------- 행렬 (열 우선 4×4) ----------
@@ -244,17 +339,84 @@ function createScene(canvas: HTMLCanvasElement): Scene | null {
 }
 
 interface Camera { yaw: number; pitch: number; distance: number }
+/** 좌석 시점: 어느 좌석에 앉았는지, 무대 쪽에서 얼마나 고개를 돌렸는지, 화각 */
+interface SeatLook { key: SeatKey | null; yaw: number; pitch: number; fov: number }
+interface View { eye: Vec3; target: Vec3; fov: number; near: number; far: number }
+
+const ORBIT_FOV = 0.8;
+const SEAT_FOV = 1.1;
+const MIN_SEAT_FOV = 0.45;
+const MAX_SEAT_FOV = 1.4;
+const MAX_LOOK_PITCH = 1.3;
+/** 이보다 적게 움직인 누르기는 끌기가 아니라 좌석 고르기로 본다 (px) */
+const CLICK_SLOP = 5;
+const SEAT_VIEW_NOTE = '끌어서 둘러보고, 다른 좌석을 누르면 옮겨 앉아요. 눈높이는 좌석 한 칸 반 높이로 잡았고 앞사람은 그리지 않아요.';
+
+function viewOf(model: Model, camera: Camera, look: SeatLook): View {
+  const spot = look.key ? model.seats.get(look.key) : undefined;
+  if (!spot) {
+    const { yaw, pitch, distance } = camera;
+    const [x, y, z] = model.center;
+    return {
+      eye: [x + distance * Math.sin(yaw) * Math.cos(pitch), y + distance * Math.sin(pitch), z + distance * Math.cos(yaw) * Math.cos(pitch)],
+      target: model.center, fov: ORBIT_FOV, near: 0.5, far: distance * 4 + 200,
+    };
+  }
+  const eye: Vec3 = [spot.position[0], spot.position[1] + EYE_HEIGHT, spot.position[2]];
+  const toStage = model.stage ? normalize(subtract(model.stage, eye)) : spot.front;
+  const yaw = Math.atan2(toStage[0], toStage[2]) + look.yaw;
+  const pitch = Math.min(MAX_LOOK_PITCH, Math.max(-MAX_LOOK_PITCH, Math.asin(toStage[1]) + look.pitch));
+  return {
+    eye, fov: look.fov, near: 0.1, far: model.radius * 4 + 200,
+    target: [eye[0] + Math.sin(yaw) * Math.cos(pitch), eye[1] + Math.sin(pitch), eye[2] + Math.cos(yaw) * Math.cos(pitch)],
+  };
+}
+
+/** 화면의 한 점(-1~1)을 지나는 시선이 가장 먼저 닿는 좌석 */
+function pickSeat(model: Model, view: View, aspect: number, screenX: number, screenY: number): SeatSpot | null {
+  const forward = normalize(subtract(view.target, view.eye));
+  const right = normalize(cross(forward, [0, 1, 0]));
+  const up = cross(right, forward);
+  const reach = Math.tan(view.fov / 2);
+  const ray = normalize([0, 1, 2].map(axis =>
+    forward[axis] + right[axis] * screenX * reach * aspect + up[axis] * screenY * reach) as Vec3);
+  // 좌석 사이 틈을 눌러도 잡히게, 그려진 좌석(SEAT_SIZE)보다 넓은 한 칸 전체를 좌석으로 본다
+  const half: Vec3 = [0.5, SEAT_HEIGHT / 2, 0.5];
+  let nearest: SeatSpot | null = null;
+  let nearestAt = Infinity;
+  for (const spot of model.seats.values()) {
+    const center: Vec3 = [spot.position[0], spot.position[1] + SEAT_HEIGHT / 2, spot.position[2]];
+    let enter = 0;
+    let leave = nearestAt;
+    for (let axis = 0; axis < 3 && enter <= leave; axis += 1) {
+      const a = (center[axis] - half[axis] - view.eye[axis]) / ray[axis];
+      const b = (center[axis] + half[axis] - view.eye[axis]) / ray[axis];
+      enter = Math.max(enter, Math.min(a, b));
+      leave = Math.min(leave, Math.max(a, b));
+    }
+    // 앉아 있는 좌석(시선이 상자 안에서 시작)은 고르지 않는다
+    if (enter <= leave && enter > 0.05 && enter < nearestAt) {
+      nearest = spot;
+      nearestAt = enter;
+    }
+  }
+  return nearest;
+}
 
 export function SeatMap3DPreview({ draft, derivation }: { draft: SeatMapDraft; derivation: SeatDerivation }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
   const model = useMemo(() => buildModel(draft, derivation), [draft, derivation]);
   const camera = useRef<Camera>({ yaw: 0, pitch: 0.6, distance: model.radius * FIT_DISTANCE });
+  const look = useRef<SeatLook>({ key: null, yaw: 0, pitch: 0, fov: SEAT_FOV });
+  const latest = useRef(model);
   const fitted = useRef(model.radius);
-  const drag = useRef<{ x: number; y: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
   const frame = useRef(0);
   const [unsupported, setUnsupported] = useState(false);
-  const target = useRef<Vec3>(model.center);
+  const [seatKeyInView, setSeatKeyInView] = useState<SeatKey | null>(null);
+  // 배치가 바뀌어 그 좌석이 없어지면 전체 보기로 돌아간다
+  const seatInView = seatKeyInView ? model.seats.get(seatKeyInView) : undefined;
 
   function draw() {
     cancelAnimationFrame(frame.current);
@@ -270,17 +432,19 @@ export function SeatMap3DPreview({ draft, derivation }: { draft: SeatMapDraft; d
         element.width = width;
         element.height = height;
       }
-      const { yaw, pitch, distance } = camera.current;
-      const [x, y, z] = target.current;
-      const eye: Vec3 = [
-        x + distance * Math.sin(yaw) * Math.cos(pitch), y + distance * Math.sin(pitch), z + distance * Math.cos(yaw) * Math.cos(pitch),
-      ];
+      const view = viewOf(latest.current, camera.current, look.current);
       gl.viewport(0, 0, width, height);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.uniformMatrix4fv(current.viewProjection, false,
-        multiply(perspective(0.8, width / height, 0.5, distance * 4 + 200), lookAt(eye, target.current)));
+        multiply(perspective(view.fov, width / height, view.near, view.far), lookAt(view.eye, view.target)));
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, current.count);
     });
+  }
+
+  function sitAt(key: SeatKey | null) {
+    look.current = { key, yaw: 0, pitch: 0, fov: SEAT_FOV };
+    setSeatKeyInView(key);
+    draw();
   }
 
   useEffect(() => {
@@ -302,9 +466,10 @@ export function SeatMap3DPreview({ draft, derivation }: { draft: SeatMapDraft; d
   }, []);
 
   useEffect(() => {
+    latest.current = model;
+    if (look.current.key && !model.seats.has(look.current.key)) look.current.key = null;
     const current = scene.current;
     if (!current) return;
-    target.current = model.center;
     if (fitted.current !== model.radius) {
       fitted.current = model.radius;
       camera.current.distance = model.radius * FIT_DISTANCE;
@@ -315,46 +480,80 @@ export function SeatMap3DPreview({ draft, derivation }: { draft: SeatMapDraft; d
     draw();
   }, [model]);
 
-  function pointerMove(event: PointerEvent<HTMLCanvasElement>) {
-    const from = drag.current;
-    if (!from) return;
-    const view = camera.current;
-    view.yaw -= (event.clientX - from.x) * 0.008;
-    view.pitch = Math.min(MAX_PITCH, Math.max(MIN_PITCH, view.pitch + (event.clientY - from.y) * 0.006));
-    drag.current = { x: event.clientX, y: event.clientY };
+  /** 끌기: 전체 보기에서는 배치도를 돌리고, 좌석 시점에서는 고개를 돌린다 (화면을 잡아끄는 방향) */
+  function turn(dx: number, dy: number) {
+    if (look.current.key) {
+      look.current.yaw += dx;
+      look.current.pitch = Math.min(MAX_LOOK_PITCH, Math.max(-MAX_LOOK_PITCH, look.current.pitch + dy));
+    } else {
+      camera.current.yaw -= dx;
+      camera.current.pitch = Math.min(MAX_PITCH, Math.max(MIN_PITCH, camera.current.pitch + dy));
+    }
     draw();
   }
 
+  function pointerMove(event: PointerEvent<HTMLCanvasElement>) {
+    const from = drag.current;
+    if (!from) return;
+    const scale = look.current.key ? 0.4 : 1;
+    turn((event.clientX - from.x) * 0.008 * scale, (event.clientY - from.y) * 0.006 * scale);
+    drag.current = { ...from, x: event.clientX, y: event.clientY };
+  }
+
+  function pointerUp(event: PointerEvent<HTMLCanvasElement>) {
+    const from = drag.current;
+    drag.current = null;
+    if (!from || Math.hypot(event.clientX - from.startX, event.clientY - from.startY) > CLICK_SLOP) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const spot = pickSeat(latest.current, viewOf(latest.current, camera.current, look.current), bounds.width / bounds.height,
+      ((event.clientX - bounds.left) / bounds.width) * 2 - 1, 1 - ((event.clientY - bounds.top) / bounds.height) * 2);
+    if (spot) sitAt(spot.key);
+  }
+
   function zoom(factor: number) {
-    const view = camera.current;
-    view.distance = Math.min(model.radius * 8, Math.max(4, view.distance * factor));
+    if (look.current.key) {
+      look.current.fov = Math.min(MAX_SEAT_FOV, Math.max(MIN_SEAT_FOV, look.current.fov * factor));
+    } else {
+      camera.current.distance = Math.min(model.radius * 8, Math.max(4, camera.current.distance * factor));
+    }
     draw();
   }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <p className="min-h-10 shrink-0 truncate border-b border-stone-200 bg-white px-4 py-2 text-sm text-stone-700">
-        끌어서 돌리고 휠로 확대해요.
-      </p>
+      <div className="flex h-10 shrink-0 items-center gap-3 border-b border-stone-200 bg-white px-4 text-sm text-stone-700" aria-live="polite">
+        {seatInView ? (
+          <>
+            <p className="min-w-0 flex-1 truncate" title={SEAT_VIEW_NOTE}>
+              <strong className="text-stone-900">{seatInView.name}</strong>에서 본 모습이에요. {SEAT_VIEW_NOTE}
+            </p>
+            <button type="button" onClick={() => sitAt(null)} className={`${ghostButton} shrink-0 py-1`}>전체 보기로</button>
+          </>
+        ) : <p className="min-w-0 flex-1 truncate">끌어서 돌리고 휠로 확대해요. 좌석을 누르면 그 자리에서 무대가 어떻게 보이는지 볼 수 있어요.</p>}
+      </div>
       {unsupported
         ? <p role="alert" className="m-6 rounded-xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">이 브라우저에서는 3D 미리보기를 쓸 수 없어요.</p>
         : <canvas ref={canvas} role="img" tabIndex={0}
-          aria-label={`좌석 배치 3D 미리보기. 좌석 ${derivation.seats.length.toLocaleString('ko-KR')}석, 구역 ${draft.sections.length}개. 방향키로 돌리고 +, - 로 확대해요.`}
+          aria-label={seatInView
+            ? `${seatInView.name}에서 본 무대. 방향키로 둘러보고 Esc로 전체 보기로 돌아가요.`
+            : `좌석 배치 3D 미리보기. 좌석 ${derivation.seats.length.toLocaleString('ko-KR')}석, 구역 ${draft.sections.length}개. 방향키로 돌리고 +, - 로 확대해요.`}
           style={{ touchAction: 'none' }} className="block min-h-0 w-full flex-1 cursor-grab focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-amber-600"
-          onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); drag.current = { x: event.clientX, y: event.clientY }; }}
-          onPointerMove={pointerMove} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}
+          onPointerDown={event => {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY };
+          }}
+          onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={() => { drag.current = null; }}
           onWheel={event => zoom(event.deltaY > 0 ? 1.1 : 0.9)}
           onKeyDown={event => {
-            const view = camera.current;
-            if (event.key === 'ArrowLeft') view.yaw -= 0.1;
-            else if (event.key === 'ArrowRight') view.yaw += 0.1;
-            else if (event.key === 'ArrowUp') view.pitch = Math.min(MAX_PITCH, view.pitch + 0.08);
-            else if (event.key === 'ArrowDown') view.pitch = Math.max(MIN_PITCH, view.pitch - 0.08);
-            else if (event.key === '+' || event.key === '=') { zoom(0.9); return; }
-            else if (event.key === '-') { zoom(1.1); return; }
+            if (event.key === 'ArrowLeft') turn(0.1, 0);
+            else if (event.key === 'ArrowRight') turn(-0.1, 0);
+            else if (event.key === 'ArrowUp') turn(0, 0.08);
+            else if (event.key === 'ArrowDown') turn(0, -0.08);
+            else if (event.key === '+' || event.key === '=') zoom(0.9);
+            else if (event.key === '-') zoom(1.1);
+            else if (event.key === 'Escape' && look.current.key) sitAt(null);
             else return;
             event.preventDefault();
-            draw();
           }} />}
     </div>
   );

@@ -325,7 +325,7 @@ export function SeatMapCanvas({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <p id={infoId} aria-live="polite" className="min-h-10 shrink-0 truncate border-b border-stone-200 bg-white px-4 py-2 text-sm text-stone-700">
+      <p id={infoId} aria-live="polite" className="h-10 shrink-0 truncate border-b border-stone-200 bg-white px-4 text-sm leading-10 text-stone-700">
         {describe(cursor ?? hover)}
         {anchor && ' · 시설 시작점을 정했어요. 끝 칸에서 Enter를 눌러 주세요.'}
       </p>

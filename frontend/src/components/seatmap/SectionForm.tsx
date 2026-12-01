@@ -1,7 +1,7 @@
 // [T-02] 구역 추가·수정 양식. 편집기 옆 패널에서 쓴다.
 import { useId, useState } from 'react';
 import {
-  SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS, FLOOR_MAX_LENGTH, SECTION_NAME_MAX_LENGTH, SEAT_START_MAX,
+  SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS, SECTION_ROW_RISE_MAX, FLOOR_MAX_LENGTH, SECTION_NAME_MAX_LENGTH, SEAT_START_MAX,
   isRowLabelStart, normalizeSeatStarts, rowLabel, sectionSize,
   type FrontEdge, type Numbering, type RowAlign, type SeatGrade, type SectionShape,
 } from './model';
@@ -70,11 +70,13 @@ export function SectionForm({ grades, initial, submitLabel, onSubmit, onCancel }
   const [numbering, setNumbering] = useState<Numbering>(initial?.numbering ?? 'LTR');
   const [align, setAlign] = useState<RowAlign>(initial?.align ?? 'CENTER');
   const [gradeId, setGradeId] = useState(initial?.gradeId ?? grades[0]?.id ?? '');
+  const [rowRise, setRowRise] = useState(String(initial?.rowRise ?? 0));
   const [touched, setTouched] = useState(false);
   const radioName = useId();
   const startsId = useId();
   const startsHintId = useId();
   const labelHintId = useId();
+  const riseHintId = useId();
 
   const rowSeats: number[] | string = mode === 'each' ? parseRowList(rowList) : (() => {
     const rows = Number(rowCount);
@@ -87,7 +89,9 @@ export function SectionForm({ grades, initial, submitLabel, onSubmit, onCancel }
   const labelError = isRowLabelStart(rowStart) ? '' : '첫 열 이름은 1~999 숫자나 A~ZZ 영문 대문자로 적어 주세요.';
   const seatStarts = typeof rowSeats === 'string' ? null : parseStartList(startList, rowSeats.length);
   const startsError = typeof seatStarts === 'string' ? seatStarts : '';
-  const valid = typeof rowSeats !== 'string' && Array.isArray(seatStarts) && !labelError
+  const rise = rowRise.trim() === '' ? 0 : Number(rowRise);
+  const riseError = Number.isFinite(rise) && rise >= 0 && rise <= SECTION_ROW_RISE_MAX ? '' : `열 단차는 0~${SECTION_ROW_RISE_MAX} 사이로 적어 주세요.`;
+  const valid = typeof rowSeats !== 'string' && Array.isArray(seatStarts) && !labelError && !riseError
     && grades.some(grade => grade.id === gradeId);
   const size = typeof rowSeats !== 'string' ? sectionSize({ rowSeats, frontEdge }) : null;
   const total = typeof rowSeats !== 'string' ? rowSeats.reduce((sum, n) => sum + n, 0) : 0;
@@ -97,7 +101,7 @@ export function SectionForm({ grades, initial, submitLabel, onSubmit, onCancel }
     if (!valid || typeof rowSeats === 'string' || !Array.isArray(seatStarts)) return;
     onSubmit({
       floor: floor.trim(), name: name.trim(), rowSeats, seatStarts, firstRowLabel: rowStart,
-      frontEdge, numbering, align, gradeId,
+      frontEdge, numbering, align, gradeId, rowRise: Math.round(rise * 100) / 100,
     });
   }
 
@@ -178,6 +182,13 @@ export function SectionForm({ grades, initial, submitLabel, onSubmit, onCancel }
           <select value={gradeId} onChange={e => setGradeId(e.target.value)} className={inputClass}>
             {grades.map(grade => <option key={grade.id} value={grade.id}>{grade.name || '이름 없는 등급'}</option>)}
           </select>
+        </label>
+        <label className={`${labelClass} col-span-2`}><span>열 단차 (3D 미리보기용)</span>
+          <input type="number" inputMode="decimal" min={0} max={SECTION_ROW_RISE_MAX} step={0.1} value={rowRise} onChange={e => setRowRise(e.target.value)}
+            aria-invalid={riseError ? true : undefined} aria-describedby={riseHintId} className={inputClass} />
+          <span id={riseHintId} className={`block font-normal ${riseError ? 'text-rose-700' : 'text-stone-500'}`}>
+            {riseError || '뒤로 한 열 갈 때마다 올라가는 높이예요. 좌석 한 칸 폭을 1로 봐요 (좌석 폭 50cm, 단차 15cm면 0.3). 평평하면 0.'}
+          </span>
         </label>
       </div>
 

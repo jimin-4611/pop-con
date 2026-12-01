@@ -90,7 +90,7 @@ public record SeatMapReading(
     }
 
     public record Facility(
-            @JsonPropertyDescription("ENTRANCE(입구·게이트), EXIT(출구), CONSOLE(음향·조명 콘솔), WALL(벽·기둥), STAGE(돌출·보조 무대), PATH(통로) 중 하나.")
+            @JsonPropertyDescription("ENTRANCE(입구·게이트), EXIT(출구), CONSOLE(음향·조명 콘솔), WALL(벽·기둥), STAGE(돌출·보조 무대), PATH(통로), STAIRS(계단) 중 하나.")
             String type,
             @JsonPropertyDescription("사진에 적힌 이름 (예: GATE 1, 출구 2). 없으면 빈 문자열.")
             String name,
