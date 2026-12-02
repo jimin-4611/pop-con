@@ -1,8 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CultureEvent } from '../types';
 import { EventCard } from './EventCard';
 import { Heart, Compass, CalendarHeart, HandCoins } from 'lucide-react';
 import { FundingWishList } from './MyFundingPledgesPage';
+import { Pagination } from './Pagination';
+
+/** 찜목록 한 페이지 카드 수 (메인 행사 목록 기본값과 같다) */
+const WISH_PAGE_SIZE = 12;
 
 interface WishlistViewProps {
   events: CultureEvent[];
@@ -31,6 +35,18 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
   onOpenFunding,
 }) => {
   const [tab, setTab] = useState<WishTab>('events');
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(events.length / WISH_PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pagedEvents = events.slice((currentPage - 1) * WISH_PAGE_SIZE, currentPage * WISH_PAGE_SIZE);
+
+  // 찜을 풀어 마지막 페이지가 사라지면 남은 마지막 페이지로 맞춘다
+  useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
+
+  const changePage = (next: number) => {
+    setPage(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -54,18 +70,22 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
       {tab === 'fundings' ? (
         <FundingWishList onOpenFunding={onOpenFunding} />
       ) : events.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {events.map((ev) => (
-            <div key={ev.id} className="relative group">
+        <div className="space-y-6">
+          {/* 메인 행사 목록과 같은 칸 크기 */}
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
+            {pagedEvents.map((ev) => (
               <EventCard
+                key={ev.id}
                 event={ev}
+                uniform
                 onOpenDetail={onOpenEvent}
                 isLiked={true}
                 onToggleLike={() => onToggleWishlist(ev.id)}
                 onBookGroup={() => onGoToGroupBooking(ev)}
               />
-            </div>
-          ))}
+            ))}
+          </div>
+          <Pagination page={currentPage} totalPages={totalPages} onChange={changePage} />
         </div>
       ) : (
         <div className="p-16 text-center rounded-3xl bg-white border border-stone-200 text-stone-400 space-y-4">

@@ -13,6 +13,8 @@ interface EventCardProps {
   walkingDistance?: string;
   /** [S] 통합 검색: 검색어 부분을 강조한 제목. 없으면 event.title */
   titleNode?: React.ReactNode;
+  /** 찜목록: 빈 줄도 자리를 잡아 카드 높이를 맞춘다 */
+  uniform?: boolean;
 }
 
 export const EventCard: React.FC<EventCardProps> = ({
@@ -23,6 +25,7 @@ export const EventCard: React.FC<EventCardProps> = ({
   onBookGroup,
   walkingDistance,
   titleNode,
+  uniform = false,
 }) => {
   const bookingPeriod = formatBookingPeriod(event.bookingOpensAt, event.bookingClosesAt);
   return (
@@ -114,21 +117,23 @@ export const EventCard: React.FC<EventCardProps> = ({
             {titleNode ?? event.title}
           </h3>
 
-          {event.date && (
-            <p className="text-xs text-stone-500 line-clamp-1">
-              {event.date}
+          {(event.date || uniform) && (
+            <p className="text-xs text-stone-500 line-clamp-1" aria-hidden={!event.date || undefined}>
+              {event.date || ' '}
             </p>
           )}
 
           {/* [P][T] 예매 시작·종료 (예매가 없는 행사는 숨김) */}
-          {bookingPeriod && (
+          {bookingPeriod ? (
             <p className="text-[10px] sm:text-[11px] font-bold text-amber-800 line-clamp-1 tabular-nums" title={`예매 ${bookingPeriod}`}>
               🎟 예매 {bookingPeriod}
             </p>
+          ) : uniform && (
+            <p className="text-[10px] sm:text-[11px] font-bold line-clamp-1" aria-hidden>{' '}</p>
           )}
 
           <div className="flex items-center justify-between gap-1 pt-1 text-[10px] sm:text-[11px] text-stone-500 min-w-0">
-            {event.spot && <span className="truncate min-w-0">📍 {event.spot}</span>}
+            {event.spot ? <span className="truncate min-w-0">📍 {event.spot}</span> : uniform && <span aria-hidden>{' '}</span>}
             {event.waitingCount !== undefined && event.waitingCount > 0 && (
               <span className="flex items-center gap-0.5 text-rose-600 font-bold flex-shrink-0">
                 <Clock className="w-3 h-3" /> 대기 {event.waitingCount}팀
