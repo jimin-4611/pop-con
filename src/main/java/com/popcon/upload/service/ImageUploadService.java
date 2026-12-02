@@ -52,7 +52,7 @@ public class ImageUploadService {
             throw new ImageUploadException(Reason.RATE_LIMITED);
         }
         try {
-            UploadedImage stored = storage.store(bytes, type);
+            UploadedImage stored = storage.store(bytes, type, member.getMemberId());
             return new ImageUploadResponse(stored.url());
         } catch (IOException e) {
             log.error("[공통] 이미지 업로드 저장 실패", e);

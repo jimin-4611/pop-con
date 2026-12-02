@@ -48,7 +48,7 @@ class ImageUploadServiceTest {
         rate = mock(ImageUploadRateRepository.class);
         service = new ImageUploadService(storage, rate);
         when(rate.tryAcquire(eq(MEMBER), anyLong())).thenReturn(true);
-        when(storage.store(any(), any())).thenAnswer(invocation -> new UploadedImage(
+        when(storage.store(any(), any(), any())).thenAnswer(invocation -> new UploadedImage(
                 YearMonth.of(2026, 11), UUID.fromString("3f2a9c4e-5b1d-4e8f-9a7b-1c2d3e4f5a6b"), invocation.getArgument(1)));
     }
 
@@ -78,7 +78,7 @@ class ImageUploadServiceTest {
         var response = service.upload(member(role), image("poster.png", "image/png", PNG));
 
         assertThat(response.url()).isEqualTo("/uploads/images/2026/11/3f2a9c4e-5b1d-4e8f-9a7b-1c2d3e4f5a6b.png");
-        verify(storage).store(PNG, ImageType.PNG);
+        verify(storage).store(eq(PNG), eq(ImageType.PNG), eq(MEMBER));
     }
 
     @Test
@@ -93,8 +93,8 @@ class ImageUploadServiceTest {
         service.upload(member("ROLE_PARTNER"), image("a.png", "image/png", JPEG));
         service.upload(member("ROLE_PARTNER"), image("a.gif", "application/octet-stream", WEBP));
 
-        verify(storage).store(JPEG, ImageType.JPEG);
-        verify(storage).store(WEBP, ImageType.WEBP);
+        verify(storage).store(eq(JPEG), eq(ImageType.JPEG), eq(MEMBER));
+        verify(storage).store(eq(WEBP), eq(ImageType.WEBP), eq(MEMBER));
     }
 
     @Test
@@ -105,7 +105,7 @@ class ImageUploadServiceTest {
         assertRejected(member("ROLE_PARTNER"), image("poster.png", "image/png", html), Reason.INVALID_IMAGE);
         assertRejected(member("ROLE_PARTNER"), image("poster.jpg", "image/jpeg", svg), Reason.INVALID_IMAGE);
         assertRejected(member("ROLE_PARTNER"), image("poster.png", "image/png", new byte[0]), Reason.INVALID_IMAGE);
-        verify(storage, never()).store(any(), any());
+        verify(storage, never()).store(any(), any(), any());
         verify(rate, never()).tryAcquire(anyLong(), anyLong());
     }
 
@@ -114,7 +114,7 @@ class ImageUploadServiceTest {
         byte[] big = Arrays.copyOf(PNG, Policy.UPLOAD_IMAGE_MAX_BYTES + 1);
 
         assertRejected(member("ROLE_PARTNER"), image("big.png", "image/png", big), Reason.TOO_LARGE);
-        verify(storage, never()).store(any(), any());
+        verify(storage, never()).store(any(), any(), any());
     }
 
     @Test
@@ -123,7 +123,7 @@ class ImageUploadServiceTest {
 
         service.upload(member("ROLE_PARTNER"), image("max.png", "image/png", max));
 
-        verify(storage).store(max, ImageType.PNG);
+        verify(storage).store(eq(max), eq(ImageType.PNG), eq(MEMBER));
     }
 
     @Test
@@ -131,12 +131,12 @@ class ImageUploadServiceTest {
         when(rate.tryAcquire(eq(MEMBER), anyLong())).thenReturn(false);
 
         assertRejected(member("ROLE_PARTNER"), image("a.png", "image/png", PNG), Reason.RATE_LIMITED);
-        verify(storage, never()).store(any(), any());
+        verify(storage, never()).store(any(), any(), any());
     }
 
     @Test
     void 저장에_실패하면_500으로_알린다() throws IOException {
-        when(storage.store(any(), any())).thenThrow(new IOException("disk full"));
+        when(storage.store(any(), any(), any())).thenThrow(new IOException("disk full"));
 
         assertRejected(member("ROLE_PARTNER"), image("a.png", "image/png", PNG), Reason.STORAGE_FAILED);
     }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.upload.mapper.UploadedImageMapper">
+
+    <select id="findDataByFileKey" resultType="com.popcon.upload.domain.UploadedImageData">
+        SELECT data
+          FROM uploaded_image
+         WHERE file_key = #{fileKey}
+    </select>
+
+    <select id="existsByFileKey" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM uploaded_image WHERE file_key = #{fileKey})
+    </select>
+
+    <insert id="insert">
+        INSERT IGNORE INTO uploaded_image (file_key, content_type, byte_size, data, uploaded_by)
+        VALUES (#{fileKey}, #{contentType}, OCTET_LENGTH(#{data}), #{data}, #{uploadedBy})
+    </insert>
+</mapper>
