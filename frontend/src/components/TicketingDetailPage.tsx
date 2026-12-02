@@ -4,6 +4,7 @@ import { COMING_SOON, FEATURES } from '../featureFlags';
 import { fetchTicketingDetail, type TicketingRound } from '../api/ticketing';
 import { fetchTicketingWaitingStatus } from '../api/ticketingWaitingRoom';
 import { categoryName, priceLabel } from './ticketingDisplay';
+import { useEventMascot } from './mascotIcon';
 import { TicketingLayoutInfo } from './TicketingLayoutInfo';
 import { TicketingBookingFlow } from './TicketingBookingFlow';
 import { TicketingWaitingRoomDialog } from './TicketingWaitingRoomDialog';
@@ -150,6 +151,7 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, ba
   const lotteryDrawn = isLottery && (lottery?.phase === 'DRAWN' || lottery?.phase === 'COMPLETED');
 
   const event = detail?.event;
+  useEventMascot(event?.category);
   const rounds = detail?.rounds ?? [];
   // [P][T] 판매가 끝난 회차로 들어오면 판매 중·오픈 예정인 첫 회차로 옮긴다 (초대 링크는 그 회차 그대로)
   const current = rounds.find(round => round.ticketingId === event?.id);

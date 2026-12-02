@@ -10,6 +10,7 @@ import { ScheduleBookingPanel, ScheduleTableRows, scheduleOpen, useEventSchedule
 import { formatScheduleTime } from '../api/entryTickets';
 import { EventReviewSection } from './EventReviewSection';
 import { NearbyCourse } from './NearbyCourse';
+import { useEventMascot } from './mascotIcon';
 import { EventFundingStrip } from './EventFundingStrip';
 import { EventExtrasSection } from './EventExtrasSection';
 
@@ -70,6 +71,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
   onLogin,
 }) => {
   const [detail, setDetail] = useState<EventDetailDto | null>(null);
+  useEventMascot(event.category);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
