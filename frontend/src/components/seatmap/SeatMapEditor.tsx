@@ -75,6 +75,8 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
   const [rawSelection, setSelection] = useState<Selection>(null);
   const [cell, setCell] = useState(16);
   const [aiEnabled, setAiEnabled] = useState(false);
+  // 로그인이 풀려 AI를 쓸 수 있는지 물어보지 못한 상태. AI 버튼을 말없이 숨기지 않고 이유를 알린다
+  const [aiSignedOut, setAiSignedOut] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [applyError, setApplyError] = useState('');
   const [view, setView] = useState<'2d' | '3d'>('2d');
@@ -182,9 +184,15 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
   useEffect(() => {
     const controller = new AbortController();
     let retry = 0;
-    // 서버가 잠깐 응답하지 않은 것(재시작 등)이면 다시 물어본다. 권한·요청 오류(4xx)는 다시 묻지 않는다
-    const check = () => fetchSeatMapAiEnabled(controller.signal).then(setAiEnabled, error => {
-      if (controller.signal.aborted || (error instanceof ApiError && error.status < 500)) return;
+    // 서버가 잠깐 응답하지 않았거나(재시작 등) 로그인이 풀린 것(401)이면 다시 물어본다. 그 밖의 권한·요청 오류(4xx)는 다시 묻지 않는다
+    const check = () => fetchSeatMapAiEnabled(controller.signal).then(enabled => {
+      setAiEnabled(enabled);
+      setAiSignedOut(false);
+    }, error => {
+      if (controller.signal.aborted) return;
+      const signedOut = error instanceof ApiError && error.status === 401;
+      setAiSignedOut(signedOut);
+      if (error instanceof ApiError && error.status < 500 && !signedOut) return;
       retry = window.setTimeout(check, AI_STATUS_RETRY_MS);
     });
     check();
@@ -340,6 +348,11 @@ export function SeatMapEditor({ initial, onApply, onCancel, onDirtyChange }: Pro
                 <Sparkles size={15} className="text-amber-600" />이미지로 자동 생성
               </button>
             </>
+          )}
+          {!aiEnabled && aiSignedOut && (
+            <span role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
+              로그인이 풀려 AI 기능이 숨겨졌어요. 행사 등록 화면에서 다시 로그인하면 돌아와요.
+            </span>
           )}
           <button type="button" onClick={onCancel} className={ghostButton}>취소</button>
           <button type="button" onClick={apply} className={primaryButton}>배치 적용</button>
