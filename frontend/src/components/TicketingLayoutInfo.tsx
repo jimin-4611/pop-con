@@ -1,9 +1,12 @@
-import { memo, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type { TicketingLayout } from '../api/ticketing';
 import { formatSeatPrice } from './ticketingSeat';
 import { priceTierClass, seatPalette, tilePalette } from './ticketingMapPalette';
 import { TicketingMapViewport } from './TicketingMapViewport';
-import { deriveSeats, parseDraft, tiltedSeatPlaces, type SeatPlace } from './seatmap/model';
+import { deriveSeats, parseDraft, tiltedSeatPlaces, type SeatDerivation, type SeatMapDraft, type SeatPlace } from './seatmap/model';
+
+// [T-02] 3D 미리보기는 눌렀을 때만 내려받는다
+const SeatMap3DPreview = lazy(() => import('./seatmap/SeatMap3DPreview').then(module => ({ default: module.SeatMap3DPreview })));
 
 const roomyCell = { width: 76, height: 44 };
 const compactCell = { width: 20, height: 20 };
@@ -36,17 +39,20 @@ interface SeatView {
   place?: SeatPlace;
 }
 
+/** 편집기 상태와 거기서 다시 계산한 좌석. 3D 미리보기와 기울인 구역 그리기에 쓴다 */
+interface EditorState { draft: SeatMapDraft; derivation: SeatDerivation }
+
 /**
- * [T-02] 기울이거나 휜 구역의 좌석이 놓일 자리 (좌석 이름 → 자리). DB의 좌석 칸은 반듯한 격자뿐이라,
- * 편집기 상태에서 다시 계산한다. 편집기 상태가 없거나 읽지 못하면 빈 Map이고, 그때는 격자대로 그린다.
+ * [T-02] 배치도와 함께 저장된 편집기 상태. DB의 좌석 칸은 반듯한 격자뿐이라 층·열 단차·기울기는 여기에만 있다.
+ * 편집기 상태가 없거나(예전 배치도) 읽지 못하면 null이고, 그때는 격자대로만 그리고 3D 미리보기는 내놓지 않는다.
  */
-function tiltedPlaces(layout: TicketingLayout): Map<string, SeatPlace> {
-  if (!layout.editorDraft) return new Map();
+function editorState(layout: TicketingLayout): EditorState | null {
+  if (!layout.editorDraft) return null;
   try {
     const draft = parseDraft(JSON.parse(layout.editorDraft));
-    return draft ? tiltedSeatPlaces(draft, deriveSeats(draft).seats) : new Map();
+    return draft ? { draft, derivation: deriveSeats(draft) } : null;
   } catch {
-    return new Map();
+    return null;
   }
 }
 
@@ -55,7 +61,9 @@ function buildSeatViews(layout: TicketingLayout) {
   for (const seat of layout.seats) prices.set(seat.price, (prices.get(seat.price) ?? 0) + 1);
   const priceGroups = [...prices.entries()].sort(([left], [right]) => left - right);
   const tierOf = new Map(priceGroups.map(([price], index) => [price, priceGroups.length - 1 - index]));
-  const places = tiltedPlaces(layout);
+  const editor = editorState(layout);
+  // 기울이거나 휜 구역의 좌석이 놓일 자리 (좌석 이름 → 자리)
+  const places: Map<string, SeatPlace> = editor ? tiltedSeatPlaces(editor.draft, editor.derivation.seats) : new Map();
   const views: SeatView[] = layout.seats.map(seat => ({
     seat,
     price: formatSeatPrice(seat.price),
@@ -65,7 +73,7 @@ function buildSeatViews(layout: TicketingLayout) {
     style: { gridColumn: seat.x, gridRow: seat.y },
     place: places.get(seat.name),
   }));
-  return { views, priceGroups, tierOf, tilted: places.size > 0 };
+  return { views, priceGroups, tierOf, tilted: places.size > 0, editor: editor && editor.derivation.seats.length > 0 ? editor : null };
 }
 
 interface Props {
@@ -87,10 +95,12 @@ export const TicketingLayoutInfo = memo(function TicketingLayoutInfo({ layout, s
   const pickedIds = pickedSeatIds ?? ownPickedIds;
   const setPickedIds = onPickedSeatIdsChange ?? setOwnPickedIds;
   const [selectionMessage, setSelectionMessage] = useState('');
+  const [mapView, setMapView] = useState<'2d' | '3d'>('2d');
   const computed = useMemo(() => layout ? buildSeatViews(layout) : null, [layout]);
   if (!layout || !computed || (!layout.seats.length && !layout.facilities.length)) return null;
 
-  const { views, priceGroups, tierOf, tilted } = computed;
+  const { views, priceGroups, tierOf, tilted, editor } = computed;
+  const show3d = mapView === '3d' && editor !== null;
   const inspected = layout.seats.find(seat => seat.id === inspectedSeatId);
   const isUnavailable = (id: number) => unavailableSeatIds?.has(id) ?? false;
   // 고른 뒤 다른 사람이 먼저 가져간 좌석은 선택에서 빠진다
@@ -123,9 +133,32 @@ export const TicketingLayoutInfo = memo(function TicketingLayoutInfo({ layout, s
     <section aria-labelledby="ticketing-layout-title" className="min-w-0 space-y-4 rounded-xl border border-stone-200 bg-white p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="ticketing-layout-title" className="text-base font-bold">좌석 및 시설 안내</h2>
-        <p className="text-sm text-stone-600">전체 {countLabel(layout.seats.length)}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          {editor && (
+            <div role="group" aria-label="배치도 보기 방식" className="inline-flex overflow-hidden rounded-lg border border-stone-300 text-sm font-semibold">
+              {(['2d', '3d'] as const).map(mode => (
+                <button key={mode} type="button" aria-pressed={mapView === mode} onClick={() => setMapView(mode)}
+                  className="px-3 py-1.5 text-stone-700 hover:bg-stone-100 aria-pressed:bg-stone-900 aria-pressed:text-white">
+                  {mode === '2d' ? (selectionLimit === undefined ? '2D 배치도' : '2D 좌석 선택') : '3D · 좌석 시점'}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="text-sm text-stone-600">전체 {countLabel(layout.seats.length)}</p>
+        </div>
       </div>
 
+      {show3d && (
+        <div className="h-[32rem] max-h-[75vh] overflow-hidden rounded-lg border border-stone-200 bg-stone-100">
+          <Suspense fallback={<p className="p-4 text-sm text-stone-600">3D 미리보기를 불러오는 중이에요.</p>}>
+            <SeatMap3DPreview draft={editor.draft} derivation={editor.derivation} />
+          </Suspense>
+        </div>
+      )}
+      {show3d && selectionLimit !== undefined && (
+        <p className="text-xs text-stone-600">3D에서는 자리에서 보이는 모습만 확인해요. 좌석은 ‘2D 좌석 선택’에서 골라 주세요.</p>
+      )}
+      <div hidden={show3d} className="space-y-4">
       <TicketingMapViewport width={layout.columns * cellWidth} height={layout.rows * cellHeight}>
         <div role="group" aria-label={`가로 ${layout.columns}칸, 세로 ${layout.rows}칸, 좌석 ${countLabel(layout.seats.length)}`}
           className="relative mx-auto grid"
@@ -184,6 +217,7 @@ export const TicketingLayoutInfo = memo(function TicketingLayoutInfo({ layout, s
         {!compact && <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded border border-amber-300 bg-amber-100" />좌석</span>}
         <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded border border-stone-300 bg-stone-200" />시설</span>
         {unavailableSeatIds && <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded border border-stone-400 bg-stone-300" />선택 불가</span>}
+      </div>
       </div>
       <div aria-live="polite">
         {inspected && <p className="break-words rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm">

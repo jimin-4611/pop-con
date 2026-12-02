@@ -555,6 +555,20 @@ export function SeatMap3DPreview({ draft, derivation }: { draft: SeatMapDraft; d
     }
     draw();
   }
+  const zoomNow = useRef(zoom);
+  zoomNow.current = zoom;
+
+  // 휠은 확대에만 쓰고 페이지는 따라 움직이지 않게 한다 (React의 onWheel은 passive라 막을 수 없다)
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      zoomNow.current(event.deltaY > 0 ? 1.1 : 0.9);
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => element.removeEventListener('wheel', onWheel);
+  }, [unsupported]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -580,7 +594,6 @@ export function SeatMap3DPreview({ draft, derivation }: { draft: SeatMapDraft; d
             drag.current = { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY };
           }}
           onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={() => { drag.current = null; }}
-          onWheel={event => zoom(event.deltaY > 0 ? 1.1 : 0.9)}
           onKeyDown={event => {
             if (event.key === 'ArrowLeft') turn(0.1, 0);
             else if (event.key === 'ArrowRight') turn(-0.1, 0);
