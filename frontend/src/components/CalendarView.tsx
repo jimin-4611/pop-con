@@ -1,20 +1,34 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CultureEvent, EventCategory } from '../types';
 import { fetchCalendarEvents } from '../api/events';
-import { BookableOnDate, fetchBookableOn } from '../api/entryTickets';
-import { ChevronLeft, ChevronRight, Calendar as CalIcon, Ticket, MapPin, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Calendar as CalIcon, MapPin, Loader2 } from 'lucide-react';
 
 /**
  * [C-04] 일정 캘린더
  * - 달마다 서버 GET /api/events/calendar?month=yyyy-MM&category= 로 그 달과 기간이 겹치는 행사를 받는다.
- * - 칸마다 그날 시작(오픈)·끝(마감)하는 행사 수, 오른쪽에는 고른 날짜에 열려 있는 행사 목록.
+ * - 칸마다 그날 시작(오픈)·끝(마감)하는 행사 수, 오른쪽에는 고른 날짜의 행사 목록 (오픈·마감 버튼으로 골라 보기).
  */
 
 interface CalendarViewProps {
   onOpenEvent: (event: CultureEvent) => void;
-  /** [C-04] 날짜별 바로 예매: 그날 예매할 수 있는 지정석 티켓팅 페이지 열기 */
-  onOpenTicketing?: (ticketingId: number) => void;
 }
+
+/** 고른 날짜 목록을 그날 오픈(시작)·마감(종료)하는 행사로 좁혀 보기 */
+type DayFilter = 'open' | 'close';
+
+// 색은 달력 칸의 오픈(초록)·마감(빨강) 숫자와 맞춘다
+const DAY_FILTERS: { id: DayFilter; label: string; active: string; idle: string }[] = [
+  { id: 'open', label: '오픈', active: 'bg-emerald-600 border-emerald-600 text-white',
+    idle: 'bg-white border-emerald-600 text-emerald-700 hover:bg-emerald-50' },
+  { id: 'close', label: '마감', active: 'bg-rose-500 border-rose-500 text-white',
+    idle: 'bg-white border-rose-500 text-rose-600 hover:bg-rose-50' },
+];
+
+const EMPTY_TEXT: Record<DayFilter | 'all', string> = {
+  all: '이날 열리는 행사가 없습니다.',
+  open: '이날 오픈하는 행사가 없습니다.',
+  close: '이날 마감하는 행사가 없습니다.',
+};
 
 // 캘린더는 카테고리별로만 본다 ('전체' 없음, 기본값 공연)
 const CATEGORIES: { id: Exclude<EventCategory, 'all'>; label: string }[] = [
@@ -74,7 +88,7 @@ function defaultSelected(month: string, today: string): string {
   return today.startsWith(month) ? today : `${month}-01`;
 }
 
-export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent, onOpenTicketing }) => {
+export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent }) => {
   const today = useMemo(seoulToday, []);
   const [month, setMonth] = useState<string>(() => today.slice(0, 7));
   const [selectedDate, setSelectedDate] = useState<string>(today);
@@ -121,34 +135,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent, onOpenT
     return { opens: o, closes: c };
   }, [monthEvents]);
 
-  // 고른 날짜에 열려 있는 행사 (시작일 ≤ 날짜 ≤ 종료일)
-  const dayEvents = useMemo(
-    () => monthEvents.filter((ev) => ev.startDate <= selectedDate && selectedDate <= ev.endDate),
-    [monthEvents, selectedDate]
-  );
+  // 고른 날짜의 행사. 오픈·마감 버튼을 누르면 그날 시작(오픈)하거나 끝(마감)나는 행사만,
+  // 아무것도 누르지 않으면 그날 열려 있는 행사 전체 (시작일 ≤ 날짜 ≤ 종료일)
+  const [dayFilter, setDayFilter] = useState<DayFilter | null>(null);
+  const dayOpens = useMemo(() => monthEvents.filter((ev) => ev.startDate === selectedDate), [monthEvents, selectedDate]);
+  const dayCloses = useMemo(() => monthEvents.filter((ev) => ev.endDate === selectedDate), [monthEvents, selectedDate]);
+  const dayEvents = useMemo(() => {
+    if (dayFilter === 'open') return dayOpens;
+    if (dayFilter === 'close') return dayCloses;
+    return monthEvents.filter((ev) => ev.startDate <= selectedDate && selectedDate <= ev.endDate);
+  }, [dayFilter, dayOpens, dayCloses, monthEvents, selectedDate]);
 
   const [, selMonth, selDay] = selectedDate.split('-').map(Number);
-
-  // [C-04] 고른 날짜에 예매할 수 있는 티켓팅 (지금 목록에 보이는 행사만)
-  const [bookable, setBookable] = useState<BookableOnDate[]>([]);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    setBookable([]);
-    setPickerOpen(false);
-    fetchBookableOn(selectedDate, controller.signal)
-      .then(setBookable)
-      .catch(() => {
-        if (!controller.signal.aborted) setBookable([]);
-      });
-    return () => controller.abort();
-  }, [selectedDate]);
-  const dayBookable = useMemo(() => {
-    const ids = new Set(dayEvents.map((ev) => ev.id));
-    const seen = new Set<number>();
-    return bookable.filter((b) => ids.has(b.eventId) && !seen.has(b.ticketingId) && seen.add(b.ticketingId));
-  }, [bookable, dayEvents]);
-  const canBook = Boolean(onOpenTicketing) && dayBookable.length > 0;
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto py-2">
@@ -293,7 +291,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent, onOpenT
               {selMonth}월 {selDay}일
             </span>
             <span className="text-xs font-mono font-bold text-stone-600">
-              {loading ? '불러오는 중…' : `${dayEvents.length}개 행사`}
+              {loading ? '불러오는 중…'
+                : `${dayFilter === 'open' ? '오픈 ' : dayFilter === 'close' ? '마감 ' : ''}${dayEvents.length}개 행사`}
             </span>
           </div>
 
@@ -308,7 +307,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent, onOpenT
               </button>
             </div>
           ) : !loading && dayEvents.length === 0 ? (
-            <p className="py-8 text-center text-sm text-stone-400 font-medium">이날 열리는 행사가 없습니다.</p>
+            <p className="py-8 text-center text-sm text-stone-400 font-medium">{EMPTY_TEXT[dayFilter ?? 'all']}</p>
           ) : (
             <ul className="divide-y divide-stone-100 max-h-[480px] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto">
               {dayEvents.map((ev) => (
@@ -343,43 +342,25 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenEvent, onOpenT
           )}
           </div>
 
-          {/* [C-04] 그날 예매할 수 있는 티켓팅이 있을 때만. 여러 개면 고르게 한다 (회차마다 그 회차 티켓팅으로 간다) */}
-          <div className="flex-shrink-0 space-y-1.5">
-            {pickerOpen && dayBookable.length > 1 && (
-              <ul className="rounded-xl border border-stone-200 divide-y divide-stone-100 max-h-40 overflow-y-auto">
-                {dayBookable.map((b) => (
-                  <li key={b.ticketingId}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenTicketing?.(b.ticketingId)}
-                      className="w-full text-left px-3 py-2 text-xs font-bold text-stone-800 hover:bg-stone-50 flex items-center justify-between gap-2 cursor-pointer"
-                    >
-                      <span className="truncate">{b.title}</span>
-                      {b.startsAt && (
-                        <span className="font-mono text-stone-500 flex-shrink-0">
-                          {b.roundNo != null && `${b.roundNo}회 `}{b.startsAt.slice(11, 16)}
-                        </span>
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <button
-              type="button"
-              disabled={!canBook}
-              onClick={() => {
-                if (dayBookable.length === 1) onOpenTicketing?.(dayBookable[0].ticketingId);
-                else setPickerOpen((open) => !open);
-              }}
-              title={canBook ? '이 날짜에 예매할 수 있는 티켓팅으로 이동해요' : '이 날짜에 예매할 수 있는 티켓팅이 없어요'}
-              className="w-full py-2.5 rounded-xl bg-stone-900 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-all disabled:bg-stone-300 disabled:text-stone-500 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <Ticket className="w-3.5 h-3.5" />
-              <span>
-                이 날짜 일정 바로 예매{dayBookable.length > 1 ? ` (${dayBookable.length})` : ''}
-              </span>
-            </button>
+          {/* 오픈·마감 버튼: 누르면 그날 오픈(또는 마감)하는 행사만 목록에 보이고, 다시 누르면 전체로 돌아간다 */}
+          <div role="group" aria-label="목록 보기" className="flex-shrink-0 grid grid-cols-2 gap-2">
+            {DAY_FILTERS.map(({ id, label, active, idle }) => {
+              const count = id === 'open' ? dayOpens.length : dayCloses.length;
+              const on = dayFilter === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setDayFilter(on ? null : id)}
+                  title={on ? '다시 누르면 이날 열려 있는 행사 전체를 봐요' : `이날 ${label}하는 행사만 봐요`}
+                  className={`py-2.5 rounded-xl border-2 text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${on ? active : idle}`}
+                >
+                  <span>{label}</span>
+                  <span className="font-mono">{count}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

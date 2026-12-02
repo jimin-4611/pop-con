@@ -1063,7 +1063,6 @@ export default function Home() {
         {activeTab === 'calendar' && (
           <CalendarView
             onOpenEvent={(ev) => setSelectedEvent(ev)}
-            onOpenTicketing={(id) => { setActiveTab('ticketing'); navigateTicketing(String(id)); }}
           />
         )}
 
