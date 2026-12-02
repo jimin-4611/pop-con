@@ -20,8 +20,7 @@ import {
   ExternalLink,
   Menu,
   UserCog,
-  HandCoins,
-  BedDouble
+  HandCoins
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
 import { HEADER_ICON_BUTTON, NotificationBell } from './NotificationBell';
@@ -330,17 +329,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                       >
                         <HandCoins className="w-3.5 h-3.5 text-amber-600" />
                         <span>내 펀딩 후원</span>
-                      </button>
-                      {/* [B-04][E-04] 내 숙소 예약 · 찜한 상품 */}
-                      <button
-                        onClick={() => {
-                          handleNavigate('my-stays');
-                          setUserMenuOpen(false);
-                        }}
-                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-stone-100 flex items-center gap-2 font-bold text-stone-700 cursor-pointer"
-                      >
-                        <BedDouble className="w-3.5 h-3.5 text-sky-600" />
-                        <span>숙소 예약 · 찜한 상품</span>
                       </button>
                     </div>
                     <div className="pt-1 border-t border-stone-100">
