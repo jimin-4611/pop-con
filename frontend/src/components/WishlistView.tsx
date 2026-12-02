@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { CultureEvent } from '../types';
 import { EventCard } from './EventCard';
-import { Heart, Compass } from 'lucide-react';
+import { Heart, Compass, CalendarHeart, HandCoins } from 'lucide-react';
+import { FundingWishList } from './MyFundingPledgesPage';
 
 interface WishlistViewProps {
   events: CultureEvent[];
@@ -9,38 +10,50 @@ interface WishlistViewProps {
   onOpenEvent: (event: CultureEvent) => void;
   onGoToGroupBooking: (event: CultureEvent) => void;
   onGoToExplore: () => void;
+  /** [F] 펀딩 찜목록에서 카드를 누르면 펀딩 상세로 간다 */
+  onOpenFunding: (fundingId: number) => void;
 }
 
+type WishTab = 'events' | 'fundings';
+
+const TABS: readonly (readonly [WishTab, string, typeof Heart])[] = [
+  ['events', '행사 찜목록', CalendarHeart],
+  ['fundings', '펀딩 찜목록', HandCoins],
+];
+
+/** 찜목록: 행사 찜과 [F] 펀딩 찜을 탭으로 나눠 보여준다 */
 export const WishlistView: React.FC<WishlistViewProps> = ({
   events,
   onToggleWishlist,
   onOpenEvent,
   onGoToGroupBooking,
   onGoToExplore,
+  onOpenFunding,
 }) => {
+  const [tab, setTab] = useState<WishTab>('events');
+
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
-      
-      {/* Header Banner */}
-      <div className="bg-white border border-stone-200/90 rounded-3xl p-6 sm:p-7 space-y-2">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 text-purple-800 border border-purple-200 text-xs font-bold">
-          <Heart className="w-3.5 h-3.5 text-purple-600 fill-purple-600" />
-          <span>내 관심 목록</span>
-        </div>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight">
-              내가 찜한 행사
-            </h2>
-          </div>
-          <div className="px-3.5 py-1.5 rounded-2xl bg-purple-100 text-purple-950 font-bold text-xs self-start sm:self-auto border border-purple-300 font-mono">
-            총 {events.length}개 보관 중
-          </div>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h1 className="text-2xl font-black tracking-tight text-stone-900 flex items-center gap-2">
+          <Heart className="w-6 h-6 text-rose-500 fill-rose-500" />
+          찜목록
+        </h1>
+        <nav aria-label="찜목록 종류" className="flex gap-1.5 bg-white border-2 border-stone-900 rounded-2xl p-1.5 w-fit max-w-full overflow-x-auto">
+          {TABS.map(([id, label, Icon]) => (
+            <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap cursor-pointer ${
+                tab === id ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-100'}`}>
+              <Icon className="w-4 h-4" /> {label}
+              {id === 'events' && <span className="font-mono text-[11px] opacity-80">{events.length}</span>}
+            </button>
+          ))}
+        </nav>
       </div>
 
-      {/* Events Grid or Empty State */}
-      {events.length > 0 ? (
+      {tab === 'fundings' ? (
+        <FundingWishList onOpenFunding={onOpenFunding} />
+      ) : events.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {events.map((ev) => (
             <div key={ev.id} className="relative group">
@@ -74,7 +87,6 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
           </button>
         </div>
       )}
-
     </div>
   );
 };

@@ -1188,6 +1188,7 @@ export default function Home() {
             onOpenEvent={(ev) => setSelectedEvent(ev)}
             onGoToGroupBooking={(ev) => void openGroupBookingFor(ev)}
             onGoToExplore={() => handleTabChange('explore')}
+            onOpenFunding={openFunding}
           />
         ) : !currentUser ? (
           <button type="button" className="underline" onClick={() => { setAuthModalTab('login'); setAuthModalOpen(true); }}>

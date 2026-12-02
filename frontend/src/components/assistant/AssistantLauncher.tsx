@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
 import { ChunkBoundary } from '../ChunkBoundary';
 import { lazyNamed } from '../../utils/lazyNamed';
 import type { CultureEvent } from '../../types';
@@ -48,10 +47,9 @@ export const AssistantLauncher: React.FC<AssistantLauncherProps> = ({ hidden, on
           type="button"
           onClick={() => { setMounted(true); setOpen(true); }}
           aria-label="AI 도우미 열기"
-          className="fixed right-4 bottom-4 z-40 inline-flex items-center gap-2 pl-3 pr-4 py-3 rounded-full bg-amber-400 hover:bg-amber-300 border-2 border-stone-900 text-sm font-black text-stone-900 shadow-[3px_3px_0_0_#1c1917] hover:-translate-y-0.5 active:translate-y-0 transition-transform cursor-pointer"
+          className="fixed right-4 bottom-4 z-40 inline-flex items-center gap-2 px-4 py-3 rounded-full bg-amber-400 hover:bg-amber-300 border-2 border-stone-900 text-sm font-black text-stone-900 shadow-[3px_3px_0_0_#1c1917] hover:-translate-y-0.5 active:translate-y-0 transition-transform cursor-pointer"
         >
-          <Sparkles className="w-5 h-5" aria-hidden="true" />
-          <span className="hidden sm:inline">AI 도우미</span>
+          <span>AI 도우미</span>
         </button>
       )}
       {mounted && (

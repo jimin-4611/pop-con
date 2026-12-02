@@ -4,7 +4,6 @@ import {
   Compass, 
   Calendar, 
   MapPin, 
-  Users, 
   Ticket, 
   Trophy, 
   Clock, 
@@ -24,7 +23,6 @@ import {
   HandCoins,
   BedDouble
 } from 'lucide-react';
-import { COMING_SOON, FEATURES } from '../featureFlags';
 import { PopcornLogo } from './PopcornLogo';
 import { HEADER_ICON_BUTTON, NotificationBell } from './NotificationBell';
 
@@ -221,8 +219,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                   ? 'bg-rose-50 border-rose-300 text-rose-700'
                   : 'bg-white border-stone-300 hover:border-stone-900 text-stone-700 hover:bg-stone-50'
               }`}
-              aria-label="관심 행사 찜 목록"
-              title="관심 행사 찜 목록"
+              aria-label="찜목록"
+              title="찜목록"
             >
               <Heart className={`w-4 h-4 ${wishlistCount > 0 ? 'text-rose-500 fill-rose-500' : 'text-stone-400'}`} />
             </button>
@@ -306,7 +304,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-stone-100 flex items-center gap-2 font-bold text-stone-700 cursor-pointer"
                       >
                         <Heart className="w-3.5 h-3.5 text-rose-500" />
-                        <span>관심 행사 찜 ({wishlistCount})</span>
+                        <span>찜목록 ({wishlistCount})</span>
                       </button>
                       {onOpenPreferences && (
                         <button
@@ -421,7 +419,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
             
             {/* Column 1: 탐색 & 둘러보기 */}
             <div className="space-y-3">
@@ -478,7 +476,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                   >
                     <span className="font-bold flex items-center justify-between">
                       <span className="flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
                         AI 도우미
                       </span>
                       <ChevronRight className="w-3.5 h-3.5 opacity-60" />
@@ -546,74 +543,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </span>
                   </button>
                 </li>
-                <li>
-                  <button
-                    onClick={() => FEATURES.waitlist && handleNavigate('waitlist')}
-                    disabled={!FEATURES.waitlist}
-                    className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
-                      activeTab === 'waitlist'
-                        ? 'bg-stone-900 text-white font-bold'
-                        : 'hover:bg-stone-100 disabled:hover:bg-transparent text-stone-800'
-                    }`}
-                  >
-                    <span className="font-bold flex items-center justify-between">
-                      취소표 대기 신청
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 font-bold border border-amber-300">{FEATURES.waitlist ? '우선권' : COMING_SOON}</span>
-                    </span>
-                    <span className={`text-[11px] ${activeTab === 'waitlist' ? 'text-stone-300' : 'text-stone-500'}`}>
-                      매진 회차 실시간 취소표 알림
-                    </span>
-                  </button>
-                </li>
-              </ul>
-            </div>
-
-            {/* Column 3: 소셜 & 동행 */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 pb-2 border-b-2 border-stone-900">
-                <Users className="w-4 h-4 text-stone-900" />
-                <h4 className="text-xs font-black tracking-wider uppercase text-stone-900">소셜 &amp; 동행</h4>
-              </div>
-              <ul className="space-y-1.5 text-xs">
-                <li>
-                  <button
-                    onClick={() => FEATURES.gatherings && handleNavigate('gatherings')}
-                    disabled={!FEATURES.gatherings}
-                    className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
-                      activeTab === 'gatherings'
-                        ? 'bg-stone-900 text-white font-bold'
-                        : 'hover:bg-stone-100 disabled:hover:bg-transparent text-stone-800'
-                    }`}
-                  >
-                    <span className="font-bold flex items-center justify-between">
-                      동행 모임 (언제 볼래?)
-                      {FEATURES.gatherings
-                        ? <ChevronRight className="w-3.5 h-3.5 opacity-60" />
-                        : <span className="text-[10px] px-1.5 rounded bg-stone-100 text-stone-600 font-bold border border-stone-300">{COMING_SOON}</span>}
-                    </span>
-                    <span className={`text-[11px] ${activeTab === 'gatherings' ? 'text-stone-300' : 'text-stone-500'}`}>
-                      친구 초대 · 날짜 투표 · 연석 분할 결제
-                    </span>
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => handleNavigate('taste')}
-                    className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
-                      activeTab === 'taste'
-                        ? 'bg-stone-900 text-white font-bold'
-                        : 'hover:bg-stone-100 text-stone-800'
-                    }`}
-                  >
-                    <span className="font-bold flex items-center justify-between">
-                      컬처 취향 월드컵
-                      <ChevronRight className="w-3.5 h-3.5 opacity-60" />
-                    </span>
-                    <span className={`text-[11px] ${activeTab === 'taste' ? 'text-stone-300' : 'text-stone-500'}`}>
-                      나만의 문화 취향 8강 토너먼트
-                    </span>
-                  </button>
-                </li>
                 {/* [F] 팬 펀딩 */}
                 <li>
                   <button
@@ -627,7 +556,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                   >
                     <span className="font-bold flex items-center justify-between">
                       <span className="flex items-center gap-1.5">
-                        <HandCoins className="w-3.5 h-3.5 text-amber-500" />
                         팬 펀딩
                       </span>
                       <ChevronRight className="w-3.5 h-3.5 opacity-60" />
@@ -640,7 +568,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </ul>
             </div>
 
-            {/* Column 4: 마이 컬처 & 지갑 */}
+            {/* Column 3: 마이 컬처 */}
             <div className="space-y-3">
               <div className="flex items-center gap-2 pb-2 border-b-2 border-stone-900">
                 <Ticket className="w-4 h-4 text-stone-900" />
@@ -666,24 +594,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </li>
                 <li>
                   <button
-                    onClick={() => handleNavigate('ticketbook')}
-                    className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
-                      activeTab === 'ticketbook'
-                        ? 'bg-stone-900 text-white font-bold'
-                        : 'hover:bg-stone-100 text-stone-800'
-                    }`}
-                  >
-                    <span className="font-bold flex items-center justify-between">
-                      내 티켓북 &amp; 연간 결산
-                      <ChevronRight className="w-3.5 h-3.5 opacity-60" />
-                    </span>
-                    <span className={`text-[11px] ${activeTab === 'ticketbook' ? 'text-stone-300' : 'text-stone-500'}`}>
-                      1년 컬처 레시피 (Wrapped) 인포그래픽
-                    </span>
-                  </button>
-                </li>
-                <li>
-                  <button
                     onClick={() => handleNavigate('wishlist')}
                     className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
                       activeTab === 'wishlist'
@@ -692,7 +602,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     }`}
                   >
                     <span className="font-bold flex items-center justify-between">
-                      관심 행사 찜 목록
+                      찜목록
                       <span className="font-mono text-rose-500 font-bold">{wishlistCount}개</span>
                     </span>
                     <span className={`text-[11px] ${activeTab === 'wishlist' ? 'text-stone-300' : 'text-stone-500'}`}>

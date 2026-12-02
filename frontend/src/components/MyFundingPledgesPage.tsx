@@ -30,7 +30,7 @@ export function MyFundingPledgesPage({ onOpenFunding }: { onOpenFunding: (fundin
           </button>
         ))}
       </nav>
-      {tab === 'pledges' ? <PledgeList onOpenFunding={onOpenFunding} /> : <WishList onOpenFunding={onOpenFunding} />}
+      {tab === 'pledges' ? <PledgeList onOpenFunding={onOpenFunding} /> : <FundingWishList onOpenFunding={onOpenFunding} />}
     </article>
   );
 }
@@ -156,7 +156,7 @@ function PledgeRow({ pledge, onChanged, onOpenFunding }: {
   );
 }
 
-function WishList({ onOpenFunding }: { onOpenFunding: (fundingId: number) => void }) {
+export function FundingWishList({ onOpenFunding }: { onOpenFunding: (fundingId: number) => void }) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Page<FundingCard> | null>(null);
   const [error, setError] = useState('');
