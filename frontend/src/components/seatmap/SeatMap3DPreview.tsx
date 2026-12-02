@@ -382,7 +382,6 @@ const MAX_SEAT_FOV = 1.4;
 const MAX_LOOK_PITCH = 1.3;
 /** 이보다 적게 움직인 누르기는 끌기가 아니라 좌석 고르기로 본다 (px) */
 const CLICK_SLOP = 5;
-const SEAT_VIEW_NOTE = '끌어서 둘러보고, 다른 좌석을 누르면 옮겨 앉아요. 눈높이는 좌석 한 칸 반 높이로 잡았고 앞사람은 그리지 않아요.';
 
 function viewOf(model: Model, camera: Camera, look: SeatLook): View {
   const spot = look.key ? model.seats.get(look.key) : undefined;
@@ -575,9 +574,7 @@ export function SeatMap3DPreview({ draft, derivation }: { draft: SeatMapDraft; d
       <div className="flex h-10 shrink-0 items-center gap-3 border-b border-stone-200 bg-white px-4 text-sm text-stone-700" aria-live="polite">
         {seatInView ? (
           <>
-            <p className="min-w-0 flex-1 truncate" title={SEAT_VIEW_NOTE}>
-              <strong className="text-stone-900">{seatInView.name}</strong>에서 본 모습이에요. {SEAT_VIEW_NOTE}
-            </p>
+            <p className="min-w-0 flex-1 truncate font-semibold text-stone-900" title={seatInView.name}>{seatInView.name}</p>
             <button type="button" onClick={() => sitAt(null)} className={`${ghostButton} shrink-0 py-1`}>전체 보기로</button>
           </>
         ) : <p className="min-w-0 flex-1 truncate">끌어서 돌리고 휠로 확대해요. 좌석을 누르면 그 자리에서 무대가 어떻게 보이는지 볼 수 있어요.</p>}
