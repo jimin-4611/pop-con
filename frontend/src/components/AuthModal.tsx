@@ -180,6 +180,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   }, [isOpen, initialTab, initialError]);
 
+  // 로그인 창이 떠 있는 동안 뒤 화면이 스크롤되지 않게 막는다 (스크롤바가 사라져 화면이 밀리지 않게 그 폭만큼 여백을 준다)
+  useEffect(() => {
+    if (!isOpen) return;
+    const html = document.documentElement;
+    const body = document.body;
+    const scrollbar = window.innerWidth - html.clientWidth;
+    const prev = { htmlOverflow: html.style.overflow, bodyOverflow: body.style.overflow, bodyPadding: body.style.paddingRight };
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    if (scrollbar > 0) body.style.paddingRight = `${scrollbar}px`;
+    return () => {
+      html.style.overflow = prev.htmlOverflow;
+      body.style.overflow = prev.bodyOverflow;
+      body.style.paddingRight = prev.bodyPadding;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const isOrganizer = memberType === 'ORGANIZER';
@@ -361,7 +378,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     key !== 'apple' && socialProviders.includes(key);
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-950/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-stone-950/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
       <div className="bg-white border-2 border-stone-900 rounded-3xl max-w-lg w-full overflow-hidden my-6 relative max-h-[92vh] flex flex-col">
         {/* 1. Modal Header Bar */}
         <div className="px-6 py-4 border-b-2 border-stone-900 bg-stone-50 flex items-center justify-between flex-shrink-0">

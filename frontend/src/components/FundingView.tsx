@@ -91,19 +91,11 @@ function FundingList({ onOpen }: { onOpen: (id: number) => void }) {
 
   return (
     <section className="space-y-5">
-      <div className="bg-stone-900 text-white rounded-3xl border-2 border-stone-900 px-5 sm:px-7 py-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-2xl bg-amber-400 text-stone-900 flex items-center justify-center flex-shrink-0">
-            <HandCoins className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-black tracking-tight">팬 펀딩</h1>
-            <p className="text-xs text-stone-300">팬 버스 · 응원 광고 · 굿즈 제작, 함께 모으면 현실이 돼요</p>
-          </div>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-black tracking-tight text-stone-900">팬 펀딩</h1>
         <button type="button" onClick={() => setReload(value => value + 1)}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-bold cursor-pointer">
-          <RefreshCw className="w-3.5 h-3.5 text-amber-400" /> 새로고침
+          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-stone-50 border border-stone-300 hover:border-stone-900 text-stone-700 text-xs font-bold cursor-pointer">
+          <RefreshCw className="w-3.5 h-3.5" /> 새로고침
         </button>
       </div>
 

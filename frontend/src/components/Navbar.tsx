@@ -126,10 +126,10 @@ export const Navbar: React.FC<NavbarProps> = ({
     >
       {/* 1. Main Clean Top Bar */}
       <header className="px-4 max-[380px]:px-3 lg:px-8 py-3 bg-white relative z-30">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3 max-[380px]:gap-2 sm:gap-6">
+        <div className="max-w-6xl mx-auto flex items-center justify-between xl:justify-center gap-3 max-[380px]:gap-2 sm:gap-6 xl:gap-8">
           
           {/* Left: Brand Logo & Interactive Top Navigation (글자 줄바꿈 방지: whitespace-nowrap) */}
-          <div className="flex items-center gap-4 sm:gap-7 min-w-0 flex-shrink-0">
+          <div className="flex items-center gap-4 sm:gap-7 xl:gap-8 min-w-0 flex-shrink-0">
             <div 
               onClick={() => handleNavigate('explore')}
               className="cursor-pointer flex-shrink-0 group flex items-center"
@@ -186,15 +186,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }`}
               >
                 <span className="whitespace-nowrap">펀딩</span>
-              </button>
-
-              <button
-                onClick={handleMouseEnter}
-                className="px-3 py-1.5 rounded-xl text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap flex-shrink-0"
-                title="전체 메뉴 확장"
-              >
-                <span className="whitespace-nowrap">전체 서비스</span>
-                <ChevronDown className="w-3.5 h-3.5 text-stone-400" />
               </button>
             </nav>
           </div>
@@ -264,13 +255,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className="px-2.5 max-[380px]:px-1.5 sm:px-3 py-1.5 rounded-xl text-stone-700 hover:text-stone-950 hover:bg-stone-100 text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
                 >
                   로그인
-                </button>
-                <button
-                  onClick={() => onOpenAuth('signup')}
-                  className="hidden sm:flex px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs transition-all cursor-pointer whitespace-nowrap flex items-center gap-1"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-stone-900" />
-                  <span>회원가입</span>
                 </button>
               </div>
             ) : (
@@ -359,16 +343,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                       >
                         <BedDouble className="w-3.5 h-3.5 text-sky-600" />
                         <span>숙소 예약 · 찜한 상품</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          setUserMenuOpen(false);
-                          onOpenAuth('signup');
-                        }}
-                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-amber-50 flex items-center gap-2 font-bold text-amber-900 cursor-pointer border-t border-stone-100 mt-1"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                        <span>회원가입 폼 열기</span>
                       </button>
                     </div>
                     <div className="pt-1 border-t border-stone-100">
@@ -524,6 +498,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <h4 className="text-xs font-black tracking-wider uppercase text-stone-900">일정 &amp; 예매</h4>
               </div>
               <ul className="space-y-1.5 text-xs">
+                {/* [P] 행사등록은 관리자 승인이 끝난 관계자(ROLE_PARTNER)에게만 보인다 */}
+                {currentUser?.role === 'organizer' && (
                 <li>
                   <button type="button" onClick={() => handleNavigate('event-registration')}
                     aria-current={activeTab === 'event-registration' ? 'page' : undefined}
@@ -532,6 +508,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <ChevronRight className="w-3.5 h-3.5 opacity-60" />
                   </button>
                 </li>
+                )}
                 <li>
                   <button
                     onClick={() => handleNavigate('ticketing')}
