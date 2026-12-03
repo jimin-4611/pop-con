@@ -1,0 +1,40 @@
+# [공통] 로컬에서 서버를 여러 대 띄우는 덮어쓰기 파일. compose.yaml과 함께 쓴다.
+#
+#   docker compose -f compose.yaml -f compose.scale.yaml up -d --build --scale spring=3 --scale payment=2
+#
+# 달라지는 점: Spring이 8080을 직접 열지 않고 NGINX(lb)가 8080을 열어 Spring 여러 대로 나눠 보낸다.
+# 접속 주소는 그대로 http://localhost:8080 이다. 한 대로 돌아가려면 compose.yaml만으로 다시 up 한다.
+# 띄운 뒤에는 관리자 콘솔 > 시스템 상태 > 서버 제어에서 한 대씩 켜고 끌 수 있다 (띄워 둔 대수 안에서).
+#
+# 여러 대로 띄울 수 있는 것: spring(예매 앱), payment(결제 서버)
+# 한 대만 두는 것: mock-pg(결제 내역을 메모리에 둔다), redis·rabbitmq·elasticsearch(데이터를 가진 서버라
+#   여러 대로 늘리려면 클러스터 구성이 따로 필요하다)
+
+services:
+  spring:
+    # 여러 대가 같은 PC 포트를 열 수 없으므로 포트는 lb만 연다
+    ports: !reset []
+    # [A] 관리자 콘솔의 '서버 제어'가 컨테이너를 켜고 끄려고 Docker 소켓을 쓴다. 소켓은 root 그룹만 쓸 수 있어 그룹을 더한다.
+    # 소켓을 가진 컨테이너는 이 PC의 Docker 전체를 다룰 수 있다. 로컬 개발 전용이며 운영에 쓰지 않는다
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "0"
+    environment:
+      # 끌 때 처리 중인 요청을 기다리는 시간. 기본 30초면 알림 연결(SSE)이 열려 있는 서버는 끄는 데 30초가 걸린다
+      SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 10s
+
+  lb:
+    image: nginx:1.29-alpine
+    volumes:
+      - ./docker/scale/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "${POPCON_BIND_ADDRESS:-127.0.0.1}:8080:80"
+    depends_on:
+      spring:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/popspot/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
