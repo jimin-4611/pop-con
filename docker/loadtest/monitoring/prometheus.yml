@@ -19,6 +19,18 @@ scrape_configs:
     static_configs:
       - targets: ["redis-exporter:9121"]
 
+  # Spring A·B·C (Actuator /actuator/prometheus, 내부 전용 관리 포트 9080): CPU, 힙·GC, DB 커넥션 풀, 요청 스레드, API 응답 시간.
+  # Spring 1대로 측정할 때 멈춘 B·C는 "down"으로 보인다 (정상)
+  - job_name: spring
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["spring-a:9080"]
+        labels: { server: spring-a }
+      - targets: ["spring-b:9080"]
+        labels: { server: spring-b }
+      - targets: ["spring-c:9080"]
+        labels: { server: spring-c }
+
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]

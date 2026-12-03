@@ -98,6 +98,9 @@ public class SecurityConfig {
                 .requestMatchers("/login", "/verify-email", "/error", "/favicon.ico").permitAll()
                 // [M-09] 소셜 로그인 시작·콜백
                 .requestMatchers("/oauth2/authorization/**", "/login/oauth2/code/**").permitAll()
+                // [T-18] Prometheus 지표. cluster 프로필에서만 Docker 내부 전용 관리 포트(9080)에 열리고,
+                // 서비스 포트(8080)·NGINX로는 이 주소가 없다 (application.yaml에서 기본은 꺼 둠)
+                .requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
                 .requestMatchers("/admin/**", "/api/admin/**").hasRole("ADMIN")
                 .requestMatchers("/partner/**", "/api/partner/**").hasRole("PARTNER")
                 .anyRequest().authenticated())

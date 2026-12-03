@@ -65,6 +65,12 @@ docker compose --env-file ../pop_con/.env -f compose.loadtest.yaml -f compose.lo
 
 ## 검증 스크립트
 
+검증 스크립트와 k6는 **모의 PG**로 돌립니다. 결제 키 없이 결제를 요청하고, PG 거절·응답 유실을 모의 PG로 흉내 내기 때문입니다. `.env`에 `POPCON_PG_PROVIDER=toss`가 있으면 결제 서버가 토스 모드로 떠서 결제 요청이 400으로 막히므로, 먼저 결제 서버를 모의 PG로 다시 띄웁니다. k6 실행 도우미(`run-ticketing-open.ps1`)는 이 단계를 자동으로 합니다.
+
+```powershell
+$env:POPCON_PG_PROVIDER='mock'; docker compose -f compose.loadtest.yaml up -d --wait payment
+```
+
 ```powershell
 node docker/loadtest/scripts/verify-ticketing.mjs
 node docker/loadtest/scripts/verify-ticketing.mjs --chaos
@@ -99,6 +105,15 @@ node docker/loadtest/scripts/verify-ticketing.mjs --chaos
 - 예열 약 2분 + 측정 약 1~2분 걸립니다 (대기실 입장 속도는 아래 자동 조절을 따름).
 - 남은 좌석보다 수요가 많으면 매진까지 갑니다. 다 팔리면 `down -v` 후 다시 띄웁니다.
 - 임계값: 선점·좌석 조회 p95 1초, 결제 요청 p95 3초, 결제 → 확정 p95 10초, 결제한 사람 100% 확정, 실패율 1% 미만.
+
+## Spring 서버별 지표 (Grafana)
+
+Grafana 대시보드 맨 아래 **Spring 서버별 (A · B · C)** 줄에서 서버마다 CPU, 초당 요청 수, 예매 API 응답 시간 p95, DB 커넥션 풀(사용 중·대기), 요청 처리 스레드, 힙 메모리, GC 시간, 수집 상태를 봅니다.
+
+- Spring이 `cluster` 프로필에서만 Actuator 지표 주소(`/actuator/prometheus`)를 **Docker 내부 전용 포트 9080**에 엽니다. NGINX·호스트로는 열리지 않고, 다른 프로필은 꺼져 있습니다 (`application.yaml`의 `management.server.port: -1`).
+- Prometheus가 5초마다 `spring-a/b/c:9080`에서 가져갑니다 ([monitoring/prometheus.yml](monitoring/prometheus.yml)).
+- 이 지표에는 k6 실행 이름(`testid`)이 붙지 않으므로, 측정 시각으로 시간 범위를 맞춰서 봅니다.
+- Spring 1대 측정(`-SpringCount 1`)에서는 B·C가 "수집 안 됨(0)"으로 보이는 것이 정상입니다.
 
 ## 대기실 입장 속도 자동 조절 (T-18)
 
@@ -183,6 +198,6 @@ $env:POPCON_DB_INTEGRATION='true'; $env:MYSQL_HOST='127.0.0.1'; $env:MYSQL_PORT=
 - 결제·아웃박스·티켓 테이블은 [03-ticketing-after-sale.sql](../team-dev/mysql/03-ticketing-after-sale.sql)에 있습니다 (team-dev와 공용). 기준 스키마 반영은 스키마 담당자 검토가 필요합니다.
 - React 예매 화면(`BookingFlowModal`)은 아직 목업이라 위 API를 부르지 않습니다.
 - 결제·아웃박스·티켓·양도·환불 테이블의 팀 스키마 반영 제안: [docs/ticketing-schema-proposal.md](../../docs/ticketing-schema-proposal.md)
-- 반환 좌석의 대기열 배정(W-03), 대기자가 있는 회차의 대기열 양도, 그룹 예매(T-20)는 아직 없습니다. 반환 좌석은 `SeatReturnService` 한 곳에서 AVAILABLE이 됩니다.
+- 취소표 대기열(W)·추첨(L) 코드는 `cluster` 프로필에서 켜져 있지만, 부하 테스트 시나리오에는 넣지 않았습니다. 대기자·응모자가 없으면 좌석 반환 때 조회만 하고 `SeatReturnService`가 AVAILABLE로 돌립니다.
 - 취소 수수료 구간은 설계서 미결정 사항이라 예매 다음 날부터 0%로 두었습니다 (`Policy.CANCEL_FEE_PERCENT_AFTER_BOOKING_DAY`).
 - 결제 서버 내부 API는 공유 비밀 헤더(`POPCON_INTERNAL_TOKEN`)로 막습니다. 이 환경의 값은 공개 테스트 값입니다.

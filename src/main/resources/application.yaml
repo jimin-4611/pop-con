@@ -42,6 +42,11 @@ server:
     mime-types: text/html,text/css,text/javascript,application/javascript,application/json,image/svg+xml
     min-response-size: 1KB
 
+# [T-18] 부하 측정 지표(Actuator)는 기본으로 HTTP에 열지 않는다. cluster 프로필(부하 테스트)에서만 내부 포트로 연다
+management:
+  server:
+    port: -1
+
 mybatis:
   mapper-locations: classpath*:mapper/**/*.xml
   configuration:
