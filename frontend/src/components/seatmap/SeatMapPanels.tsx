@@ -434,6 +434,13 @@ export function FacilityInspector({ draft, facility, onSelect, act, endGroup }: 
             onBlur={endGroup} />
         </label>
       </div>
+      {facility.type === 'STAGE' && (
+        <label className="mt-3 flex items-center gap-2 text-sm text-stone-700">
+          <input type="checkbox" checked={facility.round === true}
+            onChange={e => act({ type: 'updateFacility', id: facility.id, patch: { round: e.target.checked ? true : undefined } })} />
+          <span>원형 무대 (차지한 칸에 꽉 차는 원으로 그려요)</span>
+        </label>
+      )}
       <p className="mt-2 text-xs text-stone-500">
         {facility.type === 'STAGE'
           ? '굴곡을 주면 무대의 객석 쪽 변(가로로 길면 아래, 세로로 길면 오른쪽)이 둥글게 나와요. 음수는 안으로 들어가요.'

@@ -1,5 +1,5 @@
 // [T-02] 배치도 사진에서 벽 선과 문 기호를 계산으로 잰다 (AI를 쓰지 않는다).
-// 길고 가늘게 그려진 곧은 선을 벽으로 보고(휜 벽은 짧은 곧은 조각 여러 개로), 벽에 붙은 문 기호(1/4 원)를 찾아 입구를 그 자리에 놓는다.
+// 그려진 선을 따라가며 곧은 조각으로 나눠 벽으로 보고(휜 벽은 끝이 맞물린 조각 여러 개로), 벽에 붙은 문 기호(1/4 원)를 찾아 입구를 그 자리에 놓는다.
 // AI가 어림으로 적은 벽·입구는 그 근처에 실제로 그려진 선·기호가 있으면 그 자리로 옮긴다.
 import { FACILITY_LABELS, STAGE_BULGE_MAX, type MeasuredLine, type SeatMapAnalysis } from './model';
 import type { SeatScan } from './seatScan';
@@ -17,18 +17,29 @@ const WALL_GROW_SHARE = 0.15;
 const WALL_GROW_SEATS = 2;
 /** 벽이 이만큼(좌석 간격의 배수) 끊겨 있어도 이어진 것으로 본다 */
 const WALL_GAP = 0.5;
-/** 곧게 그려진 선을 벽으로 보는 기준: 가로·세로 선의 길이(좌석 간격의 배수), 비스듬한 선·휜 벽 조각의 길이, 두께 한도, 이만큼(px) 끊겨도 이어진 선 */
+/** 선을 벽으로 보는 기준: 작은 그림에 딸린 선의 길이(좌석 간격의 배수), 벽 줄기라면 가장 긴 조각이 넘어야 하는 길이, 두께 한도, 이만큼(px) 끊겨도 이어진 선 */
 const LINE_SEATS_MIN = 5;
 const SLANT_SEATS_MIN = 3;
 const LINE_THICK_MAX = 0.7;
 const LINE_GAP = 2;
+/** 선을 따라 그릴 때: 줄기가 곧은 선에서 이만큼(좌석 간격의 배수) 벗어나면 꺾인 것으로 보고 조각을 나눈다. 가로·세로에서 이만큼(도) 안이면 반듯한 조각이다 */
+const TRACE_BEND = 0.25;
+const TRACE_SNAP = 1.5;
+/** 벽 줄기에서 이보다(좌석 간격의 배수) 짧은 조각은 그리지 않는다 */
+const TRACE_PIECE_MIN = 0.6;
+/** 한 줄로 놓인 두 벽 조각 사이가 이만큼(좌석 간격의 배수) 안으로 비어 있고, 그 사이가 이 비율 넘게 그려져 있으면 한 벽으로 잇는다 (문 기호가 붙은 자리는 갈림길 때문에 줄기가 짧게 끊긴다) */
+const TRACE_GAP_MAX = 6;
+const TRACE_GAP_INK = 0.9;
+/** 선을 따라 그리기 전에 이만큼(px) 부풀려 끊긴 선을 잇는다 */
+const TRACE_JOIN = 2;
 /** 좌석을 지울 때 좌석 가운데에서 지우는 범위 (좌석 크기의 배수). 너무 넓으면 좌석 바로 옆의 벽까지 지워진다 */
 const SEAT_ERASE_SHARE = 0.6;
-/** 사진에서 찾는 벽의 최대 개수 (가로·세로, 비스듬한 선 각각) */
+/** 좌석 가운데에서 이만큼(좌석 크기의 배수) 안에만 있는 그림 덩어리는 좌석 테두리로 보고 지운다: 비스듬히 놓인 좌석의 모서리가 닿는 거리 */
+const SEAT_CORNER_SHARE = 0.85;
+/** 좌석을 지운 자리 둘레에 남은 조각이 이만큼(좌석 간격의 배수)보다 작으면 좌석 모서리 자국으로 보고 지운다 */
+const SEAT_SPECK_MAX = 0.5;
+/** 사진에서 찾는 가로·세로 선의 최대 개수 */
 const LINE_COUNT_MAX = 120;
-/** 비스듬한 선을 찾을 때 살펴보는 후보 수와, 그려진 점이 이보다 많으면(사진·그림이 섞인 배치도) 찾지 않는다 */
-const SLANT_TRIES_MAX = 400;
-const SLANT_POINTS_MAX = 400_000;
 /** 벽은 객석 가까이에 있다: 좌석·무대를 두른 상자에서 좌석 간격의 이 배수 안에 걸친 선만 벽으로 본다 (범례·표·안내문의 선을 뺀다) */
 const VENUE_REACH = 6;
 /** 선 양옆으로 이만큼(좌석 간격의 배수) 안에 좌석이 있으면 좌석 열 사이에 낀 선으로 본다 */
@@ -49,6 +60,8 @@ const LABEL_BOX_CLEAR = 4;
 /** 무대를 사진에서 재는 기준: 무대 그림이 AI가 읽은 상자 너비의 이만큼은 차지해야 하고, 객석 쪽 변이 좌석 간격의 이 배수보다 덜 휘었으면 곧은 무대다 */
 const STAGE_SPAN_MIN = 0.6;
 const STAGE_FLAT_MAX = 0.5;
+/** 무대 그림의 위·아래 테두리가 원(타원)에서 벗어난 정도가 평균으로 무대 높이의 이 비율 안이면 원형 무대다 */
+const STAGE_ROUND_FIT = 0.06;
 /** 선의 이만큼이 무대 그림 위에 있으면 무대 테두리로 본다 */
 const STAGE_LINE_SHARE = 0.6;
 /** 짧은 선은 가로·세로 모두 좌석 간격의 이 배수보다 큰 그림에 이어져 있어야 벽이다. 작은 그림의 획은 글자·기호다 */
@@ -62,6 +75,8 @@ const MEASURED_WALLS_TRUST = 3;
 /** 문 기호는 가는 선이다: 원호 바로 안팎(px)에 그려진 점이 이 비율을 넘으면 문이 아니다 (칠해진 면·굵은 벽) */
 const DOOR_RIM = 3;
 const DOOR_RIM_INK_MAX = 0.3;
+/** 문을 찾아볼 벽 조각의 최소 길이 (좌석 간격의 배수) */
+const DOOR_WALL_MIN = 1;
 /** 문 기호(1/4 원)의 반지름 범위 (좌석 간격의 배수) */
 const DOOR_RADIUS_RANGE = [0.9, 4] as const;
 /** 원호 위의 점 가운데 이만큼은 그려져 있어야 문으로 본다 */
@@ -166,102 +181,221 @@ function straightLines(ink: Uint8Array, width: number, height: number, pitch: nu
   return lines.sort((a, b) => b.length - a.length).slice(0, LINE_COUNT_MAX);
 }
 
+/** 따라 그린 벽 조각. wide: 가로·세로 모두 큰 그림(객석 테두리)에 딸렸거나, 갈라지지 않고 길게 이어진 줄기의 조각인지 */
+interface TracedLine extends MeasuredLine { wide: boolean }
+
 /**
- * 비스듬하게 그려진 곧은 선. 휜 벽은 짧은 곧은 조각 여러 개로 나온다.
- * 모든 점이 '자기를 지나는 직선'에 표를 던져(허프 변환) 표가 가장 많은 직선부터 그 위의 이어진 구간을 선으로 뽑고, 뽑은 점은 지운다.
- * @param ink 가로·세로 선을 지운 점들. 찾은 선을 지우면서 바뀐다
+ * 그려진 선을 따라가며 벽을 뽑는다. 선을 한 점 두께의 뼈대로 깎고, 갈림길 사이의 줄기마다 꺾이는 점만 남겨 곧은 조각으로 나눈다.
+ * 한 줄기에서 나온 조각은 끝이 서로 맞물리므로 휜 벽도 끊기지 않는다. 짧은 조각으로만 된 줄기(문 기호, 글자 획)는 버린다.
  */
-function slantedLines(ink: Uint8Array, width: number, height: number, pitch: number): MeasuredLine[] {
-  let count = 0;
-  for (let at = 0; at < ink.length; at += 1) count += ink[at];
-  if (!count || count > SLANT_POINTS_MAX) return [];
-  const reach = Math.ceil(Math.hypot(width, height));
-  const bins = reach * 2 + 1;
-  const cos = new Float64Array(180);
-  const sin = new Float64Array(180);
-  for (let turn = 0; turn < 180; turn += 1) {
-    cos[turn] = Math.cos((turn * Math.PI) / 180);
-    sin[turn] = Math.sin((turn * Math.PI) / 180);
+function tracedLines(ink: Uint8Array, width: number, height: number, pitch: number): TracedLine[] {
+  const total = width * height;
+  // 가는 선은 줄인 사진에서 점점이 끊겨 보인다: 부풀려 잇는다
+  const bone = new Uint8Array(total);
+  for (let y = TRACE_JOIN + 1; y < height - TRACE_JOIN - 1; y += 1) {
+    for (let x = TRACE_JOIN + 1; x < width - TRACE_JOIN - 1; x += 1) {
+      if (!ink[y * width + x]) continue;
+      for (let dy = -TRACE_JOIN; dy <= TRACE_JOIN; dy += 1) for (let dx = -TRACE_JOIN; dx <= TRACE_JOIN; dx += 1) bone[(y + dy) * width + x + dx] = 1;
+    }
   }
-  const votes = new Int32Array(180 * bins);
-  const vote = (x: number, y: number, by: number) => {
-    for (let turn = 0; turn < 180; turn += 1) votes[turn * bins + Math.round(x * cos[turn] + y * sin[turn]) + reach] += by;
+  // 둘레 여덟 칸: 위부터 시계 방향
+  const around = [-width, -width + 1, 1, width + 1, width, width - 1, -1, -width - 1];
+  // 뼈대만 남긴다 (Guo-Hall): 연결을 끊지 않는 가장자리 점을 두 방향에서 번갈아 깎는다
+  let live: number[] = [];
+  for (let spot = 0; spot < total; spot += 1) if (bone[spot]) live.push(spot);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const pass of [0, 1]) {
+      const gone: number[] = [];
+      for (const spot of live) {
+        const [up, upRight, right, downRight, down, downLeft, left, upLeft] = around.map(step => bone[spot + step]);
+        const turns = Number(!up && (upRight || right)) + Number(!right && (downRight || down))
+          + Number(!down && (downLeft || left)) + Number(!left && (upLeft || up));
+        if (turns !== 1) continue;
+        const pairs = Math.min(
+          Number(upLeft || up) + Number(upRight || right) + Number(downRight || down) + Number(downLeft || left),
+          Number(up || upRight) + Number(right || downRight) + Number(down || downLeft) + Number(left || upLeft));
+        if (pairs < 2 || pairs > 3) continue;
+        if (pass === 0 ? !((down || downLeft || !upLeft) && left) : !((up || upRight || !downRight) && right)) gone.push(spot);
+      }
+      if (!gone.length) continue;
+      changed = true;
+      for (const spot of gone) bone[spot] = 0;
+      live = live.filter(spot => bone[spot]);
+    }
+  }
+  // 계단 모양으로 남은 모서리 점을 뺀다 (이웃 둘이 서로 붙어 있어 없어도 이어진다). 갈림길로 잘못 세지 않게
+  for (const spot of live) {
+    for (let side = 0; side < 8; side += 2) {
+      const first = bone[spot + around[side]];
+      const second = bone[spot + around[(side + 2) % 8]];
+      if (first && second && !bone[spot + around[(side + 4) % 8]] && !bone[spot + around[(side + 5) % 8]] && !bone[spot + around[(side + 6) % 8]]) {
+        bone[spot] = 0;
+        break;
+      }
+    }
+  }
+  live = live.filter(spot => bone[spot]);
+  // 이어진 그림마다 크기를 잰다
+  const wideMin = pitch * LINE_DRAWING_MIN;
+  const wide = new Uint8Array(total);
+  const seen = new Uint8Array(total);
+  for (const start of live) {
+    if (seen[start]) continue;
+    const members = [start];
+    seen[start] = 1;
+    let left = width;
+    let right = 0;
+    let top = height;
+    let bottom = 0;
+    for (let at = 0; at < members.length; at += 1) {
+      const spot = members[at];
+      const x = spot % width;
+      const y = (spot - x) / width;
+      left = Math.min(left, x); right = Math.max(right, x);
+      top = Math.min(top, y); bottom = Math.max(bottom, y);
+      for (const step of around) if (bone[spot + step] && !seen[spot + step]) { seen[spot + step] = 1; members.push(spot + step); }
+    }
+    if (right - left >= wideMin && bottom - top >= wideMin) for (const spot of members) wide[spot] = 1;
+  }
+  // 갈림길(이웃이 셋 이상)을 빼면 남는 것은 갈라지지 않는 줄기뿐이다
+  const degree = (spot: number) => around.reduce((sum, step) => sum + bone[spot + step], 0);
+  const forks = live.filter(spot => degree(spot) >= 3);
+  for (const spot of forks) bone[spot] = 0;
+  live = live.filter(spot => bone[spot]);
+  const walked = new Uint8Array(total);
+  const walk = (start: number) => {
+    const path = [start];
+    walked[start] = 1;
+    for (let spot = start; ;) {
+      const next = around.map(step => spot + step).find(other => bone[other] && !walked[other]);
+      if (next === undefined) break;
+      walked[next] = 1;
+      path.push(next);
+      spot = next;
+    }
+    return path;
   };
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (ink[y * width + x]) vote(x, y, 1);
-  const at = (x: number, y: number) => {
+  const paths: number[][] = [];
+  for (const spot of live) if (!walked[spot] && degree(spot) <= 1) paths.push(walk(spot));
+  // 끝이 없는 고리
+  for (const spot of live) if (!walked[spot]) paths.push(walk(spot));
+
+  const drawn = (x: number, y: number) => {
     const column = Math.round(x);
     const row = Math.round(y);
     return column >= 0 && row >= 0 && column < width && row < height && ink[row * width + column] === 1;
   };
+  const tolerance = Math.max(1.2, pitch * TRACE_BEND);
   const minLength = pitch * SLANT_SEATS_MIN;
-  const lines: MeasuredLine[] = [];
-  for (let tries = 0; tries < SLANT_TRIES_MAX && lines.length < LINE_COUNT_MAX; tries += 1) {
-    let top = 0;
-    for (let cell = 1; cell < votes.length; cell += 1) if (votes[cell] > votes[top]) top = cell;
-    if (votes[top] < minLength * 0.8) break;
-    const turn = Math.floor(top / bins);
-    const offset = (top % bins) - reach;
-    // 직선: 법선 (cos, sin)으로 offset만큼 떨어져 있고, (-sin, cos) 방향으로 뻗는다
-    const normalX = cos[turn];
-    const normalY = sin[turn];
-    const baseX = offset * normalX;
-    const baseY = offset * normalY;
-    const drawn = (along: number) => {
-      const x = baseX - normalY * along;
-      const y = baseY + normalX * along;
-      return at(x, y) || at(x + normalX, y + normalY) || at(x - normalX, y - normalY);
-    };
-    let from = 0;
-    let to = -1;
-    let start = NaN;
-    let last = NaN;
-    for (let along = -reach; along <= reach + LINE_GAP + 1; along += 1) {
-      if (along <= reach && drawn(along)) {
-        if (Number.isNaN(start)) start = along;
-        last = along;
-      } else if (!Number.isNaN(start) && along - last > LINE_GAP) {
-        if (last - start > to - from) { from = start; to = last; }
-        start = NaN;
+  const lines: TracedLine[] = [];
+  for (const path of paths) {
+    if (path.length < minLength * 0.7) continue;
+    const xs = path.map(spot => spot % width);
+    const ys = path.map((spot, index) => (spot - xs[index]) / width);
+    // 꺾이는 점만 남긴다 (Douglas-Peucker)
+    const keep = [0, path.length - 1];
+    const spans: [number, number][] = [[0, path.length - 1]];
+    while (spans.length) {
+      const [from, to] = spans.pop()!;
+      const dx = xs[to] - xs[from];
+      const dy = ys[to] - ys[from];
+      const reach = Math.hypot(dx, dy) || 1;
+      let far = 0;
+      let farAt = -1;
+      for (let at = from + 1; at < to; at += 1) {
+        const off = Math.abs((xs[at] - xs[from]) * dy - (ys[at] - ys[from]) * dx) / reach;
+        if (off > far) { far = off; farAt = at; }
+      }
+      if (farAt < 0 || far <= tolerance) continue;
+      keep.push(farAt);
+      spans.push([from, farAt], [farAt, to]);
+    }
+    keep.sort((a, b) => a - b);
+    const reachOf = (index: number) => Math.hypot(xs[keep[index]] - xs[keep[index - 1]], ys[keep[index]] - ys[keep[index - 1]]);
+    // 긴 조각이 하나도 없는 줄기는 벽이 아니다: 문 기호(작은 원호)와 구불구불한 기호는 짧은 조각으로만 나뉜다
+    let longest = 0;
+    for (let index = 1; index < keep.length; index += 1) longest = Math.max(longest, reachOf(index));
+    if (longest < minLength) continue;
+    for (let index = 1; index < keep.length; index += 1) {
+      const from = keep[index - 1];
+      const to = keep[index];
+      const length = reachOf(index);
+      // 벽 줄기 안의 짧은 조각(꺾인 턱)도 남겨야 벽이 끊기지 않는다.
+      // 짧은 조각이 잇달아 나오면 작게 도는 원호다: 벽 끝에서 이어지는 문 기호이니 뺀다
+      if (length < pitch * TRACE_PIECE_MIN) continue;
+      if (length < minLength && ((index > 1 && reachOf(index - 1) < minLength) || (index < keep.length - 1 && reachOf(index + 1) < minLength))) continue;
+      const dx = (xs[to] - xs[from]) / length;
+      const dy = (ys[to] - ys[from]) / length;
+      // 두께와 가운데: 조각에 수직으로 그려진 점을 센다
+      const widths: number[] = [];
+      const middles: number[] = [];
+      for (let sample = 1; sample <= 9; sample += 1) {
+        const x = xs[from] + (dx * length * sample) / 10;
+        const y = ys[from] + (dy * length * sample) / 10;
+        let count = 0;
+        let sum = 0;
+        for (let across = -Math.ceil(pitch); across <= Math.ceil(pitch); across += 1) {
+          if (!drawn(x - dy * across, y + dx * across)) continue;
+          // 조각에서 떨어진 다른 선은 세지 않는다
+          if (Math.abs(across) > 2 && !drawn(x - dy * (across - Math.sign(across)), y + dx * (across - Math.sign(across)))) continue;
+          count += 1;
+          sum += across;
+        }
+        if (!count) continue;
+        widths.push(count);
+        middles.push(sum / count);
+      }
+      if (!widths.length) continue;
+      const thick = middleOf(widths);
+      if (thick > pitch * LINE_THICK_MAX) continue;
+      const middle = middleOf(middles);
+      let angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+      angle = ((angle % 180) + 180) % 180;
+      // 거의 가로·세로인 조각은 반듯하게 둔다
+      for (const flat of [0, 90, 180]) if (Math.abs(angle - flat) <= TRACE_SNAP) angle = flat % 180;
+      lines.push({
+        x: (xs[from] + xs[to]) / 2 - dy * middle, y: (ys[from] + ys[to]) / 2 + dx * middle,
+        length: length + 1, thick, angle, wide: wide[path[from]] === 1 || path.length >= wideMin,
+      });
+    }
+  }
+  // 한 줄로 놓인 조각 사이가 그려져 있으면 잇는다
+  for (let joined = true; joined;) {
+    joined = false;
+    for (let first = 0; first < lines.length && !joined; first += 1) {
+      for (let second = first + 1; second < lines.length && !joined; second += 1) {
+        const a = lines[first];
+        const b = lines[second];
+        if (Math.abs((((a.angle - b.angle) % 180) + 270) % 180 - 90) > 3) continue;
+        const angle = (a.angle * Math.PI) / 180;
+        const dx = Math.cos(angle);
+        const dy = Math.sin(angle);
+        const along = (b.x - a.x) * dx + (b.y - a.y) * dy;
+        const across = -(b.x - a.x) * dy + (b.y - a.y) * dx;
+        const gap = Math.abs(along) - (a.length + b.length) / 2;
+        if (Math.abs(across) > Math.max(a.thick, b.thick) / 2 + 1 || gap <= 0 || gap > pitch * TRACE_GAP_MAX) continue;
+        const way = Math.sign(along);
+        let inked = 0;
+        const steps = Math.max(1, Math.round(gap));
+        for (let step = 0; step <= steps; step += 1) {
+          const far = way * (a.length / 2 + (gap * step) / steps);
+          const lift = (across * step) / steps;
+          if (drawn(a.x + dx * far - dy * lift, a.y + dy * far + dx * lift)) inked += 1;
+        }
+        if (inked / (steps + 1) < TRACE_GAP_INK) continue;
+        const from = Math.min(-a.length / 2, along - b.length / 2);
+        const to = Math.max(a.length / 2, along + b.length / 2);
+        const middle = (from + to) / 2;
+        const lift = (across * b.length) / (a.length + b.length);
+        lines[first] = {
+          x: a.x + dx * middle - dy * lift, y: a.y + dy * middle + dx * lift, length: to - from,
+          thick: a.length >= b.length ? a.thick : b.thick, angle: a.length >= b.length ? a.angle : b.angle, wide: a.wide || b.wide,
+        };
+        lines.splice(second, 1);
+        joined = true;
       }
     }
-    if (to - from + 1 < minLength) {
-      votes[top] = 0;
-      continue;
-    }
-    // 두께와 선의 가운데
-    const widths: number[] = [];
-    const middles: number[] = [];
-    for (let sample = 1; sample <= 9; sample += 1) {
-      const along = from + ((to - from) * sample) / 10;
-      const x = baseX - normalY * along;
-      const y = baseY + normalX * along;
-      let up = 0;
-      let down = 0;
-      while (up < pitch && at(x + normalX * (up + 1), y + normalY * (up + 1))) up += 1;
-      while (down < pitch && at(x - normalX * (down + 1), y - normalY * (down + 1))) down += 1;
-      widths.push(up + down + 1);
-      middles.push((up - down) / 2);
-    }
-    const thick = middleOf(widths);
-    const middle = middleOf(middles);
-    // 뽑은 선의 점은 지우고 표도 거둔다 (같은 선을 다시 뽑지 않게)
-    const half = Math.ceil(thick / 2) + 1.5;
-    for (let along = from - 1; along <= to + 1; along += 0.5) {
-      for (let across = middle - half; across <= middle + half; across += 0.5) {
-        const column = Math.round(baseX - normalY * along + normalX * across);
-        const row = Math.round(baseY + normalX * along + normalY * across);
-        if (column < 0 || row < 0 || column >= width || row >= height || !ink[row * width + column]) continue;
-        ink[row * width + column] = 0;
-        vote(column, row, -1);
-      }
-    }
-    votes[top] = 0;
-    if (thick > pitch * LINE_THICK_MAX) continue;
-    const center = (from + to) / 2;
-    lines.push({
-      x: baseX - normalY * center + normalX * middle, y: baseY + normalX * center + normalY * middle,
-      length: to - from + 1, thick, angle: turn + 90,
-    });
   }
   return lines;
 }
@@ -287,11 +421,82 @@ export function measureFacilities(scan: SeatScan, facilities: readonly Facility[
     venue.left = Math.min(venue.left, seat.x * shrink); venue.right = Math.max(venue.right, seat.x * shrink);
     venue.top = Math.min(venue.top, seat.y * shrink); venue.bottom = Math.max(venue.bottom, seat.y * shrink);
   }
+  // 좌석 가운데 둘레(half)를 지우고, 남은 그림 가운데 좌석 모서리가 닿는 범위(reach) 안에만 있는 덩어리를 지운다
+  // (붙어 있는 좌석들의 테두리가 그물처럼 남은 것). 범위 밖으로 이어진 그림은 좌석 옆을 지나는 벽이라 그대로 둔다
+  const reach = Math.ceil(Math.min(scan.side, scan.pitch) * shrink * SEAT_CORNER_SHARE);
+  const zone = new Uint8Array(width * height);
   for (const seat of scan.seats) {
     const seatX = Math.round(seat.x * shrink);
     const seatY = Math.round(seat.y * shrink);
-    for (let y = Math.max(0, seatY - half); y <= Math.min(height - 1, seatY + half); y += 1) {
-      for (let x = Math.max(0, seatX - half); x <= Math.min(width - 1, seatX + half); x += 1) ink[y * width + x] = 0;
+    for (let y = Math.max(0, seatY - reach); y <= Math.min(height - 1, seatY + reach); y += 1) {
+      for (let x = Math.max(0, seatX - reach); x <= Math.min(width - 1, seatX + reach); x += 1) {
+        const far = (x - seatX) ** 2 + (y - seatY) ** 2;
+        if (far > reach * reach) continue;
+        zone[y * width + x] = 1;
+        if (far <= half * half) ink[y * width + x] = 0;
+      }
+    }
+  }
+  const sorted = new Uint8Array(width * height);
+  for (let start = 0; start < ink.length; start += 1) {
+    if (!ink[start] || !zone[start] || sorted[start]) continue;
+    const piece = [start];
+    sorted[start] = 1;
+    let inside = true;
+    for (let at = 0; at < piece.length; at += 1) {
+      const spotX = piece[at] % width;
+      const spotY = (piece[at] - spotX) / width;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nextX = spotX + dx;
+          const nextY = spotY + dy;
+          if (nextX < 0 || nextY < 0 || nextX >= width || nextY >= height) continue;
+          const next = nextY * width + nextX;
+          if (!ink[next] || sorted[next]) continue;
+          if (!zone[next]) inside = false;
+          sorted[next] = 1;
+          piece.push(next);
+        }
+      }
+    }
+    if (inside) for (const spot of piece) ink[spot] = 0;
+  }
+  // 지우고 남은 좌석 모서리 자국을 지운다: 좌석 가까이에 있는 아주 작은 조각. 벽은 길게 이어져 있어 남는다
+  const speck = Math.max(2, Math.round(pitch * SEAT_SPECK_MAX));
+  const checked = new Uint8Array(width * height);
+  const ring = half + speck;
+  for (const seat of scan.seats) {
+    const seatX = Math.round(seat.x * shrink);
+    const seatY = Math.round(seat.y * shrink);
+    for (let y = Math.max(0, seatY - ring); y <= Math.min(height - 1, seatY + ring); y += 1) {
+      for (let x = Math.max(0, seatX - ring); x <= Math.min(width - 1, seatX + ring); x += 1) {
+        const start = y * width + x;
+        if (!ink[start] || checked[start]) continue;
+        const piece = [start];
+        checked[start] = 1;
+        let left = x;
+        let right = x;
+        let top = y;
+        let bottom = y;
+        let small = true;
+        for (let at = 0; at < piece.length && small; at += 1) {
+          const spotX = piece[at] % width;
+          const spotY = (piece[at] - spotX) / width;
+          left = Math.min(left, spotX); right = Math.max(right, spotX);
+          top = Math.min(top, spotY); bottom = Math.max(bottom, spotY);
+          if (right - left > speck || bottom - top > speck) small = false;
+          for (let dy = -1; dy <= 1; dy += 1) {
+            for (let dx = -1; dx <= 1; dx += 1) {
+              const nextX = spotX + dx;
+              const nextY = spotY + dy;
+              if (nextX < 0 || nextY < 0 || nextX >= width || nextY >= height) continue;
+              const next = nextY * width + nextX;
+              if (ink[next] && !checked[next]) { checked[next] = 1; piece.push(next); }
+            }
+          }
+        }
+        if (small) for (const spot of piece) ink[spot] = 0;
+      }
     }
   }
   const drawing = ink.slice();
@@ -372,8 +577,44 @@ export function measureFacilities(scan: SeatScan, facilities: readonly Facility[
         if (!piece.open && (!best || piece.right - piece.left > best.right - best.left)) best = piece;
       }
     }
+    const wideEnough = best !== null && best.right - best.left >= (stageArea.right - stageArea.left) * STAGE_SPAN_MIN;
+    // 원형 무대: 그림의 위·아래 테두리가 그림에 꽉 차는 원(타원)을 따라간다
+    let isRound = false;
+    if (best && wideEnough) {
+      const highest = new Map<number, number>();
+      const deepest = new Map<number, number>();
+      for (const spot of best.points) {
+        const x = spot % width;
+        const y = (spot - x) / width;
+        highest.set(x, Math.min(highest.get(x) ?? height, y));
+        deepest.set(x, Math.max(deepest.get(x) ?? 0, y));
+      }
+      const halfWide = (best.right - best.left) / 2;
+      const halfTall = (best.bottom - best.top) / 2;
+      const midX = (best.left + best.right) / 2;
+      const midY = (best.top + best.bottom) / 2;
+      let off = 0;
+      let seen = 0;
+      for (const [x, y] of highest) {
+        const across = (x - midX) / halfWide;
+        if (Math.abs(across) > 0.9) continue;
+        const reach = halfTall * Math.sqrt(1 - across * across);
+        off += Math.abs(y - (midY - reach)) + Math.abs((deepest.get(x) ?? y) - (midY + reach));
+        seen += 2;
+      }
+      isRound = halfTall > pitch && seen > 0 && off / seen <= halfTall * 2 * STAGE_ROUND_FIT;
+      if (isRound) {
+        stageInk = new Uint8Array(width * height);
+        for (const spot of best.points) stageInk[spot] = 1;
+        measuredStage = {
+          ...stage, curve: 0, round: true,
+          left: best.left / shrink / image.width, right: (best.right + 1) / shrink / image.width,
+          top: best.top / shrink / image.height, bottom: (best.bottom + 1) / shrink / image.height,
+        };
+      }
+    }
     const seatsBelow = best !== null && (venue.top + venue.bottom) / 2 > best.bottom;
-    if (best && seatsBelow && best.right - best.left >= (stageArea.right - stageArea.left) * STAGE_SPAN_MIN) {
+    if (best && !isRound && seatsBelow && best.right - best.left >= (stageArea.right - stageArea.left) * STAGE_SPAN_MIN) {
       const span = best.right - best.left;
       const lowest = new Map<number, number>();
       for (const spot of best.points) {
@@ -570,16 +811,9 @@ export function measureFacilities(scan: SeatScan, facilities: readonly Facility[
     });
   });
 
-  // ---------- 사진에 그려진 선: 가로·세로 선, 그다음 비스듬한 선 ----------
+  // ---------- 사진에 그려진 선을 따라 그린다 ----------
+  // 가로·세로로 긴 선은 떠 있는 네모(제목·범례·표)를 찾는 데만 쓴다
   const upright = straightLines(ink, width, height, pitch);
-  const rest = ink.slice();
-  for (const line of upright) {
-    const [x1, y1, x2, y2] = ends(line);
-    const pad = Math.ceil(line.thick / 2) + 1;
-    for (let y = Math.max(0, Math.floor(Math.min(y1, y2)) - pad); y <= Math.min(height - 1, Math.ceil(Math.max(y1, y2)) + pad); y += 1) {
-      for (let x = Math.max(0, Math.floor(Math.min(x1, x2)) - pad); x <= Math.min(width - 1, Math.ceil(Math.max(x1, x2)) + pad); x += 1) rest[y * width + x] = 0;
-    }
-  }
   // 떠 있는 네모(제목·범례·표)의 테두리와 그 안의 선은 벽이 아니다
   const labelBoxes = upright.filter(line => line.angle === 0).map(labelBoxOf).filter(box => box !== null);
   const reachBox = pitch * 0.5;
@@ -589,43 +823,10 @@ export function measureFacilities(scan: SeatScan, facilities: readonly Facility[
       x >= box.left - reachBox && x <= box.right + reachBox && y >= box.top - reachBox && y <= box.bottom + reachBox));
   };
   for (let index = walls.length - 1; index >= 0; index -= 1) if (inLabelBox(walls[index]) || inStage(walls[index])) walls.splice(index, 1);
-  const found = [...upright, ...slantedLines(rest, width, height, pitch)]
-    .filter(line => inVenue(line) && !crowded(line) && !amongSeats(line) && !inLabelBox(line) && !inStage(line));
-  // 짧은 선은 큰 그림(객석 테두리)에 이어져 있을 때만 벽이다. 글자·기호의 획은 작은 그림에 딸려 있다
-  const reachWide = pitch * LINE_DRAWING_MIN;
-  const inWideDrawing = (line: MeasuredLine) => {
-    let seed = -1;
-    for (let dy = -3; dy <= 3 && seed < 0; dy += 1) {
-      for (let dx = -3; dx <= 3 && seed < 0; dx += 1) if (at(line.x + dx, line.y + dy)) seed = Math.round(line.y + dy) * width + Math.round(line.x + dx);
-    }
-    if (seed < 0) return false;
-    const seen = new Set<number>([seed]);
-    const stack = [seed];
-    let left = width;
-    let right = 0;
-    let top = height;
-    let bottom = 0;
-    while (stack.length) {
-      const spot = stack.pop()!;
-      const x = spot % width;
-      const y = (spot - x) / width;
-      left = Math.min(left, x); right = Math.max(right, x);
-      top = Math.min(top, y); bottom = Math.max(bottom, y);
-      if (right - left >= reachWide && bottom - top >= reachWide) return true;
-      // 가는 선은 줄인 사진에서 한 점씩 끊겨 보이므로 한 점 건너까지 이어진 것으로 본다
-      for (let dy = -2; dy <= 2; dy += 1) {
-        for (let dx = -2; dx <= 2; dx += 1) {
-          const nextX = x + dx;
-          const nextY = y + dy;
-          if (nextX < 0 || nextY < 0 || nextX >= width || nextY >= height) continue;
-          const next = nextY * width + nextX;
-          if (ink[next] && !seen.has(next)) { seen.add(next); stack.push(next); }
-        }
-      }
-    }
-    return false;
-  };
-  const measured = found.filter(line => line.length >= pitch * LINE_SEATS_MIN || inWideDrawing(line));
+  // 짧은 조각은 큰 그림(객석 테두리)에 딸려 있을 때만 벽이다. 글자·기호의 획은 작은 그림에 딸려 있다
+  const measured = tracedLines(ink, width, height, pitch)
+    .filter(line => (line.length >= pitch * LINE_SEATS_MIN || line.wide)
+      && inVenue(line) && !crowded(line) && !amongSeats(line) && !inLabelBox(line) && !inStage(line));
   // AI가 적은 벽과 같은 선이면 잰 선으로 바꾼다
   const replaced = new Set<number>();
   for (const line of measured) {
@@ -650,6 +851,8 @@ export function measureFacilities(scan: SeatScan, facilities: readonly Facility[
   const ARC_FROM = (18 * Math.PI) / 180;
   const ARC_TO = (80 * Math.PI) / 180;
   for (const wall of kept) {
+    // 꺾인 턱 같은 짧은 조각에서는 문을 찾지 않는다 (모서리를 문 기호로 잘못 본다)
+    if (wall.length < pitch * DOOR_WALL_MIN) continue;
     const angle = (wall.angle * Math.PI) / 180;
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);

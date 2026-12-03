@@ -97,6 +97,8 @@ interface Props {
   onApply(draft: SeatMapDraft): void;
 }
 
+/** 사진에서 엉뚱하게 잡히기 쉬운 시설: 벽과 문 */
+const STRUCTURE_TYPES: readonly string[] = ['WALL', 'ENTRANCE', 'EXIT'];
 const sectionTitle = (section: AnalysisSection) => [section.floor, section.name].filter(Boolean).join(' ') || '구역';
 const seatsOf = (rowSeats: readonly number[]) => rowSeats.reduce((sum, n) => sum + n, 0);
 /** 전체를 살펴보는 동안 포인터가 도는 자리 (사진 비율) */
@@ -111,6 +113,8 @@ export function AiImportDialog({ onClose, onApply }: Props) {
   const [phase, setPhase] = useState<Phase>({ step: 'pick' });
   const [progress, setProgress] = useState<Progress | null>(null);
   const [fileMessage, setFileMessage] = useState('');
+  /** 벽·문은 빼고 좌석·무대만 가져올지 (사진에서 벽이 엉뚱하게 잡혔을 때) */
+  const [skipStructure, setSkipStructure] = useState(false);
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -119,8 +123,17 @@ export function AiImportDialog({ onClose, onApply }: Props) {
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
+  const isStructure = (type: string) => STRUCTURE_TYPES.includes(type);
+  const wallCount = phase.step === 'done' ? phase.analysis.facilities.filter(facility => facility.type === 'WALL').length : 0;
+  const structureCount = phase.step === 'done' ? phase.analysis.facilities.filter(facility => isStructure(facility.type)).length : 0;
+  /** 적용할 초안. 벽·문을 빼기로 했으면 그것 없이 배치를 다시 만든다 (벽이 차지하던 빈 칸도 함께 없어진다) */
+  const applied = (analysis: SeatMapAnalysis, draft: SeatMapDraft) => (skipStructure
+    ? fromAnalysis({ ...analysis, facilities: analysis.facilities.filter(facility => !isStructure(facility.type)) }, size)
+    : draft);
+
   function pick(next: File | undefined) {
     setPhase({ step: 'pick' });
+    setSkipStructure(false);
     setProgress(null);
     if (!next) return;
     if (!PICKABLE_TYPES.includes(next.type)) {
@@ -413,6 +426,12 @@ export function AiImportDialog({ onClose, onApply }: Props) {
                     구역 {phase.draft!.sections.length}개 · 좌석 {result.seats.length.toLocaleString('ko-KR')}석
                     {standing > 0 && ` · 스탠딩 ${standing}곳`}
                   </p>
+                  {structureCount > 0 && (
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={skipStructure} onChange={e => setSkipStructure(e.target.checked)} />
+                      <span>벽·문은 빼고 가져오기 (벽 {wallCount}개 · 문 {structureCount - wallCount}개)</span>
+                    </label>
+                  )}
                   <p className="text-xs text-stone-600">적용하면 지금 배치가 바뀌어요. 되돌리기로 돌아올 수 있어요. 등급 가격은 직접 넣어 주세요.</p>
                 </>
               ) : (
@@ -427,7 +446,7 @@ export function AiImportDialog({ onClose, onApply }: Props) {
             ? <button type="button" onClick={() => request.current?.abort()} className={ghostButton}>분석 취소</button>
             : <button type="button" onClick={close} className={ghostButton}>닫기</button>}
           {phase.step === 'done' && phase.draft
-            ? <button type="button" className={primaryButton} onClick={() => { onApply(phase.draft!); dialog.current?.close(); }}>편집기에 적용</button>
+            ? <button type="button" className={primaryButton} onClick={() => { onApply(applied(phase.analysis, phase.draft!)); dialog.current?.close(); }}>편집기에 적용</button>
             : <button type="button" disabled={!file || loading} onClick={() => void analyze()} className={primaryButton}>
               {phase.step === 'error' ? '다시 시도' : '분석 시작'}
             </button>}
