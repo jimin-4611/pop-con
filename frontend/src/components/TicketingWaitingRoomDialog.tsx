@@ -69,7 +69,12 @@ export function TicketingWaitingRoomDialog({ ticketingId, title, onClose, onAdmi
             const rank = result.rank;
             setInitialRank(current => current === undefined ? rank : Math.max(current, rank));
           }
-          return result.pollAfterSeconds * 1000;
+          const delayMs = result.pollAfterSeconds * 1000;
+          if (delayMs <= 5_000) return delayMs;
+
+          // 조회 시점이 겹치지 않도록 긴 간격만 ±10%(최대 2초) 범위에서 분산한다.
+          const jitterMs = Math.min(delayMs * 0.1, 2_000);
+          return Math.round(delayMs + (Math.random() * 2 - 1) * jitterMs);
         } catch (cause) {
           // 제한 시간으로 끊긴 요청은 잠시 뒤 다시 보낸다
           if (stopped || signal.aborted) return undefined;
@@ -126,7 +131,7 @@ export function TicketingWaitingRoomDialog({ ticketingId, title, onClose, onAdmi
               <div className="mt-4 space-y-2">
                 <div className="flex flex-wrap justify-between gap-1 text-xs font-medium text-stone-600">
                   <span>{rank === 0 ? '곧 입장해요' : `현재 ${(rank + 1).toLocaleString('ko-KR')}번째`}</span>
-                  <span>{status?.pollAfterSeconds}초마다 자동 갱신</span>
+                  <span>약 {status?.pollAfterSeconds}초마다 자동 갱신</span>
                 </div>
                 <div role="progressbar" aria-label="대기 진행" aria-valuenow={progress}
                   className="h-2 overflow-hidden rounded-full bg-stone-100">
