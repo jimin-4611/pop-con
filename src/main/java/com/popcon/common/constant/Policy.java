@@ -145,6 +145,8 @@ public final class Policy {
     /** [T-18] 서버가 여유로울 때 조절마다 더하는 속도 (명/초), 과부하일 때 곱하는 비율 */
     public static final int ADMISSION_RATE_STEP = 4;
     public static final double ADMISSION_RATE_DECREASE = 0.5;
+    /** [T-18] 속도를 낮춘 뒤 이 시간(밀리초) 동안은 다시 낮추지 않는다. 측정 구간에 남은 같은 느린 응답으로 연달아 깎지 않게 한다 */
+    public static final long ADMISSION_DECREASE_COOLDOWN_MILLIS = 5_000;
     /** [T-18] 입장 속도 조절 주기 (밀리초). 조절은 서버 여러 대 중 한 대만 한다 */
     public static final long ADMISSION_CONTROL_INTERVAL_MILLIS = 2_000;
     /** [T-18] 줄 선 사람이 없는 상태가 이 시간(초) 이어지면 입장 속도를 시작값으로 되돌린다 (다음 오픈 몰림 대비) */
@@ -153,7 +155,7 @@ public final class Policy {
     /** [T-18] 서버 부하 측정: 예매 API 응답 시간을 모으는 구간 (초), p95를 믿을 최소 요청 수 */
     public static final int SERVER_LOAD_WINDOW_SECONDS = 5;
     public static final int SERVER_LOAD_MIN_REQUESTS = 20;
-    /** [T-18] 서버 한 대라도 이 값을 넘으면 과부하: 예매 API p95 (밀리초), DB 커넥션 대기 스레드 수, CPU 사용률 */
+    /** [T-18] 서버가 이 값을 넘으면 과부하: 예매 API p95 (밀리초), DB 커넥션 대기 스레드 수, CPU 사용률. 절반 이상이 과부하일 때 속도를 낮춘다 */
     public static final long SERVER_LOAD_OVERLOAD_P95_MILLIS = 800;
     public static final int SERVER_LOAD_OVERLOAD_DB_WAITING = 5;
     public static final double SERVER_LOAD_OVERLOAD_CPU = 0.90;

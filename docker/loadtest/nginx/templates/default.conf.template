@@ -66,7 +66,8 @@ server {
     # Spring에는 항상 gzip 응답을 요청한다 → 캐시에 압축본 하나만 저장, 내보낼 때 다시 압축하지 않음
     proxy_set_header Accept-Encoding "gzip";
     gunzip on;
-    proxy_connect_timeout 3s;
+    # 꺼진 Spring으로 간 요청은 연결을 이 시간만 기다리고 다른 Spring으로 넘긴다. 같은 네트워크라 정상 연결은 수 ms다
+    proxy_connect_timeout 1s;
     proxy_read_timeout 30s;
 
     # 어느 Spring이 처리했는지 확인용 (예: 172.20.0.5:8080)

@@ -82,9 +82,10 @@ public class AdmissionRateService {
         long lastDemandAt = demand ? now : previous == null ? 0 : previous.lastDemandAt();
         List<ServerLoad> loads = repository.recentLoads(now, REPORT_TTL);
 
-        Decision decision = AdmissionRatePolicy.next(currentRate, loads, demand, now - lastDemandAt);
+        long lastDecreaseAt = previous == null ? 0 : previous.lastDecreaseAt();
+        Decision decision = AdmissionRatePolicy.next(currentRate, loads, demand, now - lastDemandAt, now - lastDecreaseAt);
         RateState next = new RateState(decision.rate(), decision.verdict().name(), decision.reason(),
-                rooms, now, lastDemandAt);
+                rooms, now, lastDemandAt, decision.rate() < currentRate ? now : lastDecreaseAt);
         repository.saveRate(next);
         cache(next, now);
         if (previous == null || previous.rate() != next.rate()) {

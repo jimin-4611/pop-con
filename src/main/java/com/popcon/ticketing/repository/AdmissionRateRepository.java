@@ -29,8 +29,9 @@ public class AdmissionRateRepository {
         this.redis = redis;
     }
 
-    /** 조절 결과. rooms: 지금 줄 선 사람이 있는 회차 수 (입장 속도를 나눠 쓴다) */
-    public record RateState(int rate, String verdict, String reason, int rooms, long updatedAt, long lastDemandAt) {}
+    /** 조절 결과. rooms: 지금 줄 선 사람이 있는 회차 수 (입장 속도를 나눠 쓴다). lastDecreaseAt: 마지막으로 속도를 낮춘 시각 */
+    public record RateState(int rate, String verdict, String reason, int rooms, long updatedAt, long lastDemandAt,
+                            long lastDecreaseAt) {}
 
     public void publish(ServerLoad load, Duration ttl) {
         String key = LOAD_PREFIX + load.instanceId();
@@ -69,7 +70,8 @@ public class AdmissionRateRepository {
         Map<Object, Object> f = redis.opsForHash().entries(RATE);
         if (f.isEmpty()) return null;
         return new RateState((int) longOf(f, "rate"), String.valueOf(f.get("verdict")), String.valueOf(f.get("reason")),
-                (int) longOf(f, "rooms"), longOf(f, "updatedAt"), longOf(f, "lastDemandAt"));
+                (int) longOf(f, "rooms"), longOf(f, "updatedAt"), longOf(f, "lastDemandAt"),
+                longOf(f, "lastDecreaseAt"));
     }
 
     public void saveRate(RateState state) {
@@ -79,7 +81,8 @@ public class AdmissionRateRepository {
                 "reason", state.reason(),
                 "rooms", Integer.toString(state.rooms()),
                 "updatedAt", Long.toString(state.updatedAt()),
-                "lastDemandAt", Long.toString(state.lastDemandAt())));
+                "lastDemandAt", Long.toString(state.lastDemandAt()),
+                "lastDecreaseAt", Long.toString(state.lastDecreaseAt())));
     }
 
     /** 이번 조절 주기를 맡을 서버 한 대를 고른다. 주기보다 조금 짧게 잡아 다음 주기에는 다시 경쟁한다 */

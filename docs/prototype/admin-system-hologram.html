@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POP-CON · 시스템 홀로그램 (시안)</title>
+<style>
+  :root {
+    --holo: #3ff0ff; --holo-dim: rgba(63, 240, 255, .35); --holo-faint: rgba(63, 240, 255, .12);
+    --slow: #ffc94d; --down: #ff3d71; --bg: #02060d;
+    --mono: "Consolas", "D2Coding", "Malgun Gothic", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: radial-gradient(ellipse at 50% 70%, #062033 0%, #03101c 45%, var(--bg) 80%);
+    color: var(--holo); font-family: var(--mono); overflow-x: hidden; min-height: 100vh;
+  }
+  body::after {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 50;
+    background: repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0, 0, 0, .28) 3px 3px);
+  }
+  body::before {
+    content: ""; position: fixed; left: 0; right: 0; height: 140px; top: -140px; pointer-events: none; z-index: 51;
+    background: linear-gradient(to bottom, transparent, rgba(63, 240, 255, .06), transparent);
+    animation: sweep 7s linear infinite;
+  }
+  @keyframes sweep { to { top: 100%; } }
+
+  .wrap { position: relative; max-width: 1280px; margin: 0 auto; padding: 18px 18px 30px; display: grid;
+    grid-template-columns: 260px 1fr 300px; grid-template-rows: auto 1fr auto; gap: 16px; min-height: 100vh; }
+
+  header { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--holo-dim); padding-bottom: 12px; }
+  .title { display: flex; align-items: center; gap: 14px; }
+  .sigil { width: 38px; height: 38px; border: 1.5px solid var(--holo); transform: rotate(45deg); display: grid; place-items: center;
+    box-shadow: 0 0 14px var(--holo-dim), inset 0 0 10px var(--holo-faint); animation: spin 12s linear infinite; }
+  .sigil i { width: 12px; height: 12px; background: var(--holo); box-shadow: 0 0 12px var(--holo); }
+  @keyframes spin { to { transform: rotate(405deg); } }
+  h1 { margin: 0; font-size: 18px; letter-spacing: .18em; font-weight: 700; text-shadow: 0 0 10px var(--holo-dim); }
+  .sub { font-size: 11px; letter-spacing: .12em; color: rgba(63, 240, 255, .6); margin-top: 3px; }
+  .hud-right { display: flex; align-items: center; gap: 10px; font-size: 12px; flex-wrap: wrap; }
+  .clock { font-size: 20px; letter-spacing: .1em; text-shadow: 0 0 10px var(--holo-dim); }
+  .tag { font-size: 10.5px; letter-spacing: .14em; padding: 3px 8px; border: 1px solid var(--slow); color: var(--slow); }
+  button.hbtn { font: inherit; font-size: 11.5px; letter-spacing: .1em; color: var(--holo); background: rgba(63, 240, 255, .06);
+    border: 1px solid var(--holo-dim); padding: 7px 12px; cursor: pointer; clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+  button.hbtn:hover { background: rgba(63, 240, 255, .16); box-shadow: 0 0 14px var(--holo-dim); }
+  button.hbtn.primary { background: rgba(63, 240, 255, .18); border-color: var(--holo); }
+  button.hbtn:disabled { opacity: .4; cursor: default; }
+
+  .panel { position: relative; border: 1px solid var(--holo-dim); background: rgba(8, 40, 60, .22); backdrop-filter: blur(2px);
+    padding: 14px; box-shadow: inset 0 0 30px rgba(63, 240, 255, .05); }
+  .panel::before, .panel::after { content: ""; position: absolute; width: 14px; height: 14px; border: 2px solid var(--holo); }
+  .panel::before { top: -2px; left: -2px; border-right: 0; border-bottom: 0; }
+  .panel::after { bottom: -2px; right: -2px; border-left: 0; border-top: 0; }
+  .panel h2 { margin: 0 0 12px; font-size: 11px; letter-spacing: .22em; font-weight: 700; color: rgba(63, 240, 255, .75); display: flex; justify-content: space-between; }
+  aside { display: flex; flex-direction: column; gap: 16px; }
+
+  .ring-wrap { display: flex; align-items: center; gap: 14px; }
+  .ring { width: 96px; height: 96px; flex-shrink: 0; }
+  .ring .big { font-size: 22px; font-weight: 700; }
+  .overall { font-size: 13px; line-height: 1.5; }
+  .overall b { display: block; font-size: 15px; letter-spacing: .06em; }
+
+  .nlist { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+  .nlist li { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; padding: 7px 4px;
+    border-bottom: 1px dashed rgba(63, 240, 255, .15); cursor: pointer; }
+  .nlist li:hover { background: rgba(63, 240, 255, .07); }
+  .nlist .d { width: 8px; height: 8px; border-radius: 50%; }
+  .nlist .lat { font-size: 11px; opacity: .8; }
+  .hint { font-size: 10.5px; opacity: .55; margin-top: 8px; letter-spacing: .04em; }
+
+  .links { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  .links td { padding: 6px 3px; border-bottom: 1px dashed rgba(63, 240, 255, .14); white-space: nowrap; }
+  .links td.k { opacity: .65; font-size: 10.5px; }
+  .bar { height: 4px; background: rgba(63, 240, 255, .12); position: relative; width: 60px; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; }
+
+  .impact { font-size: 12px; line-height: 1.6; }
+  .impact .item { border-left: 2px solid; padding: 4px 0 4px 9px; margin-bottom: 8px; }
+  .impact .none { opacity: .6; }
+
+  /* 중앙 홀로그램 무대 */
+  .stage { position: relative; perspective: 1100px; min-height: 540px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .floor { position: absolute; left: -30%; right: -30%; bottom: -120px; height: 380px; transform: rotateX(76deg); transform-origin: bottom;
+    background-image: linear-gradient(rgba(63, 240, 255, .28) 1px, transparent 1px), linear-gradient(90deg, rgba(63, 240, 255, .28) 1px, transparent 1px);
+    background-size: 46px 46px; animation: floor 4s linear infinite;
+    mask-image: radial-gradient(ellipse at 50% 100%, #000 25%, transparent 70%); -webkit-mask-image: radial-gradient(ellipse at 50% 100%, #000 25%, transparent 70%); }
+  @keyframes floor { to { background-position: 0 46px, 0 0; } }
+  .projector { position: absolute; bottom: 16px; left: 50%; width: 150px; height: 18px; transform: translateX(-50%);
+    border: 1px solid var(--holo); border-radius: 50%; box-shadow: 0 0 24px var(--holo), inset 0 0 14px var(--holo); }
+  .beam { position: absolute; bottom: 26px; left: 50%; width: 92%; height: 82%; transform: translateX(-50%);
+    clip-path: polygon(44% 100%, 56% 100%, 100% 0, 0 0);
+    background: linear-gradient(to top, rgba(63, 240, 255, .22), rgba(63, 240, 255, .02) 85%); animation: beam 3s ease-in-out infinite; }
+  @keyframes beam { 50% { opacity: .65; } }
+  .holo { position: relative; width: 100%; max-width: 780px; transform: rotateX(18deg) translateY(-24px); transform-style: preserve-3d;
+    animation: hover 6s ease-in-out infinite; filter: drop-shadow(0 0 6px rgba(63, 240, 255, .45)); }
+  @keyframes hover { 50% { transform: rotateX(18deg) translateY(-34px); } }
+  .holo svg { width: 100%; height: auto; display: block; animation: flicker 5s infinite; }
+  @keyframes flicker { 0%, 96%, 100% { opacity: 1; } 97% { opacity: .55; } 98% { opacity: .95; } 99% { opacity: .7; } }
+
+  .node rect { fill: rgba(63, 240, 255, .07); stroke-width: 1.4; }
+  .node { cursor: pointer; }
+  .node:hover rect { fill: rgba(63, 240, 255, .18); }
+  .node text { font-family: var(--mono); }
+  .node .nm { font-size: 14px; font-weight: 700; letter-spacing: .05em; }
+  .node .lt { font-size: 11px; opacity: .8; }
+  .node.down { animation: glitch 1.2s steps(2) infinite; }
+  @keyframes glitch { 0%, 70%, 100% { transform: translate(0, 0); opacity: 1; } 75% { transform: translate(3px, 0); opacity: .55; } 85% { transform: translate(-2px, 0); opacity: .85; } }
+  .edge { fill: none; stroke-width: 1.6; }
+  .edge.flow { stroke-dasharray: 2 7; animation: dash 1s linear infinite; }
+  .edge.slow { animation-duration: 3.2s; }
+  .edge.dead { stroke-dasharray: 5 6; animation: none; opacity: .75; }
+  @keyframes dash { to { stroke-dashoffset: -18; } }
+  .col-label { font-size: 10.5px; letter-spacing: .24em; fill: rgba(63, 240, 255, .55); font-family: var(--mono); }
+
+  .log-panel { grid-column: 1 / -1; }
+  .log { list-style: none; margin: 0; padding: 0; font-size: 12px; max-height: 130px; overflow-y: auto; }
+  .log li { display: grid; grid-template-columns: 74px 58px 1fr; gap: 10px; padding: 3px 0; }
+  .log .lv { letter-spacing: .1em; }
+  .cursor::after { content: "▌"; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  @media (max-width: 1080px) {
+    .wrap { grid-template-columns: 1fr; }
+    .stage { min-height: 420px; order: -1; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="title">
+      <div class="sigil"><i></i></div>
+      <div>
+        <h1>POP-CON 시스템 홀로그램</h1>
+        <div class="sub">ADMIN · SERVER LINK MONITOR · 관리자 콘솔 시안</div>
+      </div>
+    </div>
+    <div class="hud-right">
+      <span class="tag">모의 데이터</span>
+      <span class="clock" id="clock">--:--:--</span>
+      <button class="hbtn primary" id="play">▶ 결제 흐름 투사</button>
+      <button class="hbtn" id="reset">모두 정상</button>
+    </div>
+  </header>
+
+  <aside>
+    <section class="panel">
+      <h2><span>상태 요약</span><span id="scan">SCAN 0</span></h2>
+      <div class="ring-wrap">
+        <svg class="ring" viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(63,240,255,.12)" stroke-width="6"/>
+          <circle id="ring-arc" cx="50" cy="50" r="42" fill="none" stroke="#3ff0ff" stroke-width="6" stroke-linecap="butt"
+                  transform="rotate(-90 50 50)" stroke-dasharray="0 264"/>
+          <circle cx="50" cy="50" r="32" fill="none" stroke="rgba(63,240,255,.25)" stroke-width="1" stroke-dasharray="2 4"/>
+          <text x="50" y="50" text-anchor="middle" dominant-baseline="central" class="big" fill="#3ff0ff" id="ring-num" font-family="Consolas, monospace">7/7</text>
+        </svg>
+        <div class="overall" id="overall"></div>
+      </div>
+    </section>
+    <section class="panel">
+      <h2><span>구성 요소</span><span>7</span></h2>
+      <ul class="nlist" id="nlist"></ul>
+      <div class="hint">항목이나 홀로그램 노드를 누르면 정상 → 지연 → 장애 순으로 바뀝니다</div>
+    </section>
+  </aside>
+
+  <section class="stage">
+    <div class="floor"></div>
+    <div class="beam"></div>
+    <div class="projector"></div>
+    <div class="holo"><svg viewBox="0 0 760 390" id="topo" role="img" aria-label="서버 연결 홀로그램"></svg></div>
+  </section>
+
+  <aside>
+    <section class="panel">
+      <h2><span>연결 링크</span><span id="link-count"></span></h2>
+      <table class="links"><tbody id="links"></tbody></table>
+    </section>
+    <section class="panel">
+      <h2><span>장애 영향</span></h2>
+      <div class="impact" id="impact"></div>
+    </section>
+  </aside>
+
+  <section class="panel log-panel">
+    <h2><span>이벤트 스트림</span><span class="cursor">LIVE</span></h2>
+    <ul class="log" id="log"></ul>
+  </section>
+</div>
+
+<script>
+const C = { up: '#3ff0ff', slow: '#ffc94d', down: '#ff3d71' };
+const LABEL = { up: '정상', slow: '지연', down: '장애' };
+const RANK = { up: 0, slow: 1, down: 2 };
+const NODES = [
+  { id: 'browser',  name: '브라우저',   x: 40,  y: 176, w: 120, h: 48, fixed: true },
+  { id: 'spring',   name: '메인 앱',    x: 240, y: 120, w: 160, h: 48, base: [8, 25] },
+  { id: 'payment',  name: '결제 서버',  x: 240, y: 250, w: 160, h: 48, base: [6, 18] },
+  { id: 'redis',    name: 'Redis',      x: 540, y: 30,  w: 180, h: 40, base: [0, 2] },
+  { id: 'es',       name: '검색 ES',    x: 540, y: 100, w: 180, h: 40, base: [5, 30] },
+  { id: 'mysql',    name: 'MySQL',      x: 540, y: 170, w: 180, h: 40, base: [1, 6] },
+  { id: 'rabbitmq', name: 'RabbitMQ',   x: 540, y: 240, w: 180, h: 40, base: [1, 4] },
+  { id: 'mockpg',   name: '모의 PG',    x: 540, y: 310, w: 180, h: 40, base: [40, 120] },
+];
+const EDGES = [
+  { id: 'b-s',  from: 'browser', to: 'spring',   d: 'M160,200 C200,200 200,144 240,144', proto: 'HTTP·SSE' },
+  { id: 's-p',  from: 'spring',  to: 'payment',  d: 'M320,168 L320,250',                 proto: 'REST' },
+  { id: 's-r',  from: 'spring',  to: 'redis',    d: 'M400,134 C470,134 470,50 540,50',   proto: 'RESP' },
+  { id: 's-es', from: 'spring',  to: 'es',       d: 'M400,140 C470,140 470,120 540,120', proto: 'HTTP' },
+  { id: 's-db', from: 'spring',  to: 'mysql',    d: 'M400,148 C470,148 470,186 540,186', proto: 'JDBC' },
+  { id: 'mq-s', from: 'rabbitmq', to: 'spring',  d: 'M540,256 C460,256 470,156 400,156', proto: 'AMQP' },
+  { id: 'p-db', from: 'payment', to: 'mysql',    d: 'M400,264 C470,264 470,194 540,194', proto: 'JDBC' },
+  { id: 'p-mq', from: 'payment', to: 'rabbitmq', d: 'M400,274 C470,274 470,264 540,264', proto: 'AMQP' },
+  { id: 'p-pg', from: 'payment', to: 'mockpg',   d: 'M400,284 C470,284 470,330 540,330', proto: 'REST' },
+];
+const IMPACT = {
+  spring: { down: '사이트 접속 불가. 결제 결과는 큐에 쌓였다가 재기동 후 처리', slow: '전체 화면 응답 지연' },
+  payment: { down: '결제 시작 실패 (연결 2초 제한)', slow: '결제 승인 대기 증가, 10초 넘으면 실패' },
+  redis: { down: '세션·대기실·예매 가드 불가, 알림 중계 중단, AI 도우미는 키워드 검색', slow: '로그인 확인·대기실 갱신 지연' },
+  es: { down: '검색이 MySQL LIKE로 대체 (정확도 하락)', slow: '검색 지연, 제한 시간 넘으면 MySQL로 대체' },
+  mysql: { down: '전체 서비스 중단', slow: '선점·예매 응답 지연, 락 대기 증가' },
+  rabbitmq: { down: '결제는 승인되나 예매 확정 지연. outbox PENDING 적재 후 복구 시 재발행', slow: '예매 확정 반영 지연' },
+  mockpg: { down: '결제 승인 실패, 선점 좌석은 만료 시 반환', slow: '승인 대기 증가' },
+};
+const sim = Object.fromEntries(NODES.filter(n => !n.fixed).map(n => [n.id, 'up']));
+sim.rabbitmq = 'down'; sim.es = 'slow';
+const lat = {};
+let scans = 0;
+
+const rnd = (a, b) => Math.round(a + Math.random() * (b - a));
+const st = id => (id === 'browser' ? 'up' : sim[id]);
+const worst = (a, b) => (RANK[a] >= RANK[b] ? a : b);
+const nodeOf = id => NODES.find(n => n.id === id);
+
+function sample() {
+  NODES.forEach(n => {
+    if (n.fixed) return;
+    lat[n.id] = sim[n.id] === 'down' ? null : rnd(...n.base) * (sim[n.id] === 'slow' ? rnd(14, 40) : 1);
+  });
+  scans++;
+}
+
+// ---- SVG ----
+const svg = document.getElementById('topo');
+const NS = 'http://www.w3.org/2000/svg';
+const mk = (tag, attrs = {}, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+const pathEls = {};
+
+function drawSvg() {
+  svg.innerHTML = '';
+  [['사용자', 100], ['애플리케이션', 320], ['데이터 · 메시지 · 외부', 630]].forEach(([t, x]) =>
+    svg.appendChild(mk('text', { x, y: 14, 'text-anchor': 'middle', class: 'col-label' }, t)));
+  EDGES.forEach(e => {
+    const s = worst(st(e.from), st(e.to));
+    const p = mk('path', { d: e.d, id: 'p-' + e.id, class: `edge ${s === 'down' ? 'dead' : 'flow'} ${s === 'slow' ? 'slow' : ''}`, stroke: C[s] });
+    svg.appendChild(p); pathEls[e.id] = p;
+    if (s !== 'down') {
+      const dot = mk('circle', { r: 2.6, fill: C[s] });
+      const am = mk('animateMotion', { dur: s === 'slow' ? '4.5s' : '1.6s', repeatCount: 'indefinite', begin: `${(Math.random() * 1.5).toFixed(2)}s` });
+      am.appendChild(mk('mpath', { href: '#p-' + e.id }));
+      dot.appendChild(am); svg.appendChild(dot);
+    }
+  });
+  NODES.forEach(n => {
+    const s = st(n.id);
+    const pos = mk('g', { transform: `translate(${n.x},${n.y})` });
+    const g = mk('g', { class: `node ${s}` });
+    pos.appendChild(g);
+    g.appendChild(mk('rect', { width: n.w, height: n.h, stroke: C[s], rx: 3 }));
+    g.appendChild(mk('path', { d: `M0,10 L0,0 L10,0 M${n.w - 10},${n.h} L${n.w},${n.h} L${n.w},${n.h - 10}`, stroke: C[s], 'stroke-width': 3, fill: 'none' }));
+    g.appendChild(mk('circle', { cx: 14, cy: n.h / 2, r: 4, fill: C[s] }));
+    g.appendChild(mk('text', { x: 26, y: n.h / 2, 'dominant-baseline': 'central', fill: C[s], class: 'nm' }, n.name));
+    if (!n.fixed) g.appendChild(mk('text', { x: n.w - 10, y: n.h / 2, 'dominant-baseline': 'central', 'text-anchor': 'end', fill: C[s], class: 'lt' },
+      lat[n.id] == null ? 'NO SIGNAL' : lat[n.id] + 'ms'));
+    if (!n.fixed) g.addEventListener('click', () => cycle(n.id));
+    svg.appendChild(pos);
+  });
+}
+
+// ---- 패널 ----
+function drawPanels() {
+  const ids = Object.keys(sim);
+  const counts = { up: 0, slow: 0, down: 0 };
+  ids.forEach(id => counts[sim[id]]++);
+  const overall = counts.down ? 'down' : counts.slow ? 'slow' : 'up';
+  const arc = document.getElementById('ring-arc');
+  arc.setAttribute('stroke-dasharray', `${(counts.up / ids.length) * 264} 264`);
+  arc.setAttribute('stroke', C[overall]);
+  document.getElementById('ring-num').textContent = `${counts.up}/${ids.length}`;
+  document.getElementById('ring-num').setAttribute('fill', C[overall]);
+  document.getElementById('overall').innerHTML = `<b style="color:${C[overall]}">${{ up: 'ALL SYSTEMS NOMINAL', slow: 'DEGRADED', down: 'FAULT DETECTED' }[overall]}</b>
+    정상 ${counts.up} · <span style="color:${C.slow}">지연 ${counts.slow}</span> · <span style="color:${C.down}">장애 ${counts.down}</span>`;
+  document.getElementById('scan').textContent = 'SCAN ' + String(scans).padStart(4, '0');
+
+  document.getElementById('nlist').innerHTML = ids.map(id => `<li data-id="${id}" style="color:${C[sim[id]]}">
+    <span class="d" style="background:${C[sim[id]]};box-shadow:0 0 8px ${C[sim[id]]}"></span>
+    <span>${nodeOf(id).name}</span><span class="lat">${lat[id] == null ? LABEL.down : lat[id] + 'ms'}</span></li>`).join('');
+
+  document.getElementById('link-count').textContent = EDGES.length;
+  document.getElementById('links').innerHTML = EDGES.map(e => {
+    const s = worst(st(e.from), st(e.to));
+    const l = lat[e.to] ?? lat[e.from];
+    const pct = s === 'down' ? 100 : Math.min(100, Math.round(((l ?? 0) / 300) * 100) + 8);
+    return `<tr style="color:${C[s]}"><td>${nodeOf(e.from).name}→${nodeOf(e.to).name}</td><td class="k">${e.proto}</td>
+      <td><div class="bar"><i style="width:${pct}%;background:${C[s]};box-shadow:0 0 6px ${C[s]}"></i></div></td></tr>`;
+  }).join('');
+
+  const bad = ids.filter(id => sim[id] !== 'up').sort((a, b) => RANK[sim[b]] - RANK[sim[a]]);
+  document.getElementById('impact').innerHTML = bad.length === 0 ? '<div class="none">영향 없음 · 모든 경로 정상</div>'
+    : bad.map(id => `<div class="item" style="border-color:${C[sim[id]]};color:${C[sim[id]]}"><b>${nodeOf(id).name} ${LABEL[sim[id]]}</b><br>
+      <span style="color:rgba(200,250,255,.85)">${IMPACT[id][sim[id]]}</span></div>`).join('');
+}
+
+function render() { drawSvg(); drawPanels(); }
+
+// ---- 로그 ----
+const logs = [];
+function log(level, text) {
+  logs.unshift({ t: new Date().toTimeString().slice(0, 8), level, text });
+  if (logs.length > 40) logs.pop();
+  const color = { INFO: C.up, WARN: C.slow, ERROR: C.down, FLOW: '#b48cff' };
+  document.getElementById('log').innerHTML = logs.map(l =>
+    `<li style="color:${color[l.level]}"><span>${l.t}</span><span class="lv">[${l.level}]</span><span>${l.text}</span></li>`).join('');
+}
+
+function cycle(id) {
+  const next = { up: 'slow', slow: 'down', down: 'up' }[sim[id]];
+  const prev = sim[id];
+  sim[id] = next;
+  if (next === 'up') log('INFO', `${nodeOf(id).name} 신호 복구 (${LABEL[prev]} → 정상)`);
+  else log(next === 'down' ? 'ERROR' : 'WARN', `${nodeOf(id).name} ${LABEL[next]} 감지`);
+  sample(); render();
+}
+document.getElementById('nlist').addEventListener('click', e => { const li = e.target.closest('li[data-id]'); if (li) cycle(li.dataset.id); });
+document.getElementById('reset').addEventListener('click', () => { Object.keys(sim).forEach(k => sim[k] = 'up'); sample(); render(); log('INFO', '모든 구성 요소 정상으로 재설정'); });
+
+// ---- 결제 흐름 투사 ----
+const FLOW = [
+  ['b-s', 1, '결제 요청 → 메인 앱'], ['s-p', 1, '메인 앱 → 결제 서버 /internal/payments'],
+  ['p-pg', 1, '금액 재계산 후 PG 승인 요청'], ['p-pg', -1, 'PG 승인 응답'],
+  ['p-db', 1, '결제 + payment_outbox 저장'], ['p-mq', 1, 'outbox 결과 RabbitMQ 발행'],
+  ['mq-s', 1, '메인 앱이 결과 소비 → 예매 확정'], ['s-db', 1, '예매·티켓 저장'],
+  ['s-r', 1, 'Redis pub/sub 알림 중계'], ['b-s', -1, 'SSE 예매 완료 알림'],
+];
+const BLOCK = {
+  'b-s': () => sim.spring === 'down' && '메인 앱 응답 없음 → 결제 요청 실패',
+  's-p': () => sim.payment === 'down' && '결제 서버 연결 실패 → 결제 오류 안내',
+  'p-pg': () => sim.mockpg === 'down' && 'PG 승인 실패 → 결제 실패',
+  'p-db': () => sim.mysql === 'down' && 'DB 저장 실패 → 결제 처리 중단',
+  'p-mq': () => sim.rabbitmq === 'down' && 'RabbitMQ 연결 없음 → outbox PENDING 대기, 복구 후 재발행',
+  'mq-s': () => sim.spring === 'down' && '소비자 없음 → 큐 대기',
+  's-db': () => sim.mysql === 'down' && 'DB 저장 실패 → 메시지 재처리 대기',
+  's-r': () => sim.redis === 'down' && 'Redis 중계 실패 → 알림은 새로고침 때 반영',
+};
+function travel(edgeId, dir, slow) {
+  const path = pathEls[edgeId], len = path.getTotalLength();
+  const orb = mk('circle', { r: 7, fill: '#ffffff', stroke: '#b48cff', 'stroke-width': 3 });
+  const halo = mk('circle', { r: 16, fill: 'rgba(180,140,255,.25)' });
+  svg.appendChild(halo); svg.appendChild(orb);
+  const dur = slow ? 1800 : 700, t0 = performance.now();
+  return new Promise(done => {
+    const step = () => {
+      const k = Math.min(1, (performance.now() - t0) / dur);
+      const pt = path.getPointAtLength(len * (dir > 0 ? k : 1 - k));
+      [orb, halo].forEach(c => { c.setAttribute('cx', pt.x); c.setAttribute('cy', pt.y); });
+      if (k < 1) setTimeout(step, 16); else { orb.remove(); halo.remove(); done(); }
+    };
+    step();
+  });
+}
+document.getElementById('play').addEventListener('click', async ev => {
+  const btn = ev.currentTarget; btn.disabled = true;
+  log('FLOW', '결제 흐름 투사 시작 · 주문 1건');
+  let ok = true;
+  for (const [edge, dir, text] of FLOW) {
+    const blocked = BLOCK[edge] && BLOCK[edge]();
+    if (blocked) { log('ERROR', blocked); ok = false; break; }
+    const e = EDGES.find(x => x.id === edge);
+    await travel(edge, dir, [e.from, e.to].some(id => st(id) === 'slow'));
+    log('FLOW', text);
+  }
+  if (ok) log('INFO', '결제 흐름 완료');
+  btn.disabled = false;
+});
+
+// ---- 시계·주기 점검 ----
+setInterval(() => { document.getElementById('clock').textContent = new Date().toTimeString().slice(0, 8); }, 1000);
+setInterval(() => { sample(); render(); }, 4000);
+document.getElementById('clock').textContent = new Date().toTimeString().slice(0, 8);
+sample(); render();
+log('INFO', '홀로그램 투사 시작 (모의 데이터)');
+log('ERROR', 'RabbitMQ 장애 감지');
+log('WARN', '검색 ES 지연 감지 · 874ms');
+</script>
+</body>
+</html>
