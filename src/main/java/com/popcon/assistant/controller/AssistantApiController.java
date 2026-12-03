@@ -53,7 +53,12 @@ public class AssistantApiController {
         } catch (AssistantService.TooManyRequestsException e) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, e.getMessage());
         }
-        return toResponse(answer);
+        return toResponse(answer.visibleTo(isPartner(member)));
+    }
+
+    private static boolean isPartner(LoginMember member) {
+        return member != null && member.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_PARTNER".equals(authority.getAuthority()));
     }
 
     /** 화면이 보낸 앞선 대화에서 최근 몇 마디만, 한 마디도 정해진 길이까지만 쓴다 */

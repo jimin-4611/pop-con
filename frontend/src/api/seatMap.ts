@@ -69,3 +69,17 @@ export async function analyzeSeatMapImage(image: File, signal?: AbortSignal): Pr
   form.append('image', image);
   return parseAnalysis(await apiUpload<unknown>('/api/partner/seat-map/analyze', form, { signal }));
 }
+
+/**
+ * 구역 하나를 확대한 사진에서 열마다 좌석 수를 다시 센다 (사진 분석의 두 번째 단계).
+ * rows는 전체 사진에서 읽은 열 수(참고용). 세지 못했으면 rowSeats가 빈 목록이다.
+ */
+export async function countSeatMapSection(image: Blob, rows: number, signal?: AbortSignal): Promise<{ rowSeats: number[]; counted: boolean }> {
+  const form = new FormData();
+  form.append('image', image, 'section.png');
+  form.append('rows', String(rows));
+  const body = await apiUpload<{ rowSeats?: unknown; counted?: unknown }>('/api/partner/seat-map/analyze-section', form, { signal });
+  const rowSeats = (Array.isArray(body?.rowSeats) ? body.rowSeats : [])
+    .filter((n): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 1).map(Math.round);
+  return { rowSeats, counted: body?.counted === true };
+}

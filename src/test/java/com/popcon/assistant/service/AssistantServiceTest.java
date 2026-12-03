@@ -83,6 +83,18 @@ class AssistantServiceTest {
     }
 
     @Test
+    void 관계자_전용_이동_버튼은_승인된_관계자에게만_남긴다() {
+        modelReplies(new AssistantReply("HELP", "관계자 센터의 행사 등록에서 올려요.",
+                List.of("PARTNER_CENTER", "EVENT_REGISTRATION", "SIGNUP"), NO_SEARCH));
+
+        AssistantService.Answer answer = service.ask(7L, "ip", "행사는 어떻게 등록해요?", List.of(), 1, 12);
+
+        assertThat(answer.visibleTo(false).links()).containsExactly(AssistantLink.SIGNUP);
+        assertThat(answer.visibleTo(true).links())
+                .containsExactly(AssistantLink.PARTNER_CENTER, AssistantLink.EVENT_REGISTRATION, AssistantLink.SIGNUP);
+    }
+
+    @Test
     void 행사_찾기_질문은_모델이_푼_조건으로_찾는다() {
         SearchIntent intent = new SearchIntent("POPUP", "", "", "", "부산", "", "", -1, "POPULAR", "부산 팝업");
         modelReplies(new AssistantReply("SEARCH", "", List.of(), intent));

@@ -15,6 +15,15 @@ export const SEAT_START_MAX = 999;
 export const SECTION_ROW_RISE_MAX = 2;
 export const SECTION_ROTATION_MAX = 180;
 export const SECTION_CURVE_MAX = 180;
+/** 구역 미세 이동의 한도 (칸) */
+export const SECTION_SHIFT_MAX = 6;
+/** 사진에서 잰 시설을 화면에 그릴 때의 가장 얇은 두께 (칸) */
+export const FACILITY_THICK_MIN = 0.15;
+/** 사진의 선에 맞추지 못한 벽을 가늘게 그릴 때의 두께 (칸) */
+const WALL_THICK_UNMEASURED = 0.3;
+/** 열 간격·좌석 간격: 열과 열, 좌석과 좌석 사이 거리 (좌석 한 칸 = 1) */
+export const SECTION_ROW_PITCH_MIN = 0.5;
+export const SECTION_ROW_PITCH_MAX = 4;
 export const GRADE_NAME_MAX_LENGTH = 10;
 export const FLOOR_MAX_LENGTH = 10;
 export const SECTION_NAME_MAX_LENGTH = 20;
@@ -50,6 +59,19 @@ export interface SeatSection {
   rotation?: number;
   /** 굴곡(도). 가장 긴 열이 무대를 감싸며 휘는 각도. 음수면 반대로 휜다. 없거나 0이면 곧다 */
   curve?: number;
+  /** 열 간격: 열과 열 사이 거리 (좌석 한 칸 = 1). 없거나 1이면 열이 붙어 있다. 기울기처럼 화면에서만 벌어져 보인다 */
+  rowPitch?: number;
+  /** 좌석 간격: 한 열 안에서 좌석과 좌석 사이 거리 (기본 1). 열 간격처럼 화면에서만 벌어져 보인다 */
+  seatPitch?: number;
+  /** 뺀 자리(통로·빈자리)가 좌석 번호를 차지하지 않고, 남은 좌석끼리 번호를 이어 매긴다. 사진에서 자리를 재어 만든 구역에 쓴다 */
+  packNumbers?: true;
+  /** 미세 이동 (칸 단위). 칸에 딱 맞지 않는 사진 속 자리를 화면에서만 맞춘다 */
+  shiftX?: number;
+  shiftY?: number;
+  /** 열마다 옆으로 어긋난 정도 (좌석 수 단위, 관객 기준 오른쪽이 +). 엇갈려 놓인 열을 화면에서만 맞춘다. rowSeats와 길이가 같다 */
+  rowShifts?: number[];
+  /** 굴곡이 있을 때 뒤쪽 열도 좌석 간격을 그대로 둔다 (없으면 모든 열이 같은 각도로 벌어져 뒤쪽 열일수록 간격이 넓다) */
+  evenSeats?: true;
 }
 export type SeatKey = `${number},${number}`;
 export interface SeatOverride { gradeId?: string; removed?: true }
@@ -57,6 +79,19 @@ export interface SeatFacility {
   id: string; type: FacilityType; name: string; x: number; y: number; width: number; height: number;
   /** 스탠딩처럼 층을 알고 있는 시설의 층 이름. 층별 도면으로 나눌 때 쓴다 */
   floor?: string;
+  /** 기울기(도). 시설 가운데를 축으로 시계 방향. 없거나 0이면 반듯하다 */
+  rotation?: number;
+  /**
+   * 굴곡(도). 양수면 가운데가 아래로(세로로 긴 시설은 오른쪽으로) 볼록하다. 음수는 반대.
+   * 무대는 객석 쪽 변만 둥글어지고, 다른 시설은 긴 변을 따라 띠처럼 휜다. 없거나 0이면 곧다
+   */
+  curve?: number;
+  /** 미세 이동 (칸 단위). 칸에 딱 맞지 않는 사진 속 자리를 화면에서만 맞춘다 */
+  shiftX?: number;
+  shiftY?: number;
+  /** 화면에 그리는 긴 변의 길이와 짧은 변의 두께 (칸 단위). 사진에서 잰 벽·문처럼 한 칸보다 얇은 시설에 쓴다. 없으면 차지한 칸 그대로 */
+  span?: number;
+  thick?: number;
 }
 /**
  * 층별 도면. 격자(rows)를 위에서부터 rows칸씩 띠로 잘라 아래층부터 차례로 쓴다 (names[0] = 맨 아래층 = 격자 맨 위 띠).
@@ -221,35 +256,63 @@ export function normalizeSeatStarts(seatStarts: readonly number[], rows: number)
 /** 화면에 놓이는 자리. x·y는 칸 단위(칸 (1,1)의 가운데가 0.5, 0.5), angle은 시계 방향 도 */
 export interface SeatPlace { x: number; y: number; angle: number }
 
-export const isTilted = (section: Pick<SeatSection, 'rotation' | 'curve'>) => Boolean(section.rotation) || Boolean(section.curve);
+export const isTilted = (section: Pick<SeatSection, 'rotation' | 'curve' | 'rowPitch' | 'seatPitch' | 'shiftX' | 'shiftY' | 'rowShifts'>) =>
+  Boolean(section.rotation) || Boolean(section.curve) || (section.rowPitch !== undefined && section.rowPitch !== 1)
+  || (section.seatPitch !== undefined && section.seatPitch !== 1)
+  || Boolean(section.shiftX) || Boolean(section.shiftY) || Boolean(section.rowShifts?.some(Boolean));
 
 /** 그 구역의 칸 좌표(연속값)를 화면 자리로 옮기는 함수. 반듯한 구역이면 그대로 돌려준다 */
 export function sectionPlacer(section: SeatSection): (x: number, y: number) => SeatPlace {
   if (!isTilted(section)) return (x, y) => ({ x, y, angle: 0 });
   const size = sectionSize(section);
-  const centerX = section.x - 1 + size.width / 2;
-  const centerY = section.y - 1 + size.height / 2;
+  const across = section.frontEdge === 'TOP' || section.frontEdge === 'BOTTOM' ? size.width : size.height;
+  const bent = bender(section.x - 1 + size.width / 2, section.y - 1 + size.height / 2, section.frontEdge, across,
+    section.rotation ?? 0, section.curve ?? 0, section.rowPitch ?? 1, section.seatPitch ?? 1, section.evenSeats === true);
+  const shiftX = section.shiftX ?? 0;
+  const shiftY = section.shiftY ?? 0;
+  const rowShifts = section.rowShifts;
+  if (!shiftX && !shiftY && !rowShifts) return bent;
+  // 열 어긋남: 그 칸이 몇 번째 열인지 보고, 열이 뻗는 방향(무대 쪽을 시계 방향으로 90도 돌린 쪽)으로 옮긴 뒤 놓는다
+  const left = section.x - 1;
+  const top = section.y - 1;
+  const depth = section.rowSeats.length;
+  const front = section.frontEdge;
+  const [rightX, rightY] = front === 'TOP' ? [1, 0] : front === 'BOTTOM' ? [-1, 0] : front === 'LEFT' ? [0, -1] : [0, 1];
+  return (x, y) => {
+    const deep = front === 'TOP' ? y - top : front === 'BOTTOM' ? top + size.height - y : front === 'LEFT' ? x - left : left + size.width - x;
+    const slide = rowShifts?.[clamp(Math.floor(deep), 0, depth - 1)] ?? 0;
+    const place = bent(x + rightX * slide, y + rightY * slide);
+    return { x: place.x + shiftX, y: place.y + shiftY, angle: place.angle };
+  };
+}
+
+/**
+ * 가운데(centerX, centerY)를 축으로 rotation만큼 돌리고, front 쪽을 감싸며 across 길이가 curve만큼 휘게 옮기는 함수.
+ * rowPitch·seatPitch: 앞뒤(열)·좌우(좌석) 방향 간격을 가운데 기준으로 그 배수만큼 벌린다.
+ * 구역과 시설(띠 모양)이 함께 쓴다
+ */
+function bender(centerX: number, centerY: number, front: FrontEdge, across: number, rotation: number, curve: number,
+  rowPitch = 1, seatPitch = 1, evenSeats = false): (x: number, y: number) => SeatPlace {
   // front: 무대 쪽, right: front를 시계 방향으로 90도 돌린 쪽 (열이 뻗는 방향)
-  const [frontX, frontY] = section.frontEdge === 'TOP' ? [0, -1] : section.frontEdge === 'BOTTOM' ? [0, 1]
-    : section.frontEdge === 'LEFT' ? [-1, 0] : [1, 0];
+  const [frontX, frontY] = front === 'TOP' ? [0, -1] : front === 'BOTTOM' ? [0, 1]
+    : front === 'LEFT' ? [-1, 0] : [1, 0];
   const rightX = -frontY;
   const rightY = frontX;
-  const across = section.frontEdge === 'TOP' || section.frontEdge === 'BOTTOM' ? size.width : size.height;
-  const bend = ((section.curve ?? 0) * Math.PI) / 180;
-  // 가장 긴 열이 bend만큼 휘는 원의 반지름. 원의 중심은 구역 가운데에서 무대 쪽으로 radius만큼 떨어져 있다
-  const radius = Math.abs(bend) < 1e-3 ? 0 : across / bend;
-  const turn = ((section.rotation ?? 0) * Math.PI) / 180;
+  const bend = (curve * Math.PI) / 180;
+  // 가장 긴 열이 bend만큼 휘는 원의 반지름. 원의 중심은 가운데에서 무대 쪽으로 radius만큼 떨어져 있다
+  const radius = Math.abs(bend) < 1e-3 ? 0 : (across * seatPitch) / bend;
+  const turn = (rotation * Math.PI) / 180;
   const cos = Math.cos(turn);
   const sin = Math.sin(turn);
   return (x, y) => {
     const dx = x - centerX;
     const dy = y - centerY;
-    let side = dx * rightX + dy * rightY;
-    let back = -(dx * frontX + dy * frontY);
+    let side = (dx * rightX + dy * rightY) * seatPitch;
+    let back = -(dx * frontX + dy * frontY) * rowPitch;
     let swing = 0;
     if (radius) {
-      swing = side / radius;
       const reach = radius + back;
+      swing = side / (evenSeats && reach * radius > 0 ? reach : radius);
       side = reach * Math.sin(swing);
       back = reach * Math.cos(swing) - radius;
     }
@@ -258,7 +321,7 @@ export function sectionPlacer(section: SeatSection): (x: number, y: number) => S
     return {
       x: centerX + localX * cos - localY * sin,
       y: centerY + localX * sin + localY * cos,
-      angle: (section.rotation ?? 0) - (swing * 180) / Math.PI,
+      angle: rotation - (swing * 180) / Math.PI,
     };
   };
 }
@@ -281,6 +344,86 @@ export function sectionOutline(section: SeatSection): { x: number; y: number }[]
   edge(left + width, top + height, left, top + height);
   edge(left, top + height, left, top);
   return points;
+}
+
+export const isShaped = (facility: Pick<SeatFacility, 'rotation' | 'curve' | 'shiftX' | 'shiftY' | 'span' | 'thick'>) =>
+  Boolean(facility.rotation) || Boolean(facility.curve) || Boolean(facility.shiftX) || Boolean(facility.shiftY)
+  || facility.span !== undefined || facility.thick !== undefined;
+
+const OUTLINE_STEPS = 16;
+/** 무대의 둥근 변이 파고드는 깊이는 무대 두께의 이만큼까지 */
+export const STAGE_BULGE_MAX = 0.85;
+
+/**
+ * 시설이 화면에서 차지하는 테두리 (칸 단위 점들). 반듯한 시설이면 네 귀퉁이.
+ * 무대는 뒤쪽 변은 곧고 객석 쪽 변(가로로 길면 아래, 세로로 길면 오른쪽)만 둥글다. 차지한 칸 밖으로 나가지 않는다.
+ * 다른 시설(벽·통로 등)은 긴 변을 따라 띠처럼 휘고, 휜 만큼 차지한 칸 밖으로 나간다.
+ */
+export function facilityOutline(facility: SeatFacility): { x: number; y: number }[] {
+  const left = facility.x - 1;
+  const top = facility.y - 1;
+  const { width, height } = facility;
+  const corners = [{ x: left, y: top }, { x: left + width, y: top }, { x: left + width, y: top + height }, { x: left, y: top + height }];
+  if (!isShaped(facility)) return corners;
+  const wide = width >= height;
+  const centerX = left + width / 2;
+  const centerY = top + height / 2;
+  const rotation = facility.rotation ?? 0;
+  const curve = facility.curve ?? 0;
+  const shiftX = facility.shiftX ?? 0;
+  const shiftY = facility.shiftY ?? 0;
+  if (facility.type !== 'STAGE') {
+    // 사진에서 잰 길이·두께가 있으면 가운데를 그대로 두고 그 크기로 그린다
+    const long = facility.span ?? (wide ? width : height);
+    const short = facility.thick ?? (wide ? height : width);
+    const halfX = (wide ? long : short) / 2;
+    const halfY = (wide ? short : long) / 2;
+    const drawn = [{ x: centerX - halfX, y: centerY - halfY }, { x: centerX + halfX, y: centerY - halfY },
+      { x: centerX + halfX, y: centerY + halfY }, { x: centerX - halfX, y: centerY + halfY }];
+    const place = bender(centerX, centerY, wide ? 'TOP' : 'LEFT', long, rotation, curve);
+    const steps = rotation || curve ? OUTLINE_STEPS : 1;
+    const points: { x: number; y: number }[] = [];
+    drawn.forEach((from, index) => {
+      const to = drawn[(index + 1) % 4];
+      for (let step = 0; step < steps; step += 1) {
+        const at = place(from.x + ((to.x - from.x) * step) / steps, from.y + ((to.y - from.y) * step) / steps);
+        points.push({ x: at.x + shiftX, y: at.y + shiftY });
+      }
+    });
+    return points;
+  }
+  const length = wide ? width : height;
+  const depth = wide ? height : width;
+  const bend = (Math.abs(curve) * Math.PI) / 180;
+  // 객석 쪽 변이 length를 현으로 bend만큼 휘는 원호. offset(u): 가운데에서 0, 양 끝에서 sag
+  const radius = bend < 1e-3 ? 0 : length / 2 / Math.sin(Math.min(bend, Math.PI) / 2);
+  const offset = (u: number) => (radius ? radius - Math.sqrt(Math.max(0, radius * radius - u * u)) : 0);
+  const sag = offset(length / 2);
+  const squeeze = sag > depth * STAGE_BULGE_MAX ? (depth * STAGE_BULGE_MAX) / sag : 1;
+  const turn = bender(centerX, centerY, 'TOP', length, rotation, 0);
+  // u: 긴 변을 따라 가운데가 0, d: 뒤쪽 변에서 객석 쪽으로 잰 깊이
+  const at = (u: number, d: number) => {
+    const spot = wide ? turn(centerX + u, top + d) : turn(left + d, centerY + u);
+    return { x: spot.x, y: spot.y };
+  };
+  const points = [at(-length / 2, 0), at(length / 2, 0)];
+  for (let step = 0; step <= OUTLINE_STEPS; step += 1) {
+    const u = length / 2 - (length * step) / OUTLINE_STEPS;
+    const dip = squeeze * (curve > 0 ? offset(u) : sag - offset(u));
+    points.push(at(u, depth - dip));
+  }
+  return shiftX || shiftY ? points.map(point => ({ x: point.x + shiftX, y: point.y + shiftY })) : points;
+}
+
+/** 점이 테두리(다각형) 안에 있는지 */
+export function insideOutline(outline: readonly { x: number; y: number }[], x: number, y: number) {
+  let inside = false;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i, i += 1) {
+    const a = outline[i];
+    const b = outline[j];
+    if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
 }
 
 /** 기울인 구역의 좌석이 화면에 놓이는 자리: 좌석 이름 → 자리. 기울인 구역이 없으면 빈 Map */
@@ -458,7 +601,22 @@ export function deriveSeats(draft: SeatMapDraft): SeatDerivation {
 
     let outside = false;
     let tooLong = false;
-    for (const cell of sectionCells(section)) {
+    const cells = sectionCells(section);
+    if (section.packNumbers) {
+      // 뺀 자리는 번호를 차지하지 않는다: 열마다 남은 좌석만 차례로 번호를 매긴다
+      const kept = new Map<number, SectionCell[]>();
+      for (const cell of cells) {
+        if (draft.overrides[seatKey(cell.x, cell.y)]?.removed) continue;
+        const row = kept.get(cell.row);
+        if (row) row.push(cell); else kept.set(cell.row, [cell]);
+      }
+      for (const [row, seated] of kept) {
+        seated.sort((a, b) => a.index - b.index);
+        const first = section.seatStarts[row] ?? 1;
+        seated.forEach((cell, nth) => { cell.number = first + (section.numbering === 'LTR' ? nth : seated.length - 1 - nth); });
+      }
+    }
+    for (const cell of cells) {
       if (!inGrid(cell.x, cell.y)) {
         outside = true;
         continue;
@@ -546,6 +704,7 @@ export function deriveSeats(draft: SeatMapDraft): SeatDerivation {
       const bucket = `${item.floor}:${Math.floor(item.x)}:${Math.floor(item.y)}`;
       buckets.set(bucket, [...(buckets.get(bucket) ?? []), item]);
     }
+    const outlines = new Map(draft.facilities.filter(isShaped).map(facility => [facility.id, facilityOutline(facility)]));
     const told = new Set<string>();
     const tell = (id: string, other: string, otherLabel: string) => {
       const pair = [id, other].sort().join('|');
@@ -568,9 +727,11 @@ export function deriveSeats(draft: SeatMapDraft): SeatDerivation {
       }
       for (const facility of draft.facilities) {
         if (floorOf(draft, facility.y) !== item.floor) continue;
-        if (item.x > facility.x - 1 && item.x < facility.x - 1 + facility.width && item.y > facility.y - 1 && item.y < facility.y - 1 + facility.height) {
-          tell(item.seat.sectionId, facility.id, facilityLabel(facility));
-        }
+        // 기울이거나 사진에서 잰 시설은 차지한 칸이 아니라 화면에 그려진 모양으로 본다 (비스듬한 벽 옆의 좌석을 겹쳤다고 하지 않게)
+        const covered = isShaped(facility)
+          ? insideOutline(outlines.get(facility.id) ?? [], item.x, item.y)
+          : item.x > facility.x - 1 && item.x < facility.x - 1 + facility.width && item.y > facility.y - 1 && item.y < facility.y - 1 + facility.height;
+        if (covered) tell(item.seat.sectionId, facility.id, facilityLabel(facility));
       }
     }
   }
@@ -947,6 +1108,14 @@ export function seatMapReducer(draft: SeatMapDraft, action: SeatMapAction): Seat
       const next: SeatSection = { ...previous, ...action.patch, id: previous.id };
       if (action.patch.rowSeats) next.rowSeats = normalizeRowSeats(action.patch.rowSeats);
       next.seatStarts = normalizeSeatStarts(next.seatStarts, next.rowSeats.length);
+      // 열 수가 바뀌면 열마다 재어 둔 어긋남은 더 맞지 않는다
+      if (next.rowShifts && next.rowShifts.length !== next.rowSeats.length) delete next.rowShifts;
+      if (action.patch.rowPitch !== undefined) {
+        next.rowPitch = clamp(Math.round((action.patch.rowPitch || 1) * 100) / 100, SECTION_ROW_PITCH_MIN, SECTION_ROW_PITCH_MAX);
+      }
+      if (action.patch.seatPitch !== undefined) {
+        next.seatPitch = clamp(Math.round((action.patch.seatPitch || 1) * 100) / 100, SECTION_ROW_PITCH_MIN, SECTION_ROW_PITCH_MAX);
+      }
       next.floor = next.floor.slice(0, FLOOR_MAX_LENGTH);
       next.name = next.name.slice(0, SECTION_NAME_MAX_LENGTH);
       return replaceSection(draft, previous, next);
@@ -1015,7 +1184,19 @@ export function seatMapReducer(draft: SeatMapDraft, action: SeatMapAction): Seat
       for (const key of ['width', 'height', 'x', 'y'] as const) {
         if (patch[key] !== undefined) patch[key] = Math.max(1, Math.round(patch[key]));
       }
-      return { ...draft, facilities: draft.facilities.map(facility => (facility.id === action.id ? { ...facility, ...patch } : facility)) };
+      // 크기를 손으로 바꾸면 사진에서 잰 길이·두께는 버리고 차지한 칸대로 그린다
+      const resized = patch.width !== undefined || patch.height !== undefined;
+      if (patch.rotation !== undefined) patch.rotation = clamp(Math.round(patch.rotation) || 0, -SECTION_ROTATION_MAX, SECTION_ROTATION_MAX);
+      if (patch.curve !== undefined) patch.curve = clamp(Math.round(patch.curve) || 0, -SECTION_CURVE_MAX, SECTION_CURVE_MAX);
+      return {
+        ...draft,
+        facilities: draft.facilities.map(facility => {
+          if (facility.id !== action.id) return facility;
+          const next = { ...facility, ...patch };
+          if (resized && (next.width !== facility.width || next.height !== facility.height)) { delete next.span; delete next.thick; }
+          return next;
+        }),
+      };
     }
 
     case 'moveFacility': {
@@ -1088,15 +1269,29 @@ export interface AnalysisSection {
   numbering: Numbering;
   box: AnalysisBox;
   capacity: number;
+  /** 기울기·굴곡(도). 없으면 반듯하다 */
+  rotation?: number;
+  curve?: number;
+  /** 사진에서 좌석 자리를 재어 얻은 값 (서버가 주지 않는다). 열 간격(좌석 한 칸 = 1)과, 좌석이 없는 자리 [열, 왼쪽부터 몇 번째] (둘 다 0부터) */
+  rowPitch?: number;
+  seatPitch?: number;
+  holes?: [number, number][];
+  /** 사진에서 잰 열마다의 어긋남(좌석 수 단위)과, 뒤쪽 열도 좌석 간격이 같은 부채꼴인지 */
+  rowShifts?: number[];
+  evenSeats?: boolean;
 }
+/** 기울기·굴곡(도). 0인 값은 담지 않는다 */
+export interface AnalysisShape { rotation?: number; curve?: number }
 export interface SeatMapAnalysis {
   seatMap: boolean;
   note: string;
-  stage: AnalysisBox | null;
+  stage: (AnalysisBox & AnalysisShape) | null;
   grades: string[];
   sections: AnalysisSection[];
-  facilities: { type: Exclude<FacilityType, 'STANDING'>; name: string; box: AnalysisBox }[];
+  facilities: ({ type: Exclude<FacilityType, 'STANDING'>; name: string; box: AnalysisBox; line?: MeasuredLine } & AnalysisShape)[];
 }
+/** 사진에서 잰 곧은 띠(벽·문): 가운데(x, y)·길이·두께는 사진 픽셀, angle은 긴 방향의 기울기(시계 방향 도). 서버가 주지 않는다 */
+export interface MeasuredLine { x: number; y: number; length: number; thick: number; angle: number }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -1110,6 +1305,13 @@ function rowLabelStartOf(value: unknown) {
   const start = typeof value === 'string' ? value.trim().toUpperCase().replace(/열$/, '').trim() : '';
   if (isRowLabelStart(start)) return start;
   return /^[A-Z]/.test(start) ? 'A' : '1';
+}
+
+/** 기울기·굴곡을 읽는다. 0이거나 없는 값은 빼고 돌려준다 */
+function shapeOf(value: Record<string, unknown>): AnalysisShape {
+  const rotation = Math.round(numberIn(value.rotation, -SECTION_ROTATION_MAX, SECTION_ROTATION_MAX) ?? 0);
+  const curve = Math.round(numberIn(value.curve, -SECTION_CURVE_MAX, SECTION_CURVE_MAX) ?? 0);
+  return { ...(rotation ? { rotation } : {}), ...(curve ? { curve } : {}) };
 }
 
 function parseBox(value: unknown): AnalysisBox | null {
@@ -1127,7 +1329,8 @@ function parseBox(value: unknown): AnalysisBox | null {
 export function parseAnalysis(raw: unknown): SeatMapAnalysis {
   if (!isRecord(raw)) throw new Error('분석 결과를 읽지 못했어요. 다시 시도해 주세요.');
   const facilityTypes = new Set<string>(FACILITY_TYPES.filter(type => type !== 'STANDING'));
-  const stageRecord = isRecord(raw.stage) && raw.stage.found === true ? parseBox(raw.stage) : null;
+  const stageBox = isRecord(raw.stage) && raw.stage.found === true ? parseBox(raw.stage) : null;
+  const stageRecord = stageBox && isRecord(raw.stage) ? { ...stageBox, ...shapeOf(raw.stage) } : null;
   const sections: AnalysisSection[] = [];
   for (const item of Array.isArray(raw.sections) ? raw.sections.slice(0, 60) : []) {
     if (!isRecord(item)) continue;
@@ -1152,13 +1355,14 @@ export function parseAnalysis(raw: unknown): SeatMapAnalysis {
       numbering: item.numbering === 'RTL' ? 'RTL' : 'LTR',
       box,
       capacity: Math.round(numberIn(item.capacity, 0, 100_000) ?? 0),
+      ...(kind === 'SEATS' ? shapeOf(item) : {}),
     });
   }
   const facilities: SeatMapAnalysis['facilities'] = [];
   for (const item of Array.isArray(raw.facilities) ? raw.facilities.slice(0, SEAT_MAP_MAX_FACILITIES) : []) {
     if (!isRecord(item) || typeof item.type !== 'string' || !facilityTypes.has(item.type)) continue;
     const box = parseBox(item);
-    if (box) facilities.push({ type: item.type as Exclude<FacilityType, 'STANDING'>, name: text(item.name, 40), box });
+    if (box) facilities.push({ type: item.type as Exclude<FacilityType, 'STANDING'>, name: text(item.name, 40), box, ...shapeOf(item) });
   }
   return {
     seatMap: raw.seatMap === true,
@@ -1213,8 +1417,10 @@ function closeGaps(rects: readonly Rect[], axis: 'x' | 'y', length: number, maxR
  * 시설 상자는 걸친 칸까지 덮는 대신 가장 가까운 칸에 맞춘다 (2칸짜리 통로가 3칸이 되어 옆 구역과 겹치지 않게).
  */
 export function fromAnalysis(analysis: SeatMapAnalysis, image: ImageSize = { width: 1000, height: 1000 }, exact = false): SeatMapDraft {
-  const spacing = exact ? 1 : BREATHING_ROOM;
-  const maxEmptyRun = exact ? Infinity : MAX_EMPTY_RUN;
+  // 사진에서 좌석 자리를 잰 구역이 있으면 사진의 거리를 그대로 옮긴다 (좌석 간격 = 1칸). 넉넉하게 키우거나 빈 줄을 줄이지 않는다
+  const measured = analysis.sections.some(section => section.holes !== undefined);
+  const spacing = exact || measured ? 1 : BREATHING_ROOM;
+  const maxEmptyRun = exact || measured ? Infinity : MAX_EMPTY_RUN;
   const imageWidth = image.width > 0 ? image.width : 1000;
   const imageHeight = image.height > 0 ? image.height : 1000;
 
@@ -1235,6 +1441,8 @@ export function fromAnalysis(analysis: SeatMapAnalysis, image: ImageSize = { wid
   const shapes = seatSections.map(section => sectionSize({ rowSeats: section.rowSeats, frontEdge: section.frontEdge }));
   let scale = 0;
   seatSections.forEach((section, index) => {
+    // 사진에서 좌석 자리를 잰 배치도는 잰 구역만으로 축척을 잡는다 (못 잰 구역의 어림 상자가 전체를 키우면 잰 좌석 간격이 어긋난다)
+    if (measured && section.holes === undefined) return;
     const boxWidth = (section.box.right - section.box.left) * imageWidth;
     const boxHeight = (section.box.bottom - section.box.top) * imageHeight;
     scale = Math.max(scale, shapes[index].width / boxWidth, shapes[index].height / boxHeight);
@@ -1286,23 +1494,26 @@ export function fromAnalysis(analysis: SeatMapAnalysis, image: ImageSize = { wid
   };
 
   const facilities: SeatFacility[] = [];
-  const addFacility = (type: FacilityType, name: string, rect: Rect, floor = '') => {
+  const shapeIn = ({ rotation, curve }: AnalysisShape): AnalysisShape => ({ ...(rotation ? { rotation } : {}), ...(curve ? { curve } : {}) });
+  const addFacility = (type: FacilityType, name: string, rect: Rect, floor = '', shape: AnalysisShape = {}) => {
     const placed = place(rect);
-    facilities.push({ id: `f${facilities.length + 1}`, type, name: name.slice(0, FACILITY_NAME_MAX_LENGTH), ...placed, ...(floor ? { floor } : {}) });
+    facilities.push({
+      id: `f${facilities.length + 1}`, type, name: name.slice(0, FACILITY_NAME_MAX_LENGTH), ...placed, ...(floor ? { floor } : {}), ...shapeIn(shape),
+    });
   };
 
   // 메인 무대를 시설 목록에 한 번 더 적어 보낸 것(AI가 가끔 그런다)은 같은 무대로 본다
   const main = analysis.stage;
   const sameAsMain = (box: AnalysisBox) => main !== null
     && box.left < main.right && main.left < box.right && box.top < main.bottom && main.top < box.bottom;
-  const stageBoxes = [
-    ...(main ? [main] : []),
-    ...analysis.facilities.filter(facility => facility.type === 'STAGE' && !sameAsMain(facility.box)).map(facility => facility.box),
-  ];
-  stageBoxes.forEach(box => addFacility('STAGE', '무대', boxRect(box)));
+  if (main) addFacility('STAGE', '무대', boxRect(main), '', main);
+  for (const facility of analysis.facilities.filter(item => item.type === 'STAGE' && !sameAsMain(item.box))) {
+    addFacility('STAGE', '무대', boxRect(facility.box), '', facility);
+  }
 
   const usedNames = new Set<string>();
   const sections: SeatSection[] = [];
+  const holesBySection = new Map<string, [number, number][]>();
   const order = seatSections.map((section, index) => ({ section, size: shapes[index] }))
     .sort((a, b) => b.size.width * b.size.height - a.size.width * a.size.height);
   for (const { section, size } of order) {
@@ -1311,11 +1522,26 @@ export function fromAnalysis(analysis: SeatMapAnalysis, image: ImageSize = { wid
     for (let n = 2; usedNames.has(identity()); n += 1) name = `${section.name || '구역'} ${n}`.slice(0, SECTION_NAME_MAX_LENGTH);
     usedNames.add(identity());
     const spot = place(centeredRect(section.box, size.width, size.height));
+    // 사진에서 잰 구역은 칸에 맞추며 생긴 어긋남(반 칸 안팎)을 미세 이동으로 되돌린다
+    const cells = toGrid(section.box);
+    const shift = (exactCenter: number, placedCenter: number) => clamp(Math.round((exactCenter - placedCenter) * 100) / 100, -SECTION_SHIFT_MAX, SECTION_SHIFT_MAX);
+    const shiftX = section.holes ? shift((cells.left + cells.right) / 2, spot.x - 1 + size.width / 2) : 0;
+    const shiftY = section.holes ? shift((cells.top + cells.bottom) / 2, spot.y - 1 + size.height / 2) : 0;
+    const rowShifts = section.holes && section.rowShifts?.length === section.rowSeats.length && section.rowShifts.some(Boolean)
+      ? section.rowShifts.map(value => Math.round(value * 100) / 100) : null;
     sections.push({
       id: `s${sections.length + 1}`, floor: section.floor, name, x: spot.x, y: spot.y,
       rowSeats: section.rowSeats, seatStarts: section.seatStarts, firstRowLabel: section.firstRowLabel,
-      frontEdge: section.frontEdge, numbering: section.numbering, align: 'CENTER', gradeId: gradeIdByName.get(section.gradeName) ?? grades[0].id,
+      frontEdge: section.frontEdge, numbering: section.numbering, align: section.holes ? 'LEFT' : 'CENTER',
+      gradeId: gradeIdByName.get(section.gradeName) ?? grades[0].id,
+      ...shapeIn(section),
+      ...(section.rowPitch && section.rowPitch !== 1 ? { rowPitch: clamp(Math.round(section.rowPitch * 100) / 100, SECTION_ROW_PITCH_MIN, SECTION_ROW_PITCH_MAX) } : {}),
+      ...(section.seatPitch && section.seatPitch !== 1 ? { seatPitch: clamp(Math.round(section.seatPitch * 100) / 100, SECTION_ROW_PITCH_MIN, SECTION_ROW_PITCH_MAX) } : {}),
+      ...(section.holes ? { packNumbers: true as const } : {}),
+      ...(shiftX ? { shiftX } : {}), ...(shiftY ? { shiftY } : {}), ...(rowShifts ? { rowShifts } : {}),
+      ...(section.holes && section.evenSeats && section.curve ? { evenSeats: true as const } : {}),
     });
+    holesBySection.set(sections[sections.length - 1].id, section.holes ?? []);
   }
 
   for (const section of analysis.sections.filter(item => item.kind === 'STANDING')) {
@@ -1323,7 +1549,34 @@ export function fromAnalysis(analysis: SeatMapAnalysis, image: ImageSize = { wid
     addFacility('STANDING', section.capacity > 0 ? `${label} ${section.capacity.toLocaleString('ko-KR')}명` : label, boxRect(section.box), section.floor);
   }
   for (const facility of analysis.facilities.filter(item => item.type !== 'STAGE')) {
-    addFacility(facility.type, facility.name || FACILITY_LABELS[facility.type], boxRect(facility.box));
+    if (!facility.line) {
+      addFacility(facility.type, facility.name || FACILITY_LABELS[facility.type], boxRect(facility.box), '', facility);
+      // 좌석 자리를 사진대로 옮긴 배치도에서는 벽이 한 칸 두께로 그려지면 좌석을 덮는다. 선에 맞추지 못한 벽(휜 벽 등)도 가늘게 그린다
+      if (measured && facility.type === 'WALL') facilities[facilities.length - 1].thick = WALL_THICK_UNMEASURED;
+      continue;
+    }
+    // 사진에서 잰 띠: 칸은 가장 가까운 자리를 차지하고, 화면에는 잰 자리·길이·두께·기울기 그대로 그린다
+    const { line } = facility;
+    let angle = ((line.angle % 180) + 180) % 180;
+    if (angle > 90) angle -= 180;
+    const span = Math.max(FACILITY_THICK_MIN, Math.round(line.length * scale * 100) / 100);
+    const cells = Math.max(1, Math.round(span));
+    // 한 칸짜리는 가로·세로를 가릴 수 없으니 가로로 두고 기울기로 방향을 준다
+    const wide = Math.abs(angle) <= 45 || cells === 1;
+    const rotation = Math.round((wide ? angle : angle > 0 ? angle - 90 : angle + 90) * 100) / 100;
+    const centerX = GRID_MARGIN + line.x * scale;
+    const centerY = GRID_MARGIN + line.y * scale;
+    const width = wide ? cells : 1;
+    const height = wide ? 1 : cells;
+    const placed = place({ x: Math.round(centerX - width / 2) + 1, y: Math.round(centerY - height / 2) + 1, width, height });
+    const shift = (exact: number, grid: number) => clamp(Math.round((exact - grid) * 100) / 100, -SECTION_SHIFT_MAX, SECTION_SHIFT_MAX);
+    const shiftX = shift(centerX, placed.x - 1 + placed.width / 2);
+    const shiftY = shift(centerY, placed.y - 1 + placed.height / 2);
+    facilities.push({
+      id: `f${facilities.length + 1}`, type: facility.type, name: (facility.name || FACILITY_LABELS[facility.type]).slice(0, FACILITY_NAME_MAX_LENGTH), ...placed,
+      ...(rotation ? { rotation } : {}), ...(shiftX ? { shiftX } : {}), ...(shiftY ? { shiftY } : {}),
+      span, thick: clamp(Math.round(line.thick * scale * 100) / 100, FACILITY_THICK_MIN, 1),
+    });
   }
 
   const across = closeGaps(taken, 'x', columns, maxEmptyRun);
@@ -1332,10 +1585,19 @@ export function fromAnalysis(analysis: SeatMapAnalysis, image: ImageSize = { wid
     item.x = across.at[item.x] ?? item.x;
     item.y = down.at[item.y] ?? item.y;
   }
+  // 사진에서 좌석이 없던 자리(통로·빈자리)는 뺀 좌석으로 둔다
+  const overrides: SeatMapDraft['overrides'] = {};
+  for (const section of sections) {
+    const holes = new Set((holesBySection.get(section.id) ?? []).map(([row, index]) => `${row},${index}`));
+    if (!holes.size) continue;
+    for (const cell of sectionCells(section)) {
+      if (holes.has(`${cell.row},${cell.index}`)) overrides[seatKey(cell.x, cell.y)] = { removed: true };
+    }
+  }
   return {
     columns: clamp(Math.max(across.length, 10), 1, SEAT_MAP_MAX_COLUMNS),
     rows: clamp(Math.max(down.length, 8), 1, SEAT_MAP_MAX_ROWS),
-    grades, sections, overrides: {}, facilities,
+    grades, sections, overrides, facilities,
   };
 }
 
@@ -1392,12 +1654,13 @@ export function toAnalysis(draft: SeatMapDraft): { analysis: SeatMapAnalysis; se
     kind: 'SEATS', floor: section.floor, name: section.name, gradeName: gradeNames.get(section.gradeId) || '일반석',
     rowSeats: section.rowSeats, seatStarts: section.seatStarts, firstRowLabel: section.firstRowLabel,
     frontEdge: section.frontEdge, numbering: section.numbering, box: boxOf(sectionRect(section)), capacity: 0,
+    ...shapeOf({ rotation: section.rotation, curve: section.curve }),
   }));
   const facilities: SeatMapAnalysis['facilities'] = [];
   for (const facility of draft.facilities) {
     if (facility === stage) continue;
     if (facility.type !== 'STANDING') {
-      facilities.push({ type: facility.type, name: facility.name, box: boxOf(facility) });
+      facilities.push({ type: facility.type, name: facility.name, box: boxOf(facility), ...shapeOf({ rotation: facility.rotation, curve: facility.curve }) });
       continue;
     }
     // fromAnalysis가 붙인 "… 스탠딩 500명"을 다시 이름과 정원으로 나눈다
@@ -1413,7 +1676,7 @@ export function toAnalysis(draft: SeatMapDraft): { analysis: SeatMapAnalysis; se
   }
   return {
     analysis: {
-      seatMap: true, note: '', stage: stage ? boxOf(stage) : null,
+      seatMap: true, note: '', stage: stage ? { ...boxOf(stage), ...shapeOf({ rotation: stage.rotation, curve: stage.curve }) } : null,
       grades: draft.grades.map(grade => grade.name).filter(Boolean), sections, facilities,
     },
     seatUnit: 1 / side,
@@ -1442,7 +1705,8 @@ export function applyChatResult(draft: SeatMapDraft, analysis: SeatMapAnalysis |
       }),
       sections: made.sections.map(section => {
         const old = oldSections.get(sectionIdentity(section));
-        return old ? { ...section, align: old.align, rowRise: old.rowRise, rotation: old.rotation, curve: old.curve } : section;
+        return old ? { ...section, align: old.align, rowRise: old.rowRise, rotation: old.rotation, curve: old.curve, rowPitch: old.rowPitch, seatPitch: old.seatPitch, shiftX: old.shiftX, shiftY: old.shiftY, evenSeats: old.evenSeats,
+          ...(old.rowShifts?.length === section.rowSeats.length ? { rowShifts: old.rowShifts } : {}) } : section;
       }),
     };
     next = layerize({ ...next, overrides: carryOverrides(draft, next) }, draft);
@@ -1478,7 +1742,8 @@ const floorNumber = (label: string) => Number(/(\d+)\s*(?:층|F)/i.exec(label)?.
 /**
  * 한 장에 층을 차례로 그린 배치도(사진 분석·AI 대화 결과)를 층별 도면으로 나눈다.
  * 구역의 층 이름이 둘 이상이고 층끼리 세로로 겹치지 않게 그려져 있을 때만 나누고, 아니면 그대로 돌려준다.
- * 시설은 그 층 첫 열부터 다음 층 첫 열 앞까지를 그 층 것으로 본다 (첫 층보다 위에 있는 무대 등은 첫 층).
+ * 시설은 세로로 가장 가까운 층의 것으로 본다: 층의 좌석 범위 안에 있으면 그 층, 두 층 사이에 있으면 가까운 쪽
+ * (아래층 뒤쪽 벽·입구는 아래층, 위층 도면 위쪽 외벽은 위층). 첫 층보다 위에 있는 무대 등은 첫 층이다.
  * 층끼리는 맨 뒤 열을 맞춰 겹친다. previous(층을 나눠 둔 이전 배치도)에 모양이 같은 구역이 있으면 그 구역이 있던 자리를 지킨다.
  */
 export function layerize(flat: SeatMapDraft, previous?: SeatMapDraft): SeatMapDraft {
@@ -1500,8 +1765,9 @@ export function layerize(flat: SeatMapDraft, previous?: SeatMapDraft): SeatMapDr
   const ownerOf = (facility: SeatFacility) => {
     if (tidy(facility.floor ?? '')) return tidy(facility.floor ?? '');
     const center = facility.y + facility.height / 2;
+    const far = (span: typeof spans[number]) => Math.max(span.top - center, center - span.bottom, 0);
     let owner = spans[0];
-    for (const span of spans) if (span.top <= center) owner = span;
+    for (const span of spans) if (far(span) < far(owner)) owner = span;
     return owner.label;
   };
   const owners = new Map(flat.facilities.map(facility => [facility.id, ownerOf(facility)]));
@@ -1606,7 +1872,15 @@ export function parseDraft(raw: unknown): SeatMapDraft | null {
       align: oneOf(item.align, ['LEFT', 'CENTER', 'RIGHT'] as const, 'CENTER'),
       rowRise: Math.round((numberIn(item.rowRise, 0, SECTION_ROW_RISE_MAX) ?? 0) * 100) / 100,
       rotation: Math.round(numberIn(item.rotation, -SECTION_ROTATION_MAX, SECTION_ROTATION_MAX) ?? 0),
-      curve: Math.round(numberIn(item.curve, -SECTION_CURVE_MAX, SECTION_CURVE_MAX) ?? 0),
+      curve: Math.round((numberIn(item.curve, -SECTION_CURVE_MAX, SECTION_CURVE_MAX) ?? 0) * 100) / 100,
+      rowPitch: Math.round((numberIn(item.rowPitch, SECTION_ROW_PITCH_MIN, SECTION_ROW_PITCH_MAX) ?? 1) * 100) / 100,
+      seatPitch: Math.round((numberIn(item.seatPitch, SECTION_ROW_PITCH_MIN, SECTION_ROW_PITCH_MAX) ?? 1) * 100) / 100,
+      ...(item.packNumbers === true ? { packNumbers: true as const } : {}),
+      ...(numberIn(item.shiftX, -SECTION_SHIFT_MAX, SECTION_SHIFT_MAX) ? { shiftX: Math.round(Number(item.shiftX) * 100) / 100 } : {}),
+      ...(numberIn(item.shiftY, -SECTION_SHIFT_MAX, SECTION_SHIFT_MAX) ? { shiftY: Math.round(Number(item.shiftY) * 100) / 100 } : {}),
+      ...(Array.isArray(item.rowShifts) && item.rowShifts.length === rowSeats.length
+        ? { rowShifts: item.rowShifts.map((value: unknown) => Math.round((numberIn(value, -SECTION_MAX_ROW_SEATS, SECTION_MAX_ROW_SEATS) ?? 0) * 100) / 100) } : {}),
+      ...(item.evenSeats === true ? { evenSeats: true as const } : {}),
       gradeId: typeof item.gradeId === 'string' && gradeIds.has(item.gradeId) ? item.gradeId : grades[0].id,
     });
   }
@@ -1634,6 +1908,11 @@ export function parseDraft(raw: unknown): SeatMapDraft | null {
       id, type: item.type as FacilityType, x, y, width, height,
       name: typeof item.name === 'string' ? item.name.slice(0, FACILITY_NAME_MAX_LENGTH) : '',
       ...(typeof item.floor === 'string' && item.floor.trim() ? { floor: item.floor.slice(0, FLOOR_MAX_LENGTH) } : {}),
+      ...shapeOf(item),
+      ...(numberIn(item.shiftX, -SECTION_SHIFT_MAX, SECTION_SHIFT_MAX) ? { shiftX: Math.round(Number(item.shiftX) * 100) / 100 } : {}),
+      ...(numberIn(item.shiftY, -SECTION_SHIFT_MAX, SECTION_SHIFT_MAX) ? { shiftY: Math.round(Number(item.shiftY) * 100) / 100 } : {}),
+      ...(numberIn(item.span, FACILITY_THICK_MIN, SEAT_MAP_MAX_COLUMNS + SEAT_MAP_MAX_ROWS) ? { span: Math.round(Number(item.span) * 100) / 100 } : {}),
+      ...(numberIn(item.thick, FACILITY_THICK_MIN, 1) ? { thick: Math.round(Number(item.thick) * 100) / 100 } : {}),
     });
   }
 

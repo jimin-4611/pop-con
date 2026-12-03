@@ -1,7 +1,7 @@
 // [T-02] 구역 추가·수정 양식. 편집기 옆 패널에서 쓴다.
 import { useId, useState } from 'react';
 import {
-  SECTION_CURVE_MAX, SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS, SECTION_ROTATION_MAX, SECTION_ROW_RISE_MAX, FLOOR_MAX_LENGTH, SECTION_NAME_MAX_LENGTH, SEAT_START_MAX,
+  SECTION_CURVE_MAX, SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS, SECTION_ROTATION_MAX, SECTION_ROW_PITCH_MAX, SECTION_ROW_PITCH_MIN, SECTION_ROW_RISE_MAX, FLOOR_MAX_LENGTH, SECTION_NAME_MAX_LENGTH, SEAT_START_MAX,
   isRowLabelStart, normalizeSeatStarts, rowLabel, sectionSize,
   type FrontEdge, type Numbering, type RowAlign, type SeatGrade, type SectionShape,
 } from './model';
@@ -73,6 +73,8 @@ export function SectionForm({ grades, initial, submitLabel, onSubmit, onCancel }
   const [rowRise, setRowRise] = useState(String(initial?.rowRise ?? 0));
   const [rotation, setRotation] = useState(String(initial?.rotation ?? 0));
   const [curve, setCurve] = useState(String(initial?.curve ?? 0));
+  const [rowPitch, setRowPitch] = useState(String(initial?.rowPitch ?? 1));
+  const [seatPitch, setSeatPitch] = useState(String(initial?.seatPitch ?? 1));
   const [touched, setTouched] = useState(false);
   const radioName = useId();
   const startsId = useId();
@@ -97,7 +99,11 @@ export function SectionForm({ grades, initial, submitLabel, onSubmit, onCancel }
   const bend = curve.trim() === '' ? 0 : Number(curve);
   const tiltError = Number.isFinite(turn) && Math.abs(turn) <= SECTION_ROTATION_MAX && Number.isFinite(bend) && Math.abs(bend) <= SECTION_CURVE_MAX
     ? '' : `기울기는 -${SECTION_ROTATION_MAX}~${SECTION_ROTATION_MAX}도, 굴곡은 -${SECTION_CURVE_MAX}~${SECTION_CURVE_MAX}도로 적어 주세요.`;
-  const valid = typeof rowSeats !== 'string' && Array.isArray(seatStarts) && !labelError && !riseError && !tiltError
+  const pitch = rowPitch.trim() === '' ? 1 : Number(rowPitch);
+  const gap = seatPitch.trim() === '' ? 1 : Number(seatPitch);
+  const pitchError = [pitch, gap].every(value => Number.isFinite(value) && value >= SECTION_ROW_PITCH_MIN && value <= SECTION_ROW_PITCH_MAX)
+    ? '' : `열 간격과 좌석 간격은 ${SECTION_ROW_PITCH_MIN}~${SECTION_ROW_PITCH_MAX} 사이로 적어 주세요.`;
+  const valid = typeof rowSeats !== 'string' && Array.isArray(seatStarts) && !labelError && !riseError && !tiltError && !pitchError
     && grades.some(grade => grade.id === gradeId);
   const size = typeof rowSeats !== 'string' ? sectionSize({ rowSeats, frontEdge }) : null;
   const total = typeof rowSeats !== 'string' ? rowSeats.reduce((sum, n) => sum + n, 0) : 0;
@@ -108,6 +114,7 @@ export function SectionForm({ grades, initial, submitLabel, onSubmit, onCancel }
     onSubmit({
       floor: floor.trim(), name: name.trim(), rowSeats, seatStarts, firstRowLabel: rowStart,
       frontEdge, numbering, align, gradeId, rowRise: Math.round(rise * 100) / 100, rotation: Math.round(turn), curve: Math.round(bend),
+      rowPitch: Math.round(pitch * 100) / 100, seatPitch: Math.round(gap * 100) / 100,
     });
   }
 
@@ -199,6 +206,17 @@ export function SectionForm({ grades, initial, submitLabel, onSubmit, onCancel }
         </label>
         <p className={`col-span-2 text-xs font-normal ${tiltError ? 'text-rose-700' : 'text-stone-500'}`}>
           {tiltError || '기울기는 구역을 시계 방향으로 돌리고, 굴곡은 열이 무대를 감싸며 휘게 해요(음수는 반대로). 0이면 반듯해요. 저장은 반듯한 칸으로 되고 화면에서만 기울어 보여요.'}
+        </p>
+        <label className={labelClass}><span>열 간격</span>
+          <input type="number" inputMode="decimal" min={SECTION_ROW_PITCH_MIN} max={SECTION_ROW_PITCH_MAX} step={0.1} value={rowPitch}
+            onChange={e => setRowPitch(e.target.value)} aria-invalid={pitchError ? true : undefined} className={inputClass} />
+        </label>
+        <label className={labelClass}><span>좌석 간격</span>
+          <input type="number" inputMode="decimal" min={SECTION_ROW_PITCH_MIN} max={SECTION_ROW_PITCH_MAX} step={0.1} value={seatPitch}
+            onChange={e => setSeatPitch(e.target.value)} aria-invalid={pitchError ? true : undefined} className={inputClass} />
+        </label>
+        <p className={`col-span-2 text-xs font-normal ${pitchError ? 'text-rose-700' : 'text-stone-500'}`}>
+          {pitchError || '열과 열, 좌석과 좌석 사이를 벌려요 (좌석 한 칸 = 1). 1이면 붙어 있고, 화면에서만 벌어져 보여요.'}
         </p>
         <label className={`${labelClass} col-span-2`}><span>열 단차 (3D 미리보기용)</span>
           <input type="number" inputMode="decimal" min={0} max={SECTION_ROW_RISE_MAX} step={0.1} value={rowRise} onChange={e => setRowRise(e.target.value)}

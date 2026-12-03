@@ -69,6 +69,14 @@ public class AssistantService {
         static Answer offTopic() {
             return new Answer(Kind.OFF_TOPIC, null, List.of(), null);
         }
+
+        /** 승인된 관계자가 아니면 관계자 전용 이동 버튼을 뺀다 (상단 메뉴와 같은 기준) */
+        public Answer visibleTo(boolean partner) {
+            if (partner) {
+                return this;
+            }
+            return new Answer(kind, answer, links.stream().filter(link -> !link.isPartnerOnly()).toList(), search);
+        }
     }
 
     public static class TooManyRequestsException extends RuntimeException {

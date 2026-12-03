@@ -5,7 +5,7 @@ import { formatSeatPrice } from '../ticketingSeat';
 import { SectionForm } from './SectionForm';
 import {
   FACILITY_LABELS, FACILITY_NAME_MAX_LENGTH, FACILITY_TYPES, GRADE_NAME_MAX_LENGTH, SEAT_MAP_MAX_COLUMNS, SEAT_MAP_MAX_ROWS,
-  SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS, floorOf, floorOffset, floorRows,
+  SECTION_CURVE_MAX, SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS, SECTION_ROTATION_MAX, floorOf, floorOffset, floorRows,
   facilityLabel, formatWon, isGradeInUse, newId, sectionLabel, sectionSize,
   type FacilityType, type GradeSummary, type ProblemCode, type ProblemTarget, type SeatFacility, type SeatMapAction, type SeatMapDraft, type SeatMapProblem,
   type SeatSection,
@@ -317,7 +317,7 @@ export function SectionInspector({ draft, section, seatCount, onSelect, act, end
   const size = sectionSize(section);
   // 되돌리기·이미지 생성으로 구역이 바뀌면 양식을 새 값으로 다시 연다
   const formKey = JSON.stringify([section.id, section.floor, section.name, section.rowSeats, section.seatStarts,
-    section.firstRowLabel, section.frontEdge, section.numbering, section.align, section.gradeId, section.rowRise, section.rotation, section.curve]);
+    section.firstRowLabel, section.frontEdge, section.numbering, section.align, section.gradeId, section.rowRise, section.rotation, section.curve, section.rowPitch, section.seatPitch]);
   const fewest = Math.min(...section.rowSeats);
   const most = Math.max(...section.rowSeats);
   const stepRows = (delta: 1 | -1) => {
@@ -423,7 +423,23 @@ export function FacilityInspector({ draft, facility, onSelect, act, endGroup }: 
           <input type="number" inputMode="numeric" min={1} max={draft.rows} value={facility.height} className={inputClass}
             onChange={e => resize('height', e.target.value)} onBlur={endGroup} />
         </label>
+        <label className={labelClass}><span>기울기 (도)</span>
+          <input type="number" inputMode="numeric" min={-SECTION_ROTATION_MAX} max={SECTION_ROTATION_MAX} step={5} value={facility.rotation ?? 0} className={inputClass}
+            onChange={e => act({ type: 'updateFacility', id: facility.id, patch: { rotation: Number(e.target.value) || 0 } }, `facility-turn-${facility.id}`)}
+            onBlur={endGroup} />
+        </label>
+        <label className={labelClass}><span>굴곡 (도)</span>
+          <input type="number" inputMode="numeric" min={-SECTION_CURVE_MAX} max={SECTION_CURVE_MAX} step={5} value={facility.curve ?? 0} className={inputClass}
+            onChange={e => act({ type: 'updateFacility', id: facility.id, patch: { curve: Number(e.target.value) || 0 } }, `facility-bend-${facility.id}`)}
+            onBlur={endGroup} />
+        </label>
       </div>
+      <p className="mt-2 text-xs text-stone-500">
+        {facility.type === 'STAGE'
+          ? '굴곡을 주면 무대의 객석 쪽 변(가로로 길면 아래, 세로로 길면 오른쪽)이 둥글게 나와요. 음수는 안으로 들어가요.'
+          : '굴곡을 주면 긴 변을 따라 띠처럼 휘어요. 양수면 가운데가 아래(세로로 길면 오른쪽)로 볼록해요.'}
+        {' '}저장은 반듯한 칸으로 되고 화면에서만 이렇게 보여요.
+      </p>
     </section>
   );
 }

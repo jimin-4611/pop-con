@@ -4,7 +4,7 @@
 // 좌석을 누르면 그 자리에 앉아 무대를 바라본 모습을 보여 준다.
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
-  floorCount, floorOf, floorOffset, sectionCells, sectionPlacer, sectionRect, seatKey,
+  facilityOutline, floorCount, floorOf, floorOffset, insideOutline, isShaped, sectionCells, sectionPlacer, sectionRect, seatKey,
   type FacilityType, type Rect, type SeatDerivation, type SeatFacility, type SeatKey, type SeatMapDraft, type SeatSection,
 } from './model';
 import { facilityColors, ghostButton } from './styles';
@@ -24,6 +24,8 @@ const FACILITY_HEIGHT: Record<FacilityType, number> = {
 /** 통로는 2D 색이 바닥과 같아 3D에서는 조금 진하게 칠한다 */
 const PATH_COLOR = '#c7bfb1';
 const STEP_DEPTH = 0.5;
+/** 기울이거나 휜 시설을 채우는 줄의 굵기 (칸) */
+const SHAPE_STEP = 0.25;
 type Vec3 = [number, number, number];
 /** 상자 하나 = 가운데 위치 3 + 크기 3 + 색 3 */
 const INSTANCE_FLOATS = 9;
@@ -214,6 +216,27 @@ function buildModel(draft: SeatMapDraft, derivation: SeatDerivation): Model {
     if (lift > 0) {
       // 위층 시설 아래에도 바닥을 깔아 그 층 바닥이 이어져 보이게 한다
       box(centerX, lift - FLOOR_SLAB, centerZ, facility.width, FLOOR_SLAB, facility.height, '#a8a29e');
+    }
+    if (isShaped(facility)) {
+      // 기울이거나 휜 시설: 상자는 돌릴 수 없으니 테두리 안을 잘게 나눈 줄로 채운다
+      const outline = facilityOutline(facility).map(point => ({ x: point.x + (axis === 'x' ? shift : 0), y: point.y + (axis === 'y' ? shift : 0) }));
+      const minX = Math.min(...outline.map(point => point.x));
+      const maxX = Math.max(...outline.map(point => point.x));
+      const minZ = Math.min(...outline.map(point => point.y));
+      const maxZ = Math.max(...outline.map(point => point.y));
+      for (let z = minZ + SHAPE_STEP / 2; z < maxZ; z += SHAPE_STEP) {
+        let from: number | null = null;
+        for (let x = minX + SHAPE_STEP / 2; x < maxX + SHAPE_STEP; x += SHAPE_STEP) {
+          const inside = x < maxX && insideOutline(outline, x, z);
+          if (inside && from === null) from = x - SHAPE_STEP / 2;
+          if (!inside && from !== null) {
+            const to = x - SHAPE_STEP / 2;
+            box((from + to) / 2, lift, z, to - from, FACILITY_HEIGHT[facility.type], SHAPE_STEP, color);
+            from = null;
+          }
+        }
+      }
+      continue;
     }
     box(centerX, lift, centerZ, facility.width, FACILITY_HEIGHT[facility.type], facility.height, color);
   }

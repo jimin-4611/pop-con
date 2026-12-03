@@ -21,17 +21,28 @@ public enum AssistantLink {
     FUNDING("펀딩", "팬 펀딩 목록"),
     MY_FUNDINGS("내 펀딩 후원", "내가 후원한 펀딩"),
     MY_STAYS("숙소 예약", "내 숙소 예약·찜한 상품"),
-    PARTNER_CENTER("관계자 센터", "관계자의 행사 등록·내 행사 관리"),
-    EVENT_REGISTRATION("행사 등록", "관계자가 새 행사를 등록하는 화면"),
+    PARTNER_CENTER("관계자 센터", "승인된 관계자의 행사 등록·내 행사 관리", true),
+    EVENT_REGISTRATION("행사 등록", "승인된 관계자가 새 행사를 등록하는 화면", true),
     LOGIN("로그인", "로그인 창"),
     SIGNUP("회원가입", "회원가입 창");
 
     private final String label;
     private final String description;
+    /** 상단 메뉴처럼 승인된 관계자(ROLE_PARTNER)에게만 버튼을 보인다 */
+    private final boolean partnerOnly;
 
     AssistantLink(String label, String description) {
+        this(label, description, false);
+    }
+
+    AssistantLink(String label, String description, boolean partnerOnly) {
         this.label = label;
         this.description = description;
+        this.partnerOnly = partnerOnly;
+    }
+
+    public boolean isPartnerOnly() {
+        return partnerOnly;
     }
 
     public String getLabel() {

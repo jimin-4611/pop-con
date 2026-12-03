@@ -37,7 +37,15 @@ public record SeatMapReading(
             @JsonPropertyDescription("오른쪽 끝 (0~1).")
             double right,
             @JsonPropertyDescription("아래쪽 끝 (0~1).")
-            double bottom) {
+            double bottom,
+            @JsonPropertyDescription("무대 기울기(도). 가운데를 축으로 시계 방향이 양수. -180~180. 반듯하면 0.")
+            int rotation,
+            @JsonPropertyDescription("무대의 객석 쪽 변이 둥근 정도(도). 객석 쪽으로 볼록하게 나오면 양수(보통 20~90), 안으로 들어가면 음수. 곧으면 0.")
+            int curve) {
+
+        public Stage(boolean found, double left, double top, double right, double bottom) {
+            this(found, left, top, right, bottom, 0, 0);
+        }
     }
 
     public record Grade(
@@ -86,7 +94,20 @@ public record SeatMapReading(
             double bottom,
 
             @JsonPropertyDescription("STANDING 구역의 정원(명). 사진에 적혀 있을 때만, 아니면 0. SEATS는 0.")
-            int capacity) {
+            int capacity,
+
+            @JsonPropertyDescription("구역 기울기(도). 가운데를 축으로 시계 방향이 양수. -180~180. 반듯하면 0. 열이 사진에서 수평·수직으로 반듯하게 놓였으면 0. STANDING은 0.")
+            int rotation,
+
+            @JsonPropertyDescription("굴곡(도). 가장 긴 열이 무대를 감싸며 휘는 각도. -180~180, 음수는 반대로 휜다. 열이 곧으면 0. STANDING은 0.")
+            int curve) {
+
+        public Section(String kind, String floor, String name, String gradeName, int rows, List<Integer> rowSeats,
+                       List<Integer> seatStarts, String firstRowLabel, String frontEdge, String numbering,
+                       double left, double top, double right, double bottom, int capacity) {
+            this(kind, floor, name, gradeName, rows, rowSeats, seatStarts, firstRowLabel, frontEdge, numbering,
+                    left, top, right, bottom, capacity, 0, 0);
+        }
     }
 
     public record Facility(
@@ -101,6 +122,14 @@ public record SeatMapReading(
             @JsonPropertyDescription("오른쪽 끝 (0~1).")
             double right,
             @JsonPropertyDescription("아래쪽 끝 (0~1).")
-            double bottom) {
+            double bottom,
+            @JsonPropertyDescription("시설 기울기(도). 가운데를 축으로 시계 방향이 양수. -180~180. 반듯하면 0.")
+            int rotation,
+            @JsonPropertyDescription("굴곡(도). 긴 변을 따라 띠처럼 휘는 각도. 가운데가 사진 아래쪽(세로로 긴 시설은 오른쪽)으로 볼록하면 양수, 반대면 음수. -180~180. 곧으면 0. STAGE는 객석 쪽 변만 둥글다.")
+            int curve) {
+
+        public Facility(String type, String name, double left, double top, double right, double bottom) {
+            this(type, name, left, top, right, bottom, 0, 0);
+        }
     }
 }

@@ -3,7 +3,7 @@ import type { TicketingLayout } from '../api/ticketing';
 import { formatSeatPrice } from './ticketingSeat';
 import { priceTierClass, seatPalette, tilePalette } from './ticketingMapPalette';
 import { TicketingMapViewport } from './TicketingMapViewport';
-import { deriveSeats, parseDraft, tiltedSeatPlaces, type SeatDerivation, type SeatMapDraft, type SeatPlace } from './seatmap/model';
+import { deriveSeats, facilityOutline, isShaped, parseDraft, tiltedSeatPlaces, type SeatDerivation, type SeatMapDraft, type SeatPlace } from './seatmap/model';
 
 // [T-02] 3D 미리보기는 눌렀을 때만 내려받는다
 const SeatMap3DPreview = lazy(() => import('./seatmap/SeatMap3DPreview').then(module => ({ default: module.SeatMap3DPreview })));
@@ -73,8 +73,14 @@ function buildSeatViews(layout: TicketingLayout) {
     style: { gridColumn: seat.x, gridRow: seat.y },
     place: places.get(seat.name),
   }));
-  return { views, priceGroups, tierOf, tilted: places.size > 0, editor: editor && editor.derivation.seats.length > 0 ? editor : null };
+  // 기울이거나 휜 시설의 테두리 (종류·자리 → 칸 단위 점들). DB의 시설은 반듯한 칸뿐이라 편집기 상태에서 찾는다
+  const outlines = new Map((editor?.draft.facilities ?? []).filter(isShaped)
+    .map(facility => [facilityKey(facility), facilityOutline(facility)] as const));
+  return { views, priceGroups, tierOf, outlines, tilted: places.size > 0, editor: editor && editor.derivation.seats.length > 0 ? editor : null };
 }
+
+const facilityKey = (facility: { type: string; x: number; y: number; width: number; height: number }) =>
+  `${facility.type}|${facility.x}|${facility.y}|${facility.width}|${facility.height}`;
 
 interface Props {
   layout: TicketingLayout | null;
@@ -99,7 +105,7 @@ export const TicketingLayoutInfo = memo(function TicketingLayoutInfo({ layout, s
   const computed = useMemo(() => layout ? buildSeatViews(layout) : null, [layout]);
   if (!layout || !computed || (!layout.seats.length && !layout.facilities.length)) return null;
 
-  const { views, priceGroups, tierOf, tilted, editor } = computed;
+  const { views, priceGroups, tierOf, outlines, tilted, editor } = computed;
   const show3d = mapView === '3d' && editor !== null;
   const inspected = layout.seats.find(seat => seat.id === inspectedSeatId);
   const isUnavailable = (id: number) => unavailableSeatIds?.has(id) ?? false;
@@ -169,7 +175,27 @@ export const TicketingLayoutInfo = memo(function TicketingLayoutInfo({ layout, s
             backgroundImage: 'linear-gradient(to right, #e7e5e4 1px, transparent 1px), linear-gradient(to bottom, #e7e5e4 1px, transparent 1px)',
             backgroundSize: `${cellWidth}px ${cellHeight}px`,
           }}>
-          {layout.facilities.map(facility => (
+          {layout.facilities.map(facility => {
+            const outline = outlines.get(facilityKey(facility));
+            if (!outline) return null;
+            // 테두리를 감싸는 상자를 깔고 그 안을 테두리 모양으로 오려 낸다
+            const left = Math.min(...outline.map(point => point.x));
+            const top = Math.min(...outline.map(point => point.y));
+            const width = Math.max(...outline.map(point => point.x)) - left;
+            const height = Math.max(...outline.map(point => point.y)) - top;
+            return (
+              <span key={facility.id} title={facility.name}
+                style={{
+                  position: 'absolute', left: left * cellWidth, top: top * cellHeight, width: width * cellWidth, height: height * cellHeight,
+                  clipPath: `polygon(${outline.map(point => `${((point.x - left) / width) * 100}% ${((point.y - top) / height) * 100}%`).join(', ')})`,
+                }}
+                className={`grid min-w-0 place-items-center overflow-hidden font-semibold ${compact ? 'text-[8px] leading-none' : 'text-[10px]'} ${tilePalette(facility.type)
+                  ?? 'bg-stone-200 text-stone-700'}`}>
+                <span className="max-w-full truncate">{facilityLabels[facility.type] ?? facility.name}</span>
+              </span>
+            );
+          })}
+          {layout.facilities.filter(facility => !outlines.has(facilityKey(facility))).map(facility => (
             <span key={facility.id} title={facility.name}
               style={{ gridColumn: `${facility.x} / span ${facility.width}`, gridRow: `${facility.y} / span ${facility.height}` }}
               className={`grid min-w-0 place-items-center overflow-hidden rounded border font-semibold ${compact ? 'm-px text-[8px] leading-none' : 'm-0.5 px-0.5 text-[10px]'} ${tilePalette(facility.type)

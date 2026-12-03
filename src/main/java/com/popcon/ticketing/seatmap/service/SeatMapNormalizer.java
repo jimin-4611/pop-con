@@ -30,6 +30,8 @@ public final class SeatMapNormalizer {
     static final int MAX_GRADES = 20;
     static final int MAX_FACILITIES = 100;
     static final int MAX_CAPACITY = 100_000;
+    /** 기울기·굴곡 한도(도). 편집기와 같다 */
+    static final int MAX_TILT = 180;
     static final int NOTE_MAX = 200;
     /** 상자의 가로·세로 최소 비율. 폭이 0인 상자는 편집기가 놓을 수 없다 */
     static final double MIN_BOX = 0.01;
@@ -108,7 +110,13 @@ public final class SeatMapNormalizer {
                 frontEdge(raw.frontEdge()),
                 enumOr(Numbering.class, raw.numbering(), Numbering.LTR),
                 box.left(), box.top(), box.right(), box.bottom(),
-                kind == SectionKind.STANDING ? clamp(raw.capacity(), 0, MAX_CAPACITY) : 0);
+                kind == SectionKind.STANDING ? clamp(raw.capacity(), 0, MAX_CAPACITY) : 0,
+                kind == SectionKind.STANDING ? 0 : tilt(raw.rotation()),
+                kind == SectionKind.STANDING ? 0 : tilt(raw.curve()));
+    }
+
+    private static int tilt(int degrees) {
+        return clamp(degrees, -MAX_TILT, MAX_TILT);
     }
 
     /**
@@ -178,7 +186,7 @@ public final class SeatMapNormalizer {
             List<Integer> starts = List.copyOf(s.seatStarts().subList(0, kept.size()));
             result.add(new Section(s.kind(), s.floor(), s.name(), s.gradeName(), kept.size(), kept, starts,
                     s.firstRowLabel(), s.frontEdge(), s.numbering(), s.left(), s.top(), s.right(), s.bottom(),
-                    s.capacity()));
+                    s.capacity(), s.rotation(), s.curve()));
         }
         return result;
     }
@@ -203,14 +211,14 @@ public final class SeatMapNormalizer {
             return Stage.NONE;
         }
         Box box = Box.of(raw.left(), raw.top(), raw.right(), raw.bottom());
-        return new Stage(true, box.left(), box.top(), box.right(), box.bottom());
+        return new Stage(true, box.left(), box.top(), box.right(), box.bottom(), tilt(raw.rotation()), tilt(raw.curve()));
     }
 
     private static SeatMapAnalysisResponse.Facility facility(SeatMapReading.Facility raw) {
         FacilityType type = enumOr(FacilityType.class, raw.type(), FacilityType.WALL);
         Box box = Box.of(raw.left(), raw.top(), raw.right(), raw.bottom());
         return new SeatMapAnalysisResponse.Facility(type, text(raw.name(), FACILITY_NAME_MAX, FACILITY_LABELS.get(type)),
-                box.left(), box.top(), box.right(), box.bottom());
+                box.left(), box.top(), box.right(), box.bottom(), tilt(raw.rotation()), tilt(raw.curve()));
     }
 
     /** 적힌 열 이름 시작값("4", "C")을 그대로 쓴다. 규칙에 맞지 않으면 종류만 보고 "A" 또는 "1"로 돌린다 */

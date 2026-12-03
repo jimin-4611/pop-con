@@ -23,8 +23,16 @@ public record SeatMapAnalysisResponse(
 
     public enum FacilityType { ENTRANCE, EXIT, CONSOLE, WALL, STAGE, PATH, STAIRS }
 
-    public record Stage(boolean found, double left, double top, double right, double bottom) {
+    /**
+     * @param rotation 기울기(도, 시계 방향). 0이면 반듯하다
+     * @param curve    객석 쪽 변이 둥근 정도(도). 0이면 곧다
+     */
+    public record Stage(boolean found, double left, double top, double right, double bottom, int rotation, int curve) {
         public static final Stage NONE = new Stage(false, 0, 0, 0, 0);
+
+        public Stage(boolean found, double left, double top, double right, double bottom) {
+            this(found, left, top, right, bottom, 0, 0);
+        }
     }
 
     public record Grade(String name) {
@@ -38,6 +46,8 @@ public record SeatMapAnalysisResponse(
      * @param frontEdge     상자에서 무대에 가장 가까운 열이 붙어 있는 변
      * @param numbering     좌석 번호 방향 (관객 기준)
      * @param capacity      STANDING 정원 (모르면 0). SEATS는 0
+     * @param rotation      기울기(도, 시계 방향). 0이면 반듯하다
+     * @param curve         굴곡(도). 가장 긴 열이 무대를 감싸며 휘는 각도. 0이면 곧다
      */
     public record Section(
             SectionKind kind,
@@ -51,13 +61,28 @@ public record SeatMapAnalysisResponse(
             FrontEdge frontEdge,
             Numbering numbering,
             double left, double top, double right, double bottom,
-            int capacity) {
+            int capacity,
+            int rotation,
+            int curve) {
+
+        public Section(SectionKind kind, String floor, String name, String gradeName, int rows, List<Integer> rowSeats,
+                       List<Integer> seatStarts, String firstRowLabel, FrontEdge frontEdge, Numbering numbering,
+                       double left, double top, double right, double bottom, int capacity) {
+            this(kind, floor, name, gradeName, rows, rowSeats, seatStarts, firstRowLabel, frontEdge, numbering,
+                    left, top, right, bottom, capacity, 0, 0);
+        }
 
         public int seatCount() {
             return rowSeats.stream().mapToInt(Integer::intValue).sum();
         }
     }
 
-    public record Facility(FacilityType type, String name, double left, double top, double right, double bottom) {
+    /** @param rotation 기울기(도, 시계 방향) @param curve 굴곡(도). 둘 다 0이면 반듯한 네모다 */
+    public record Facility(FacilityType type, String name, double left, double top, double right, double bottom,
+                           int rotation, int curve) {
+
+        public Facility(FacilityType type, String name, double left, double top, double right, double bottom) {
+            this(type, name, left, top, right, bottom, 0, 0);
+        }
     }
 }

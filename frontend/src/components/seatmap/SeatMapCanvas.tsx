@@ -4,7 +4,7 @@ import {
 } from 'react';
 import { formatSeatPrice } from '../ticketingSeat';
 import {
-  FACILITY_LABELS, facilityLabel, floorOf, floorOffset, floorRows, isTilted, newId, sectionLabel, sectionOutline, sectionPlacer, sectionRect,
+  FACILITY_LABELS, facilityLabel, facilityOutline, floorOf, isShaped, floorOffset, floorRows, isTilted, newId, sectionLabel, sectionOutline, sectionPlacer, sectionRect,
   seatKey, shiftWithinFloor,
   type DerivedSeat, type FacilityType, type Rect, type SeatDerivation, type SeatKey, type SeatMapAction, type SeatMapDraft,
 } from './model';
@@ -438,6 +438,7 @@ export function SeatMapCanvas({
   const selectedRect = selection?.kind === 'section'
     ? (() => { const section = draft.sections.find(item => item.id === selection.id); return section && sectionRect(section); })()
     : selection?.kind === 'facility' ? draft.facilities.find(item => item.id === selection.id) : undefined;
+  const selectedFacility = selection?.kind === 'facility' ? draft.facilities.find(item => item.id === selection.id) : undefined;
   const drawRect = preview && !('dx' in preview) ? preview : null;
   const marker = cursor && cursor.y > top && cursor.y <= top + rows ? cursor : null;
   // 편집하는 층을 맨 위에 그린다. 그보다 아래층만 흐리게 깔고(진하기가 0이면 그리지 않는다), 위층은 그리지 않는다
@@ -480,9 +481,12 @@ export function SeatMapCanvas({
             const fits = facility.width * cell > label.length * fontSize * 0.6 || facility.width * cell >= 28;
             return (
               <g key={facility.id} transform={offsetFor('facility', facility.id)}>
-                <rect x={(facility.x - 1) * cell + gap} y={(facility.y - 1) * cell + gap}
-                  width={facility.width * cell - gap * 2} height={facility.height * cell - gap * 2}
-                  rx={Math.min(6, cell * 0.3)} fill={color.fill} stroke={color.stroke} strokeWidth={1} />
+                {isShaped(facility)
+                  ? <polygon points={facilityOutline(facility).map(point => `${point.x * cell},${point.y * cell}`).join(' ')}
+                    fill={color.fill} stroke={color.stroke} strokeWidth={1} strokeLinejoin="round" />
+                  : <rect x={(facility.x - 1) * cell + gap} y={(facility.y - 1) * cell + gap}
+                    width={facility.width * cell - gap * 2} height={facility.height * cell - gap * 2}
+                    rx={Math.min(6, cell * 0.3)} fill={color.fill} stroke={color.stroke} strokeWidth={1} />}
                 {fits && facility.height * cell >= fontSize && (
                   <text x={(facility.x - 1 + facility.width / 2) * cell} y={(facility.y - 1 + facility.height / 2) * cell} dy="0.35em"
                     textAnchor="middle" fontSize={fontSize} fontWeight={700} fill={color.text}>
@@ -528,8 +532,14 @@ export function SeatMapCanvas({
           ))}
 
           <g transform={lifted(floor)}>
+          {selectedFacility && isShaped(selectedFacility) && (
+            <polygon transform={offsetFor('facility', selectedFacility.id)} pointerEvents="none"
+              points={facilityOutline(selectedFacility).map(point => `${point.x * cell},${point.y * cell}`).join(' ')}
+              fill="none" stroke="#2563eb" strokeWidth={2} strokeLinejoin="round" />
+          )}
           {selectedRect && selection?.kind === 'facility' && (
             <rect transform={offsetFor('facility', selection.id)} pointerEvents="none"
+              strokeDasharray={selectedFacility && isShaped(selectedFacility) ? '4 3' : undefined}
               x={(selectedRect.x - 1) * cell - 1} y={(selectedRect.y - 1) * cell - 1}
               width={selectedRect.width * cell + 2} height={selectedRect.height * cell + 2}
               fill="none" stroke="#2563eb" strokeWidth={2} rx={4} />
