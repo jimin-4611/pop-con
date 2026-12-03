@@ -60,6 +60,18 @@ public interface TicketingBookingMapper {
 
     BookingMember findBookingMember(@Param("memberId") long memberId);
 
+    /**
+     * [T-06] 회원 행을 잠그면서(FOR UPDATE) 예매 가능 확인에 쓸 값을 같이 읽는다 (lockMember + findBookingMember 한 번에).
+     * 없는 회원이면 null
+     */
+    BookingMember lockBookingMember(@Param("memberId") long memberId);
+
+    /**
+     * [T-06] 공통 규칙 4 보유 매수 합계를 한 문장으로: 확정·선점 + 받는 양도 + 그룹 예매 선택 + 당첨 좌석 + 구매권.
+     * HoldingCountService.ownedSeats와 같은 값이다 (선점 트랜잭션의 DB 왕복을 줄이려고 따로 둔다). 회원 행을 잠근 뒤에 부른다
+     */
+    int countOwnedSeats(@Param("memberId") long memberId, @Param("eventId") long eventId);
+
     /** 이 행사에서 회원이 이미 가진 매수 (선점 중 + 확정) */
     int countActiveSeats(@Param("memberId") long memberId, @Param("eventId") long eventId);
 

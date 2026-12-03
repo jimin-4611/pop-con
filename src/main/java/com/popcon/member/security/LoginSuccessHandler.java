@@ -27,6 +27,8 @@ public class LoginSuccessHandler extends SavedRequestAwareAuthenticationSuccessH
         if (authentication.getPrincipal() instanceof LoginMember member) {
             memberService.recordLoginSuccess(member.getMemberId());
         }
+        // 세션 무효화 기준 시각과 비교할 로그인 시각 (SessionEpochService)
+        SessionEpochService.stamp(request);
         super.onAuthenticationSuccess(request, response, authentication);
     }
 }

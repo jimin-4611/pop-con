@@ -7,6 +7,7 @@ import com.popcon.member.dto.AdminMemberRow;
 import com.popcon.member.dto.SuspensionHistoryRow;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.mapper.MemberSuspensionMapper;
+import com.popcon.member.security.SessionEpochService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,12 +30,14 @@ public class MemberSuspensionService {
     private final MemberMapper memberMapper;
     private final MemberSuspensionMapper suspensionMapper;
     private final AdminGuard adminGuard;
+    private final SessionEpochService sessionEpochs;
 
     public MemberSuspensionService(MemberMapper memberMapper, MemberSuspensionMapper suspensionMapper,
-                                   AdminGuard adminGuard) {
+                                   AdminGuard adminGuard, SessionEpochService sessionEpochs) {
         this.memberMapper = memberMapper;
         this.suspensionMapper = suspensionMapper;
         this.adminGuard = adminGuard;
+        this.sessionEpochs = sessionEpochs;
     }
 
     public PageResponse<AdminMemberRow> findMembers(String status, String role, String keyword, PageRequest page) {
@@ -61,6 +64,8 @@ public class MemberSuspensionService {
                     "SUSPENDED".equals(member.getStatus()) ? "이미 정지된 회원입니다." : "정지할 수 없는 상태의 회원입니다.");
         }
         suspensionMapper.insert(memberId, "SUSPEND", trimmed, adminId);
+        // 정지 전에 로그인해 둔 세션(정지 전 권한이 담겨 있다)은 커밋 뒤 끊는다. 다시 로그인하면 제한 모드로 들어온다
+        sessionEpochs.revokeAfterCommit(memberId);
     }
 
     @Transactional

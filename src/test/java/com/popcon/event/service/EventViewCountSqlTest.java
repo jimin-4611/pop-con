@@ -16,8 +16,9 @@ class EventViewCountSqlTest {
     @Test
     void 조회수를_올려도_updated_at은_그대로_둔다() throws Exception {
         String sql = MapperXml.load("mapper/event/EventMapper.xml")
-                .sql("com.popcon.event.mapper.EventMapper.increaseViewCount", Map.of("eventId", 1L));
+                .sql("com.popcon.event.mapper.EventMapper.addViewCount", Map.of("eventId", 1L, "delta", 3L));
 
-        assertThat(sql).contains("view_count = view_count + 1").contains("updated_at = updated_at");
+        // 모은 조회수는 DB에서 더한다 (읽어서 자바에서 계산해 저장하지 않는다)
+        assertThat(sql).contains("view_count = view_count + ?").contains("updated_at = updated_at");
     }
 }

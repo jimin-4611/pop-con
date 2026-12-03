@@ -14,6 +14,13 @@
          WHERE member_id = #{memberId}
     </select>
 
+    <!-- [A-02] 정지 회원 확인용: 상태 한 컬럼만 (SuspendedMemberInterceptor) -->
+    <select id="findStatusById" resultType="string">
+        SELECT status
+          FROM member
+         WHERE member_id = #{memberId}
+    </select>
+
     <select id="findByLoginId" resultType="com.popcon.member.domain.Member">
         SELECT <include refid="columns"/>
           FROM member

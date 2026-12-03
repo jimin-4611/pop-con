@@ -73,7 +73,7 @@ class AdmissionRateRedisIntegrationTest {
     }
 
     @Test
-    void healthyReportsRaiseTheRateAndOneOverloadedServerHalvesIt() {
+    void healthyReportsRaiseTheRateAndHalfOrMoreOverloadedServersHalveIt() {
         long now = System.currentTimeMillis();
         queue(100, now);
         report("spring-a", 100, now);
@@ -89,6 +89,13 @@ class AdmissionRateRedisIntegrationTest {
         int beforeOverload = rates.rate().rate();
         report("spring-b", 2_000, now);
 
+        // 세 대 중 한 대만 느리면 낮추지 않고 그대로 둔다 (더 올리지도 않는다)
+        RateState held = service.adjust(now);
+        assertThat(held.rate()).isEqualTo(beforeOverload);
+        assertThat(held.verdict()).isEqualTo("BUSY");
+
+        // 절반 이상(세 대 중 두 대)이 느리면 절반으로 낮춘다
+        report("spring-c", 2_000, now);
         RateState lowered = service.adjust(now);
         assertThat(lowered.rate()).isEqualTo((int) Math.floor(beforeOverload * Policy.ADMISSION_RATE_DECREASE));
         assertThat(lowered.verdict()).isEqualTo("OVERLOADED");

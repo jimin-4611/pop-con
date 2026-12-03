@@ -14,6 +14,9 @@ public interface MemberMapper {
 
     Member findById(Long memberId);
 
+    /** [A-02] 계정 상태만 읽는다 (정지 회원 확인용. 로그인한 쓰기 요청마다 불리므로 전체 컬럼을 읽지 않는다). 없으면 null */
+    String findStatusById(Long memberId);
+
     Member findByLoginId(String loginId);
 
     boolean existsByLoginId(String loginId);

@@ -45,12 +45,10 @@ class SeatHoldContentionTest {
     @SuppressWarnings("unchecked")
     void setUp() {
         mapper = mock(TicketingBookingMapper.class);
-        when(mapper.findBookingMember(MEMBER)).thenReturn(new BookingMember(MEMBER, "ACTIVE", true));
+        when(mapper.lockBookingMember(MEMBER)).thenReturn(new BookingMember(MEMBER, "ACTIVE", true));
         ObjectProvider<TicketingSaleHook> hooks = mock(ObjectProvider.class);
         when(hooks.orderedStream()).thenAnswer(invocation -> Stream.empty());
-        ObjectProvider<HoldingCountContributor> contributors = mock(ObjectProvider.class);
-        when(contributors.orderedStream()).thenAnswer(invocation -> Stream.empty());
-        writer = new SeatHoldWriter(mapper, mock(SeatReturnService.class), new HoldingCountService(mapper, contributors), hooks);
+        writer = new SeatHoldWriter(mapper, mock(SeatReturnService.class), hooks);
     }
 
     @Test

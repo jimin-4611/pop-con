@@ -1,8 +1,12 @@
 package com.popcon.common.config;
 
 import com.popcon.member.config.SocialLoginRegistrations;
+import com.popcon.member.security.ClientIpLimiter;
 import com.popcon.member.security.LoginFailureHandler;
+import com.popcon.member.security.LoginIpThrottleFilter;
 import com.popcon.member.security.LoginSuccessHandler;
+import com.popcon.member.security.SessionEpochFilter;
+import com.popcon.member.security.SessionEpochService;
 import com.popcon.member.security.SocialLoginHandlers;
 import com.popcon.member.security.SocialLoginSession;
 import com.popcon.member.security.SocialOAuth2UserService;
@@ -24,6 +28,8 @@ import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
@@ -41,6 +47,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  *   <li>/api/** 에서 인증이 없으면 로그인 페이지로 보내지 않고 401</li>
  *   <li>CSRF 토큰은 XSRF-TOKEN 쿠키로 내려주고, React는 X-XSRF-TOKEN 헤더로 돌려준다</li>
  *   <li>대기실 실습 화면용 기본 로그인 폼(/login)은 그대로 둔다</li>
+ *   <li>비밀번호 변경·탈퇴·정지 전에 로그인한 세션은 SessionEpochFilter가 끊는다</li>
  * </ul>
  * test01의 PopspotSecurityConfig 규칙(화면 공개, 지도 iframe 허용)도 여기로 옮겼다.
  */
@@ -59,7 +66,9 @@ public class SecurityConfig {
                                                    SocialLoginRegistrations socialRegistrations,
                                                    SocialOAuth2UserService socialUserService,
                                                    SocialLoginHandlers socialHandlers,
-                                                   SocialLoginSession socialSession) throws Exception {
+                                                   SocialLoginSession socialSession,
+                                                   SessionEpochService sessionEpochs,
+                                                   ClientIpLimiter ipLimiter) throws Exception {
         var paths = PathPatternRequestMatcher.withDefaults();
         RequestMatcher api = paths.matcher("/api/**");
         RequestMatcher apiLogout = paths.matcher(HttpMethod.POST, "/api/auth/logout");
@@ -130,6 +139,11 @@ public class SecurityConfig {
                 // 지도 페이지는 React 화면 안 iframe으로 열리므로 같은 출처만 허용, 나머지는 DENY
                 .addHeaderWriter((request, response) ->
                     (maps.matches(request) ? sameOrigin : deny).writeHeaders(request, response)));
+
+        // [M-03][M-05][A-02] 비밀번호 변경·탈퇴·정지 전에 로그인한 세션 끊기: 세션의 로그인 정보를 읽은 바로 뒤에 확인한다
+        http.addFilterAfter(new SessionEpochFilter(sessionEpochs), SecurityContextHolderFilter.class);
+        // [M-02] IP별 로그인 실패 제한을 기본 로그인 폼(POST /login)에도 건다 (/api/auth/login은 AuthApiController)
+        http.addFilterBefore(new LoginIpThrottleFilter(ipLimiter), UsernamePasswordAuthenticationFilter.class);
 
         // [M-09] 소셜 로그인: 키가 있는 서비스가 하나라도 있을 때만 켠다.
         // loginPage를 /login으로 두어 로그인 안 된 화면 요청이 소셜 서비스로 바로 넘어가지 않게 한다.

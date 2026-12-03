@@ -177,9 +177,11 @@
 
     <!-- updated_at = updated_at: 조회수만 바뀐 것은 내용 변경이 아니다.
          ON UPDATE CURRENT_TIMESTAMP가 돌면 검색 색인 델타 동기화(updated_at 기준)가 조회된 행사를 매번 다시 색인한다 -->
-    <update id="increaseViewCount">
+    <!-- [C-05] 조회마다 UPDATE하지 않고 서버가 모은 만큼(delta)을 몇 초에 한 번 더한다 (EventViewCountFlusher).
+         DB에서 더하므로 서버 여러 대가 같은 행사를 동시에 반영해도 합이 맞는다 -->
+    <update id="addViewCount">
         UPDATE event
-           SET view_count = view_count + 1, updated_at = updated_at
+           SET view_count = view_count + #{delta}, updated_at = updated_at
          WHERE event_id = #{eventId}
     </update>
 

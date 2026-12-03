@@ -1,6 +1,5 @@
 package com.popcon.member.security;
 
-import com.popcon.member.domain.Member;
 import com.popcon.member.mapper.MemberMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -62,8 +61,8 @@ public class SuspendedMemberInterceptor implements HandlerInterceptor {
         if (authentication == null || !(authentication.getPrincipal() instanceof LoginMember loginMember)) {
             return true;
         }
-        Member member = memberMapper.findById(loginMember.getMemberId());
-        if (member == null || !"SUSPENDED".equals(member.getStatus())) {
+        // 로그인한 쓰기 요청마다 지나가므로 상태 한 컬럼만 읽는다. 정지는 바로 적용돼야 해서 캐시하지 않는다
+        if (!"SUSPENDED".equals(memberMapper.findStatusById(loginMember.getMemberId()))) {
             return true;
         }
         response.setStatus(HttpServletResponse.SC_FORBIDDEN);

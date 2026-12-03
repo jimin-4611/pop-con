@@ -15,7 +15,11 @@ public final class BookingMemberGate {
     }
 
     public static void requireBookable(TicketingBookingMapper mapper, long memberId) {
-        BookingMember member = mapper.findBookingMember(memberId);
+        requireBookable(mapper.findBookingMember(memberId));
+    }
+
+    /** 이미 읽은(잠그면서 읽은) 회원 값으로 확인한다. 없는 회원이면 null */
+    public static void requireBookable(BookingMember member) {
         if (member == null || !"ACTIVE".equals(member.status())) {
             throw new BookingException(HttpStatus.FORBIDDEN, "이용이 제한된 계정이에요.");
         }

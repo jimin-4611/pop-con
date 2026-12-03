@@ -18,14 +18,18 @@ import java.io.IOException;
 public class LoginFailureHandler extends SimpleUrlAuthenticationFailureHandler {
 
     private final MemberService memberService;
+    private final ClientIpLimiter ipLimiter;
 
-    public LoginFailureHandler(MemberService memberService) {
+    public LoginFailureHandler(MemberService memberService, ClientIpLimiter ipLimiter) {
         this.memberService = memberService;
+        this.ipLimiter = ipLimiter;
     }
 
     @Override
     public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
                                         AuthenticationException exception) throws IOException, ServletException {
+        // [M-02] IP별 실패 횟수 (계정별 잠금과 별개). 한도에 차면 LoginIpThrottleFilter가 다음 시도부터 막는다
+        ipLimiter.recordLoginFailure(request.getRemoteAddr());
         String reason;
         if (exception instanceof LockedException) {
             reason = "locked";

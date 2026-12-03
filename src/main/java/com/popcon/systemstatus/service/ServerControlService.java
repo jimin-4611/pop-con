@@ -3,6 +3,7 @@ package com.popcon.systemstatus.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.popcon.member.service.AdminGuard;
 import com.popcon.systemstatus.dto.ManagedServers;
 import com.popcon.systemstatus.dto.ManagedServers.Server;
 import org.slf4j.Logger;
@@ -23,6 +24,7 @@ import java.util.Set;
 /**
  * [A] 관리자 콘솔에서 서버를 켜고 끈다. 이 서버와 같은 Compose 프로젝트의 컨테이너만 다룬다.
  * 켜고 끄고 만들고 지울 수 있는 것은 여러 대로 띄울 수 있는 서비스(예매 앱, 결제 서버)뿐이고, 마지막 한 대는 끄거나 지우지 못한다.
+ * 켜기·끄기·생성·삭제 직전에 처리자가 지금도 활동 중인 관리자인지 DB로 다시 확인한다 (AGENTS.md 7장, AdminGuard). 목록 조회는 세션 권한만 본다.
  */
 @Service
 public class ServerControlService {
@@ -44,12 +46,14 @@ public class ServerControlService {
 
     private final DockerEngineClient docker;
     private final ObjectMapper json;
+    private final AdminGuard adminGuard;
     private final String hostname = hostname();
     private volatile String project;
 
-    public ServerControlService(DockerEngineClient docker, ObjectMapper json) {
+    public ServerControlService(DockerEngineClient docker, ObjectMapper json, AdminGuard adminGuard) {
         this.docker = docker;
         this.json = json;
+        this.adminGuard = adminGuard;
     }
 
     public ManagedServers list() {
@@ -65,7 +69,8 @@ public class ServerControlService {
     }
 
     /** 요청만 보내고 바로 돌아온다. 중지는 몇 초 걸리고, 이 서버 자신을 끄는 경우 응답을 먼저 내보내야 한다 */
-    public void act(String containerId, Action action, String adminName) {
+    public void act(String containerId, Action action, Long adminId) {
+        adminGuard.requireActiveAdmin(adminId);
         if (!docker.available()) throw new ResponseStatusException(HttpStatus.CONFLICT, "이 서버는 Docker에 연결되어 있지 않아요.");
         List<Server> servers;
         try {
@@ -88,7 +93,7 @@ public class ServerControlService {
             case STOP -> "/stop?t=" + STOP_GRACE_SECONDS;
             case RESTART -> "/restart?t=" + STOP_GRACE_SECONDS;
         };
-        log.info("[A] 서버 제어 {} {} (관리자 {})", action, target.name(), adminName);
+        log.info("[A] 서버 제어 {} {} (관리자 memberId={})", action, target.name(), adminId);
         Thread.ofVirtual().name("server-control").start(() -> {
             try {
                 DockerEngineClient.Response response = docker.post(path);
@@ -104,7 +109,8 @@ public class ServerControlService {
      * 같은 서비스의 기존 컨테이너 설정(이미지·환경 변수·볼륨·네트워크)을 그대로 본떠 한 대를 더 만들고 켠다.
      * Compose 라벨도 이어받으므로 'docker compose down'으로 함께 정리된다.
      */
-    public Server create(String service, String adminName) {
+    public Server create(String service, Long adminId) {
+        adminGuard.requireActiveAdmin(adminId);
         if (!docker.available()) throw new ResponseStatusException(HttpStatus.CONFLICT, "이 서버는 Docker에 연결되어 있지 않아요.");
         if (!CONTROLLABLE.contains(service)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "콘솔에서 만들 수 없는 서버예요.");
         try {
@@ -133,7 +139,7 @@ public class ServerControlService {
             String id = json.readTree(expect(docker.post("/containers/create?name=" + name, json.writeValueAsString(body)), 201).body())
                     .path("Id").asText();
             expect(docker.post("/containers/" + id + "/start"), 204);
-            log.info("[A] 서버 생성 {} (관리자 {})", name, adminName);
+            log.info("[A] 서버 생성 {} (관리자 memberId={})", name, adminId);
             return new Server(id, name, service, true, "Created", true, false);
         } catch (IOException e) {
             log.warn("[A] 서버 생성 실패 {}: {}", service, e.getMessage());
@@ -142,7 +148,8 @@ public class ServerControlService {
     }
 
     /** 컨테이너를 지운다. 켜져 있으면 먼저 정상 종료시킨다. 요청만 받고 바로 돌아온다 */
-    public void delete(String containerId, String adminName) {
+    public void delete(String containerId, Long adminId) {
+        adminGuard.requireActiveAdmin(adminId);
         if (!docker.available()) throw new ResponseStatusException(HttpStatus.CONFLICT, "이 서버는 Docker에 연결되어 있지 않아요.");
         List<Server> servers;
         try {
@@ -156,7 +163,7 @@ public class ServerControlService {
         long running = servers.stream().filter(server -> server.service().equals(target.service()) && server.running()).count();
         if (target.running() && running <= 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "마지막 한 대는 지울 수 없어요.");
 
-        log.info("[A] 서버 삭제 {} (관리자 {})", target.name(), adminName);
+        log.info("[A] 서버 삭제 {} (관리자 memberId={})", target.name(), adminId);
         Thread.ofVirtual().name("server-control").start(() -> {
             try {
                 if (target.running()) docker.post("/containers/" + target.id() + "/stop?t=" + STOP_GRACE_SECONDS);

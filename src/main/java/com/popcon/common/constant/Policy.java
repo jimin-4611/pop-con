@@ -19,6 +19,28 @@ public final class Policy {
     public static final int LOGIN_LOCK_MINUTES = 10;
 
     /**
+     * [M-02] IP별 로그인 실패 제한: 같은 IP에서 10분 동안 20회 실패하면 그 창이 끝날 때까지 로그인 시도를 받지 않는다 (429).
+     * 계정별 잠금(위)은 계정 하나만 막으므로, 여러 계정을 번갈아 대입하는 경우를 따로 막는다.
+     * [M-03] 아이디 찾기·비밀번호 재설정 메일 요청도 같은 IP에서 10분에 10회까지.
+     * TODO(확인 필요): 임의 값, 팀 확인 필요. 기능설계서 9장에 없는 값.
+     */
+    public static final int LOGIN_IP_MAX_FAIL = 20;
+    public static final int LOGIN_IP_WINDOW_MINUTES = 10;
+    public static final int RECOVERY_IP_MAX_REQUESTS = 10;
+    public static final int RECOVERY_IP_WINDOW_MINUTES = 10;
+
+    /**
+     * [M-03][M-05][A-02] 세션 무효화 기준 시각(세션 에포크).
+     * 비밀번호 재설정·변경, 탈퇴, 관리자 정지·권한 변경 때 Redis에 기준 시각을 적고, 그보다 먼저 로그인한 세션은 다음 요청에서 끊는다.
+     * 보관 시간은 세션 유지 시간(30분 미사용 시 만료, ClusterSessionConfig)보다 길게 둔다. 그 안에 쓰이지 않은 세션은 스스로 만료된다.
+     * 서버마다 기준 시각을 잠깐 기억해 요청마다 Redis를 읽지 않는다 (다른 서버의 세션은 최대 이 시간만큼 늦게 끊긴다).
+     * TODO(확인 필요): 임의 값, 팀 확인 필요. 기능설계서 9장에 없는 값.
+     */
+    public static final int SESSION_EPOCH_TTL_MINUTES = 60;
+    public static final long SESSION_EPOCH_LOCAL_CACHE_MILLIS = 3_000L;
+    public static final int SESSION_EPOCH_LOCAL_CACHE_MAX_ENTRIES = 10_000;
+
+    /**
      * [M-09] 소셜 가입·로그인 확인 대기 시간 (분). "이미 가입된 계정이에요. 로그인할까요?"에 답할 수 있는 시간.
      * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
      */
@@ -137,6 +159,27 @@ public final class Policy {
     public static final int WAITING_ROOM_INITIAL_ADMISSION = 50;
     /** [T-18] 입장 배치 간격 (밀리초). 배치마다 (입장 속도 × 간격)명씩 들여보낸다 */
     public static final long WAITING_ROOM_ADMIT_INTERVAL_MILLIS = 1_000;
+
+    /*
+     * [공통] 서버 메모리 조회 캐시 (common.cache.TtlCache). 자주 읽히지만 잠깐 낡아도 되는 조회 전용 값에만 쓴다.
+     * 재고·좌석·매수 판정은 캐시를 쓰지 않고 트랜잭션 안에서 DB로 한다 (공통 규칙 8).
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 부하 측정으로 정한 값이며 팀 확인 후 확정.
+     */
+    /** [T-06] 좌석 현황 조회(폴링)용 회차 정보 캐시 (밀리초). 선점·결제는 캐시를 쓰지 않는다 */
+    public static final long SEAT_STATUS_TICKETING_CACHE_MILLIS = 2_000L;
+    /** [T-06] 배치도별 좌석 상태 목록 캐시 (밀리초). 화면이 이만큼 늦게 볼 수 있다 (선점 성공 여부는 DB 잠금이 정한다) */
+    public static final long SEAT_STATUS_CACHE_MILLIS = 500L;
+    /** [T-06][T-18] 회차 단위 캐시에 두는 최대 회차·배치도 수 */
+    public static final int TICKETING_CACHE_MAX_ENTRIES = 1_000;
+    /** [T-18] 대기실 입장 요청용 방 설정(오픈·종료 시각, 소유자)·추첨 회차 여부 캐시 (밀리초). 시각 비교는 요청마다 한다 */
+    public static final long WAITING_ROOM_CONFIG_CACHE_MILLIS = 2_000L;
+    /** [C-05] 행사 조회수를 메모리에 모았다가 DB에 더하는 주기 (밀리초). 조회수가 이만큼 늦게 반영된다 */
+    public static final long EVENT_VIEW_COUNT_FLUSH_MILLIS = 5_000L;
+    /** [C-05] 지역 이름(시·도, 시·군·구) 캐시 시간 (분)과 최대 개수. 거의 바뀌지 않는 기준 데이터 */
+    public static final int REGION_NAME_CACHE_MINUTES = 10;
+    public static final int REGION_NAME_CACHE_MAX_ENTRIES = 1_000;
+    /** [C] 홈 인기 행사 목록 캐시 시간 (초). 모든 방문자에게 같은 목록 */
+    public static final int EVENT_POPULAR_CACHE_SECONDS = 30;
 
     /** [T-18] 입장 속도 (전체 회차 합, 명/초): 최저 · 시작 · 최고. 최저는 예전 고정값(8초에 8명)과 같다 */
     public static final int ADMISSION_RATE_MIN = 1;
@@ -310,6 +353,11 @@ public final class Policy {
     public static final int EVENT_PRODUCT_LIST_LIMIT = 12;
     /** 판매처 화면의 일별 클릭 통계 기간 (일) */
     public static final int SELLER_CLICK_STAT_DAYS = 30;
+    /**
+     * [E-03] 같은 IP가 같은 상품을 이 시간(분) 안에 다시 눌러도 클릭 수는 한 번만 센다 (이동은 매번 한다).
+     * TODO(확인 필요): 임의 값, 팀 확인 필요. 기능설계서 9장에 없는 값.
+     */
+    public static final int PRODUCT_CLICK_DEDUP_MINUTES = 10;
 
     /*
      * [B-01~B-06] 숙소.

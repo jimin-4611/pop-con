@@ -3,6 +3,8 @@
 <!-- [T-10][T-21][F][B-04][P] 레코드 생성자 순서대로 컬럼을 고른다 -->
 <mapper namespace="com.popcon.payment.mapper.RefundMapper">
 
+    <!-- 실패한 건은 시도 횟수에 따라 간격을 두 배씩 늘려 다시 집는다: n번 실패한 건은 요청 시각 + 기본 간격 × (2^n − 1) 뒤.
+         maxAttempts번 실패한 건은 더 부르지 않는다 (REQUESTED로 남아 관리자가 확인). 스키마를 바꾸지 않으려고 requested_at으로 계산한다 -->
     <select id="lockRequested" resultType="com.popcon.payment.mapper.RefundMapper$RefundRow">
         SELECT r.refund_id, p.order_type, p.order_id, r.amount, r.attempt_count, p.pg_tid,
                CASE p.order_type
@@ -15,6 +17,8 @@
           FROM payment_refund r
           JOIN payment p ON p.payment_id = r.payment_id
          WHERE r.status = 'REQUESTED' AND r.refund_id &gt; #{afterId}
+           AND r.attempt_count &lt; #{maxAttempts}
+           AND r.requested_at &lt;= NOW(3) - INTERVAL (#{retryBaseSeconds} * (POW(2, r.attempt_count) - 1)) SECOND
          ORDER BY r.refund_id
          LIMIT #{limit}
            FOR UPDATE OF r SKIP LOCKED

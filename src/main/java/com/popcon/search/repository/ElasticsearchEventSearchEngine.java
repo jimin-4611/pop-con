@@ -151,6 +151,11 @@ public class ElasticsearchEventSearchEngine implements EventSearchEngine {
                             .postTags(HIGHLIGHT_END)
                             .fields("title", f -> f.numberOfFragments(0))
                             .fields("title.edge", f -> f.numberOfFragments(0))), Object.class);
+        } catch (ElasticsearchException e) {
+            if (e.status() == 400) {
+                throw new SearchQueryRejectedException("검색 요청 거부: " + e.getMessage(), e);
+            }
+            throw new SearchEngineException("검색 실패: " + e.getMessage(), e);
         } catch (IOException | RuntimeException e) {
             throw new SearchEngineException("검색 실패: " + e.getMessage(), e);
         }

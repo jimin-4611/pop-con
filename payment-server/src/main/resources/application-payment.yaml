@@ -12,6 +12,14 @@ spring:
     url: "jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT}/${MYSQL_DATABASE}?sslMode=REQUIRED&connectionTimeZone=%2B09:00&forceConnectionTimeZoneToSession=true"
     username: "${MYSQL_USER}"
     password: "${MYSQL_PASSWORD}"
+    # [T-07] DB 커넥션 풀. 설정이 없으면 HikariCP 기본 10개라 결제 요청이 몰리면 커넥션 대기가 먼저 생긴다.
+    # 결제 서버 1대 기준 최대 20개 (메인 앱 서버들과 같은 MySQL을 쓰므로 합계가 max_connections를 넘지 않게).
+    # 한가할 때는 5개만 남긴다: compose.yaml로 띄우면 팀원이 함께 쓰는 원격 개발 MySQL에 붙으므로 놀고 있는 연결을 쥐고 있지 않는다.
+    # 풀이 다 차면 기본 30초 대신 3초만 기다리고 실패시킨다 (요청 스레드가 다 묶이지 않게)
+    hikari:
+      maximum-pool-size: ${POPCON_PAYMENT_DB_POOL_SIZE:20}
+      minimum-idle: ${POPCON_PAYMENT_DB_POOL_MIN_IDLE:5}
+      connection-timeout: ${POPCON_DB_POOL_TIMEOUT_MS:3000}
   rabbitmq:
     connection-timeout: 3s
     # 큐에 들어갔다는 브로커 확인(publisher confirm)을 받은 뒤에만 발행 완료로 바꾼다

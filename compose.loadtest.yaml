@@ -30,7 +30,14 @@ x-spring: &spring
     SPRING_PROFILES_ACTIVE: local,cluster
     SERVER_ADDRESS: 0.0.0.0
     SPRING_DATA_REDIS_HOST: redis
-    JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Seoul -Xms256m -Xmx512m
+    # 힙을 고정값(-Xmx512m) 대신 컨테이너 메모리(mem_limit)의 60%로 잡는다 → 1280m 이면 약 768MB.
+    # 나머지 40%는 메타스페이스·스레드 스택·네트워크 버퍼 몫이다. mem_limit 을 바꾸면 힙도 같이 따라간다.
+    # ExitOnOutOfMemoryError: 메모리가 바닥난 채 반쯤 죽은 상태로 요청을 받지 않고 바로 종료한다
+    JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Seoul -XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError
+    # DB 커넥션 풀 크기 (application 설정의 spring.datasource.hikari.maximum-pool-size 가 이 값을 읽는다).
+    # Spring 3대 × 30 + 결제 서버 최대 20 = 110 으로, 아래 MySQL --max-connections=300 보다 충분히 작다.
+    # 올릴 때는 (대수 × 풀 크기 + 결제 서버) 가 300 을 넘지 않게 한다
+    POPCON_DB_POOL_SIZE: ${POPCON_DB_POOL_SIZE:-30}
     MAIL_USERNAME: ""
     MAIL_PASSWORD: ""
     EMAIL_VERIFICATION_ENABLED: "false"
@@ -69,7 +76,8 @@ x-spring: &spring
     timeout: 3s
     retries: 30
     start_period: 40s
-  mem_limit: 768m
+  # 768m(힙 512m)에서는 10,000명 부하에서 메모리가 모자랐다. 힙은 위 MaxRAMPercentage 로 이 값의 60%
+  mem_limit: 1280m
 
 services:
   nginx:
@@ -83,6 +91,8 @@ services:
       NGINX_HOLD_RATE: ${NGINX_HOLD_RATE:-10r/s}
       NGINX_HOLD_BURST: ${NGINX_HOLD_BURST:-20}
     volumes:
+      # 기본 설정(동시 접속 한도 worker_connections 16384 등). envsubst 템플릿이 아니라 그대로 읽는다
+      - ./docker/loadtest/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./docker/loadtest/nginx/templates:/etc/nginx/templates:ro
       # 정적 파일 캐시. 볼륨이라 컨테이너를 끄거나 다시 만들어도 캐시가 남아, 재시작 직후에도 Spring에 몰리지 않는다
       - nginx-cache:/var/cache/nginx
@@ -134,7 +144,12 @@ services:
       - --collation-server=utf8mb4_0900_ai_ci
       - --default-time-zone=+09:00
       - --event-scheduler=OFF
+      # 커넥션 합계: Spring 3대 × POPCON_DB_POOL_SIZE(30) + 결제 서버 최대 20 = 110 < 300
       - --max-connections=300
+      # 기본 128MB 로는 좌석·예매 테이블이 메모리에 다 올라가지 않아 디스크 읽기가 생긴다
+      - --innodb-buffer-pool-size=1G
+    # 버퍼 풀 1G + 커넥션별 메모리. 다른 컨테이너 메모리를 잠식하지 않게 상한을 둔다
+    mem_limit: 2g
     ports:
       - "127.0.0.1:${POPCON_LT_MYSQL_PORT:-3309}:3306"
     volumes:

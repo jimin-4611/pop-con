@@ -2,6 +2,19 @@
 # - 로그인 세션을 Redis에 둔다 (ClusterSessionConfig)
 # - 좌석 선점·결제 요청·예매 확정 흐름을 켠다. 결제 테이블이 있는 DB에서만 동작한다
 spring:
+  # [공통] DB 커넥션 풀. 설정이 없으면 HikariCP 기본 10개인데 요청 스레드(Tomcat)는 200개라,
+  # 부하 측정에서 가장 먼저 "DB 커넥션 대기"가 한계로 나왔다 (서버 3대, 초당 850~1,000건에서 정체).
+  # - 기본값은 10개 그대로 둔다: compose.yaml·compose.scale.yaml은 팀원이 함께 쓰는 원격 개발 MySQL에 붙으므로
+  #   (여러 명 × 여러 대) 기본값을 키우면 공용 DB의 max_connections를 다 써 버린다.
+  # - 전용 MySQL을 띄우는 부하 테스트(compose.loadtest.yaml)만 POPCON_DB_POOL_SIZE=30으로 키운다
+  #   (서버 수 × 풀 크기 + 결제 서버 20 < MySQL max-connections).
+  # - minimum-idle을 같게 둬 고정 크기 풀로 쓴다 (예매 오픈 순간에 커넥션을 새로 만드느라 늦지 않게).
+  # - connection-timeout: 풀이 다 찼을 때 기본 30초를 기다리면 요청 스레드가 다 묶인다. 3초만 기다리고 실패시킨다.
+  datasource:
+    hikari:
+      maximum-pool-size: ${POPCON_DB_POOL_SIZE:10}
+      minimum-idle: ${POPCON_DB_POOL_SIZE:10}
+      connection-timeout: ${POPCON_DB_POOL_TIMEOUT_MS:3000}
   rabbitmq:
     connection-timeout: 3s
     listener:
@@ -26,6 +39,10 @@ server:
   tomcat:
     mbeanregistry:
       enabled: true
+    # [T-18] 예매 오픈 순간 대기실 입장 요청이 한꺼번에 몰린다 (3초에 1만 건). 스레드가 다 찼을 때 OS가 쌓아 두는
+    # 연결 수(기본 100)를 늘려 연결 거부 대신 잠깐 줄 서게 한다. 요청 스레드 수(기본 200)는 그대로 둔다
+    accept-count: 1000
+    max-connections: 8192
 
 # [T-18] Prometheus가 Spring 부하(JVM·DB 커넥션 풀·API 응답 시간)를 가져가는 주소.
 # Docker 내부망 전용 포트라 NGINX·호스트로는 열지 않는다 (compose.loadtest.yaml, monitoring/prometheus.yml)

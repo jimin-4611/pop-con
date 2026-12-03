@@ -1,9 +1,11 @@
 package com.popcon.member.controller;
 
+import com.popcon.member.security.ClientIpLimiter;
 import com.popcon.member.service.AccountRecoveryService;
 import com.popcon.member.service.AccountRecoveryService.ResetResult;
 import com.popcon.member.service.AccountRecoveryService.TokenStatus;
 import com.popcon.member.service.PasswordRule;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +19,7 @@ import java.util.Map;
 /**
  * [M-03] 아이디 찾기·비밀번호 재설정 API (/api/auth/** 비회원 공개 - SecurityConfig).
  * 메일 요청은 계정이 있든 없든 같은 답을 준다 (가입 여부 노출 방지).
+ * 메일 요청 두 가지는 같은 IP에서 너무 많이 오면 429 (ClientIpLimiter - 계정이 있든 없든 요청 수로만 센다).
  * 재설정 메일의 링크는 React 화면(/popspot/index.html?resetToken=...)을 열고, 화면이 아래 POST로 바꾼다.
  */
 @RestController
@@ -24,9 +27,11 @@ import java.util.Map;
 public class AccountRecoveryApiController {
 
     private final AccountRecoveryService recoveryService;
+    private final ClientIpLimiter ipLimiter;
 
-    public AccountRecoveryApiController(AccountRecoveryService recoveryService) {
+    public AccountRecoveryApiController(AccountRecoveryService recoveryService, ClientIpLimiter ipLimiter) {
         this.recoveryService = recoveryService;
+        this.ipLimiter = ipLimiter;
     }
 
     public record FindIdRequest(String email) {
@@ -43,9 +48,12 @@ public class AccountRecoveryApiController {
 
     /** 아이디 찾기: 가입한 이메일로 아이디를 보낸다 */
     @PostMapping("/find-id")
-    public ResponseEntity<Map<String, String>> findId(@RequestBody FindIdRequest body) {
+    public ResponseEntity<Map<String, String>> findId(@RequestBody FindIdRequest body, HttpServletRequest request) {
         if (blank(body.email())) {
             return error(HttpStatus.BAD_REQUEST, "가입할 때 쓴 이메일을 입력하세요.");
+        }
+        if (!ipLimiter.tryAcquireRecovery(request.getRemoteAddr())) {
+            return error(HttpStatus.TOO_MANY_REQUESTS, ClientIpLimiter.recoveryBlockedMessage());
         }
         recoveryService.sendLoginIdMail(body.email());
         return ok(Map.of("message", AccountRecoveryService.REQUEST_ACCEPTED_MESSAGE));
@@ -53,9 +61,12 @@ public class AccountRecoveryApiController {
 
     /** 비밀번호 재설정 링크 요청 */
     @PostMapping("/password-reset")
-    public ResponseEntity<Map<String, String>> requestReset(@RequestBody ResetRequest body) {
+    public ResponseEntity<Map<String, String>> requestReset(@RequestBody ResetRequest body, HttpServletRequest request) {
         if (blank(body.loginId()) || blank(body.email())) {
             return error(HttpStatus.BAD_REQUEST, "아이디와 가입한 이메일을 입력하세요.");
+        }
+        if (!ipLimiter.tryAcquireRecovery(request.getRemoteAddr())) {
+            return error(HttpStatus.TOO_MANY_REQUESTS, ClientIpLimiter.recoveryBlockedMessage());
         }
         recoveryService.sendPasswordResetMail(body.loginId(), body.email());
         return ok(Map.of("message", AccountRecoveryService.REQUEST_ACCEPTED_MESSAGE));

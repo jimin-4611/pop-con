@@ -5,6 +5,7 @@ import com.popcon.common.dto.PageResponse;
 import com.popcon.member.security.LoginMember;
 import com.popcon.seller.dto.SellerDtos.PublicProduct;
 import com.popcon.seller.service.ProductService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -41,8 +42,8 @@ public class ProductController {
 
     /** 화면의 상품 카드는 이 주소를 새 창으로 연다. 외부 주소는 판매처가 등록할 때 http/https만 받았다 */
     @GetMapping("/api/products/{linkId}/go")
-    public ResponseEntity<Void> go(@PathVariable("linkId") long linkId) {
-        String url = service.click(linkId);
+    public ResponseEntity<Void> go(@PathVariable("linkId") long linkId, HttpServletRequest request) {
+        String url = service.click(linkId, request.getRemoteAddr());
         return ResponseEntity.status(HttpStatus.FOUND)
                 .cacheControl(CacheControl.noStore())
                 .location(URI.create(url))

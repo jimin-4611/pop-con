@@ -149,6 +149,21 @@ docker compose -f compose.loadtest.yaml up -d nginx
 
 회원 단위 선점 제한(10초 5회)은 Spring이 Redis로 따로 걸기 때문에 NGINX 설정과 관계없이 유지됩니다. 응답의 `X-Upstream` 헤더로 어느 Spring이 처리했는지 볼 수 있습니다.
 
+## 용량 설정값
+
+10,000명 테스트에서 드러난 한계를 반영한 값입니다. 바꾼 뒤에는 해당 컨테이너를 다시 만들어야 적용됩니다 (`docker compose -f compose.loadtest.yaml up -d`).
+
+| 항목 | 값 | 위치 |
+|---|---|---|
+| NGINX 동시 접속 | `worker_connections 16384`, `worker_rlimit_nofile 65536` | [nginx/nginx.conf](nginx/nginx.conf) (템플릿 아님) |
+| Spring 제외 규칙 | `max_fails=3 fail_timeout=5s` (연결이 3번 실패한 서버를 5초만 제외), 연결 대기 2초, 연결 오류 시 다른 서버로 1회 재시도 | [nginx/templates/default.conf.template](nginx/templates/default.conf.template) |
+| Spring 메모리 | `mem_limit: 1280m`, 힙은 그 60% (`-XX:MaxRAMPercentage=60`) | `compose.loadtest.yaml` |
+| DB 커넥션 풀 | `POPCON_DB_POOL_SIZE` (기본 30). Spring 3대 × 30 + 결제 서버 최대 20 = 110 < MySQL `--max-connections=300` | `compose.loadtest.yaml` |
+| MySQL | `--innodb-buffer-pool-size=1G`, `mem_limit: 2g` | `compose.loadtest.yaml` |
+| Redis | `maxmemory 512mb`, `noeviction`, `tcp-backlog 1024` | [`docker/redis/redis.conf`](../redis/redis.conf) |
+
+POST·PATCH(선점·결제)는 요청이 Spring에 전달된 뒤에는 NGINX가 다시 보내지 않습니다 (연결조차 못 한 경우에만 재시도). `X-Upstream` 헤더는 로컬 확인용이므로 실제 배포에서는 뺍니다.
+
 ## 예매 후 기능 (T-09, T-10, T-16, T-21)
 
 | 기능 | 화면 | 동작 |

@@ -6,6 +6,7 @@ import com.popcon.member.dto.MyInfoDtos.PasswordChange;
 import com.popcon.member.dto.MyInfoDtos.ProfileUpdate;
 import com.popcon.member.dto.MyInfoDtos.Withdrawal;
 import com.popcon.member.security.LoginMember;
+import com.popcon.member.security.SessionEpochService;
 import com.popcon.member.service.MyAccountException;
 import com.popcon.member.service.MyInfoService;
 import com.popcon.member.service.SocialLoginService;
@@ -46,10 +47,13 @@ public class MyInfoApiController {
 
     private final MyInfoService myInfoService;
     private final SocialLoginService socialLoginService;
+    private final SessionEpochService sessionEpochs;
 
-    public MyInfoApiController(MyInfoService myInfoService, SocialLoginService socialLoginService) {
+    public MyInfoApiController(MyInfoService myInfoService, SocialLoginService socialLoginService,
+                               SessionEpochService sessionEpochs) {
         this.myInfoService = myInfoService;
         this.socialLoginService = socialLoginService;
+        this.sessionEpochs = sessionEpochs;
     }
 
     @GetMapping("/profile")
@@ -70,20 +74,27 @@ public class MyInfoApiController {
         return noStore(myInfoService.changeEmail(memberId(member), request));
     }
 
+    /** 비밀번호를 바꾸면 다른 기기·브라우저의 로그인은 끊고, 바꾼 이 브라우저만 로그인 상태로 둔다 (SessionEpochService) */
     @PostMapping("/password")
     public ResponseEntity<Map<String, String>> changePassword(@RequestBody PasswordChange request,
-                                                              @AuthenticationPrincipal LoginMember member) {
-        myInfoService.changePassword(memberId(member), request);
+                                                              @AuthenticationPrincipal LoginMember member,
+                                                              HttpServletRequest httpRequest) {
+        long memberId = memberId(member);
+        myInfoService.changePassword(memberId, request);
+        // 서비스 트랜잭션이 커밋된 뒤다 (공통 규칙 8: DB 커밋 후 Redis)
+        sessionEpochs.revokeKeepingCurrent(memberId, httpRequest.getSession(false));
         return noStore(Map.of("message", "비밀번호를 바꿨어요."));
     }
 
-    /** 탈퇴 후 이 브라우저의 로그인도 끝낸다 */
+    /** 탈퇴 후 이 브라우저의 로그인도 끝낸다. 다른 기기에 남은 로그인도 다음 요청에서 끊긴다 (SessionEpochService) */
     @PostMapping("/withdraw")
     public ResponseEntity<Map<String, String>> withdraw(@RequestBody Withdrawal request,
                                                         @AuthenticationPrincipal LoginMember member,
                                                         HttpServletRequest httpRequest,
                                                         HttpServletResponse httpResponse) {
-        myInfoService.withdraw(memberId(member), request);
+        long memberId = memberId(member);
+        myInfoService.withdraw(memberId, request);
+        sessionEpochs.revoke(memberId);
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         new SecurityContextLogoutHandler().logout(httpRequest, httpResponse, authentication);
         return noStore(Map.of("message", "탈퇴가 끝났어요. 그동안 팝콘을 이용해 주셔서 고마워요."));

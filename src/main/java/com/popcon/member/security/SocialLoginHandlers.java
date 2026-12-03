@@ -30,7 +30,11 @@ public class SocialLoginHandlers {
     }
 
     public AuthenticationSuccessHandler success() {
-        return (request, response, authentication) -> redirect(request, response, "social=done");
+        return (request, response, authentication) -> {
+            // 세션 무효화 기준 시각과 비교할 로그인 시각 (SessionEpochService)
+            SessionEpochService.stamp(request);
+            redirect(request, response, "social=done");
+        };
     }
 
     /** 확인 대기(이미 가입됨 / 가입 안 됨)는 ?socialPending=1 로 보내 화면이 사용자에게 묻게 한다 */

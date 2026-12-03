@@ -102,6 +102,39 @@ class EventSearchServiceTest {
     }
 
     @Test
+    void 엔진이_받지_않는_깊은_페이지는_빈_페이지로_답하고_엔진을_계속_쓴다() {
+        when(indexService.isReady()).thenReturn(true);
+        when(engine.search(any())).thenReturn(new EventSearchEngine.Hits(12_345, List.of()));
+
+        EventSearchService.Result deep = service.search("모네", null, new PageRequest(200, 60));
+
+        assertThat(deep.engine()).isEqualTo(EventSearchService.Engine.ELASTICSEARCH);
+        assertThat(deep.page().getContent()).isEmpty();
+        assertThat(deep.page().getTotalCount()).isEqualTo(12_345);
+        ArgumentCaptor<EventSearchEngine.Query> query = ArgumentCaptor.forClass(EventSearchEngine.Query.class);
+        verify(engine).search(query.capture());
+        assertThat(query.getValue().size()).isZero();
+        verify(eventService, never()).search(any());
+
+        assertThat(service.search("모네", null, new PageRequest(1, 12)).engine())
+                .isEqualTo(EventSearchService.Engine.ELASTICSEARCH);
+    }
+
+    @Test
+    void 엔진이_요청_하나를_거부해도_다른_검색은_계속_엔진을_쓴다() {
+        when(indexService.isReady()).thenReturn(true);
+        when(engine.search(any()))
+                .thenThrow(new EventSearchEngine.SearchQueryRejectedException("400", null))
+                .thenReturn(new EventSearchEngine.Hits(0, List.of()));
+
+        assertThat(service.search("모네", null, new PageRequest(1, 12)).engine())
+                .isEqualTo(EventSearchService.Engine.MYSQL);
+        assertThat(service.search("모네", null, new PageRequest(1, 12)).engine())
+                .isEqualTo(EventSearchService.Engine.ELASTICSEARCH);
+        verify(engine, times(2)).search(any());
+    }
+
+    @Test
     void 색인_전이거나_검색어가_없으면_MySQL() {
         when(indexService.isReady()).thenReturn(false);
         assertThat(service.search("루피", null, new PageRequest(1, 12)).engine())

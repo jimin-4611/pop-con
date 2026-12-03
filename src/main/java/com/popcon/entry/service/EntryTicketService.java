@@ -22,6 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -127,7 +128,11 @@ public class EntryTicketService implements PayableOrder {
         return new EntryTickets(serverNow, types);
     }
 
-    @Transactional
+    /**
+     * READ COMMITTED: 회원 행을 잠근 뒤의 보유 매수 조회가 방금 커밋된 다른 선점을 봐야 한다.
+     * REPEATABLE READ면 잠금 전 첫 조회(findSaleTarget) 때 스냅샷이 정해져, 같은 회원의 동시 요청이 한도를 넘는다 (펀딩과 같은 방식)
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public HoldView hold(long memberId, long ticketTypeId, int qty) {
         if (!guard.tryAcquireHoldRate(memberId, clock.millis())) {
             throw new EntryException(HttpStatus.TOO_MANY_REQUESTS,
