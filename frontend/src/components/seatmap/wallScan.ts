@@ -25,11 +25,24 @@ const LINE_GAP = 2;
 /** 선을 따라 그릴 때: 줄기가 곧은 선에서 이만큼(좌석 간격의 배수) 벗어나면 꺾인 것으로 보고 조각을 나눈다. 가로·세로에서 이만큼(도) 안이면 반듯한 조각이다 */
 const TRACE_BEND = 0.25;
 const TRACE_SNAP = 1.5;
+/** 이보다(px) 굵은 벽은 굵기만큼 기운 것까지 가로·세로로 반듯하게 둔다 */
+const TRACE_THICK_SNAP = 5;
 /** 벽 줄기에서 이보다(좌석 간격의 배수) 짧은 조각은 그리지 않는다 */
 const TRACE_PIECE_MIN = 0.6;
 /** 한 줄로 놓인 두 벽 조각 사이가 이만큼(좌석 간격의 배수) 안으로 비어 있고, 그 사이가 이 비율 넘게 그려져 있으면 한 벽으로 잇는다 (문 기호가 붙은 자리는 갈림길 때문에 줄기가 짧게 끊긴다) */
 const TRACE_GAP_MAX = 6;
 const TRACE_GAP_INK = 0.9;
+/** 끊긴 두 벽 끝을 잇는 조건: 사이 거리(좌석 간격의 배수) 범위, 잇는 선과 두 벽의 방향 차이(도), 좌석 가운데에서 떨어져야 하는 거리(좌석 크기의 배수) */
+const BRIDGE_GAP_RANGE = [0.5, 20] as const;
+const BRIDGE_LEAN = 20;
+const BRIDGE_SEAT_CLEAR = 0.3;
+/** 잇는 길이 이미 잰 벽에서 이만큼(px) 안으로 지나는 비율이 이보다 높으면 끊긴 자리가 아니다 */
+const BRIDGE_WALL_NEAR = 4;
+const BRIDGE_KEPT_MAX = 0.3;
+/** 휜 길을 나누는 조각의 길이 (좌석 간격의 배수) */
+const BRIDGE_PIECE = 4;
+/** 잇는 길이 곧은 선에서 가장 많이 휘는 정도 (두 끝 사이 거리의 배수) */
+const BRIDGE_BOW_MAX = 0.1;
 /** 선을 따라 그리기 전에 이만큼(px) 부풀려 끊긴 선을 잇는다 */
 const TRACE_JOIN = 2;
 /** 좌석을 지울 때 좌석 가운데에서 지우는 범위 (좌석 크기의 배수). 너무 넓으면 좌석 바로 옆의 벽까지 지워진다 */
@@ -77,14 +90,33 @@ const DOOR_RIM = 3;
 const DOOR_RIM_INK_MAX = 0.3;
 /** 문을 찾아볼 벽 조각의 최소 길이 (좌석 간격의 배수) */
 const DOOR_WALL_MIN = 1;
+/** 문이 벽을 가로질러 닫히는 기호(통로 양쪽 벽에 축을 두고 가운데에서 만나는 양문): 축에서 벽 쪽은 이 비율 넘게 그려져 있고(열린 문짝이 벽에 붙어 있다) 벽에 수직인 쪽은 이 비율보다 적게 그려져 있다(뚫린 통로) */
+const DOOR_JAMB_INK_MIN = 0.7;
+const DOOR_LEAF_INK_MAX = 0.3;
+/** 양문의 두 짝은 반지름이 이 비율까지 달라도 한 쌍으로 본다 */
+const DOOR_PAIR_RADIUS = 0.25;
+/** 벽이 이보다(px) 굵으면 문의 축을 벽 가장자리까지 넓혀 찾는다 */
+const DOOR_EDGE_THICK = 4;
+/** 찾은 문의 축과 반지름을 다듬을 때 옮겨 보는 범위 (반지름의 배수) */
+const DOOR_REFINE = 0.35;
+/** 양문의 두 짝은 방향이 이만큼(도)까지 달라도 한 문으로 합친다 */
+const DOOR_PAIR_LEAN = 15;
+/** 문 기호가 이만큼 있으면 크기를 견줘, 보통 크기의 이 비율보다 작은 것을 뺀다 */
+const DOOR_SIZE_DOORS_MIN = 3;
+/** 벽이 아닌 선에서 찾은 문: 호가 이만큼 그려져 있고, 반지름이 벽에서 찾은 문의 보통 크기와 이 비율 안으로 같아야 한다 */
+const DOOR_LOOSE_ARC_MIN = 0.97;
+const DOOR_LOOSE_SIZE = 0.3;
+const DOOR_SMALL_SHARE = 0.6;
+/** 두 호의 한가운데가 이만큼(반지름의 배수) 안에 있으면 같은 호다 */
+const DOOR_SAME_ARC = 0.4;
 /** 문 기호(1/4 원)의 반지름 범위 (좌석 간격의 배수) */
 const DOOR_RADIUS_RANGE = [0.9, 4] as const;
 /** 원호 위의 점 가운데 이만큼은 그려져 있어야 문으로 본다 */
 const DOOR_ARC_MIN = 0.88;
 /** 문 기호가 이만큼은 있어야 '문을 기호로 그린 도면'으로 보고, 기호 없는 자리의 AI 입구를 뺀다 */
 const DOOR_SYMBOLS_MIN = 2;
-/** 두 문의 가운데 사이가 (두 반지름의 합)의 이 배수 안이면 양문 한 짝으로 본다 */
-const DOOR_PAIR_REACH = 1.1;
+/** 마주 보는 두 문짝의 닫힌 끝 사이가 반지름의 이 배수 안이면 양문 한 짝으로 본다 */
+const DOOR_PAIR_REACH = 0.5;
 /** 입구로 그릴 띠의 두께 (좌석 간격의 배수) */
 const DOOR_THICK = 0.5;
 
@@ -92,7 +124,15 @@ const DOOR_TYPES: readonly Facility['type'][] = ['ENTRANCE', 'EXIT'];
 
 /** index: AI가 읽은 시설 목록에서의 자리. 사진에서 새로 찾은 벽은 -1 */
 interface Wall extends MeasuredLine { index: number }
-interface Door { x: number; y: number; radius: number; angle: number; thick: number; score: number }
+/** x·y: 닫힌 문의 가운데. hinge: 축. shut: 축에서 닫힌 문 끝으로 가는 방향. open: 축에서 열린 문 끝으로 가는 방향 */
+interface Door {
+  x: number; y: number; radius: number; angle: number; thick: number; score: number;
+  hingeX: number; hingeY: number; shutX: number; shutY: number; openX: number; openY: number; crosswise: boolean;
+  /** 축에서 뻗은 두 선(문짝, 벽)이 그려진 정도 (0~2). 점수가 같으면 이 값이 큰 쪽이 진짜 축이다 */
+  backing: number;
+  /** 벽으로 잡히지 않은 선(문간의 짧은 조각)에서 찾은 문 */
+  loose: boolean;
+}
 
 const middleOf = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
 
@@ -182,7 +222,8 @@ function straightLines(ink: Uint8Array, width: number, height: number, pitch: nu
 }
 
 /** 따라 그린 벽 조각. wide: 가로·세로 모두 큰 그림(객석 테두리)에 딸렸거나, 갈라지지 않고 길게 이어진 줄기의 조각인지 */
-interface TracedLine extends MeasuredLine { wide: boolean }
+/** minor: 긴 조각이 없는 줄기의 조각. 벽으로 그리지는 않고 문의 축을 찾는 데만 쓴다 (문 기호가 여럿 붙어 잘게 끊긴 문간의 선) */
+interface TracedLine extends MeasuredLine { wide: boolean; minor: boolean }
 
 /**
  * 그려진 선을 따라가며 벽을 뽑는다. 선을 한 점 두께의 뼈대로 깎고, 갈림길 사이의 줄기마다 꺾이는 점만 남겨 곧은 조각으로 나눈다.
@@ -316,7 +357,7 @@ function tracedLines(ink: Uint8Array, width: number, height: number, pitch: numb
     // 긴 조각이 하나도 없는 줄기는 벽이 아니다: 문 기호(작은 원호)와 구불구불한 기호는 짧은 조각으로만 나뉜다
     let longest = 0;
     for (let index = 1; index < keep.length; index += 1) longest = Math.max(longest, reachOf(index));
-    if (longest < minLength) continue;
+    const minor = longest < minLength;
     for (let index = 1; index < keep.length; index += 1) {
       const from = keep[index - 1];
       const to = keep[index];
@@ -324,7 +365,8 @@ function tracedLines(ink: Uint8Array, width: number, height: number, pitch: numb
       // 벽 줄기 안의 짧은 조각(꺾인 턱)도 남겨야 벽이 끊기지 않는다.
       // 짧은 조각이 잇달아 나오면 작게 도는 원호다: 벽 끝에서 이어지는 문 기호이니 뺀다
       if (length < pitch * TRACE_PIECE_MIN) continue;
-      if (length < minLength && ((index > 1 && reachOf(index - 1) < minLength) || (index < keep.length - 1 && reachOf(index + 1) < minLength))) continue;
+      if (!minor && length < minLength && ((index > 1 && reachOf(index - 1) < minLength) || (index < keep.length - 1 && reachOf(index + 1) < minLength))) continue;
+      if (minor && length < pitch * DOOR_WALL_MIN) continue;
       const dx = (xs[to] - xs[from]) / length;
       const dy = (ys[to] - ys[from]) / length;
       // 두께와 가운데: 조각에 수직으로 그려진 점을 센다
@@ -353,10 +395,12 @@ function tracedLines(ink: Uint8Array, width: number, height: number, pitch: numb
       let angle = (Math.atan2(dy, dx) * 180) / Math.PI;
       angle = ((angle % 180) + 180) % 180;
       // 거의 가로·세로인 조각은 반듯하게 둔다
-      for (const flat of [0, 90, 180]) if (Math.abs(angle - flat) <= TRACE_SNAP) angle = flat % 180;
+      // 굵은 벽은 뼈대가 굵기 안에서 흔들린다: 길이에 걸쳐 기운 폭이 굵기보다 작으면 반듯한 벽이다
+      const snap = thick >= TRACE_THICK_SNAP ? Math.max(TRACE_SNAP, (Math.atan2(thick, length) * 180) / Math.PI) : TRACE_SNAP;
+      for (const flat of [0, 90, 180]) if (Math.abs(angle - flat) <= snap) angle = flat % 180;
       lines.push({
         x: (xs[from] + xs[to]) / 2 - dy * middle, y: (ys[from] + ys[to]) / 2 + dx * middle,
-        length: length + 1, thick, angle, wide: wide[path[from]] === 1 || path.length >= wideMin,
+        length: length + 1, thick, angle, wide: wide[path[from]] === 1 || path.length >= wideMin, minor,
       });
     }
   }
@@ -367,7 +411,7 @@ function tracedLines(ink: Uint8Array, width: number, height: number, pitch: numb
       for (let second = first + 1; second < lines.length && !joined; second += 1) {
         const a = lines[first];
         const b = lines[second];
-        if (Math.abs((((a.angle - b.angle) % 180) + 270) % 180 - 90) > 3) continue;
+        if (a.minor || b.minor || Math.abs((((a.angle - b.angle) % 180) + 270) % 180 - 90) > 3) continue;
         const angle = (a.angle * Math.PI) / 180;
         const dx = Math.cos(angle);
         const dy = Math.sin(angle);
@@ -390,8 +434,47 @@ function tracedLines(ink: Uint8Array, width: number, height: number, pitch: numb
         const lift = (across * b.length) / (a.length + b.length);
         lines[first] = {
           x: a.x + dx * middle - dy * lift, y: a.y + dy * middle + dx * lift, length: to - from,
-          thick: a.length >= b.length ? a.thick : b.thick, angle: a.length >= b.length ? a.angle : b.angle, wide: a.wide || b.wide,
+          thick: a.length >= b.length ? a.thick : b.thick, angle: a.length >= b.length ? a.angle : b.angle, wide: a.wide || b.wide, minor: false,
         };
+        lines.splice(second, 1);
+        joined = true;
+      }
+    }
+  }
+  // 굵은 벽의 모서리에서는 뼈대가 비스듬히 잘려 짧은 조각이 기운다: 긴 벽의 줄 위에 놓인 짧은 조각은 그 벽에 붙인다
+  for (let joined = true; joined;) {
+    joined = false;
+    for (let first = 0; first < lines.length && !joined; first += 1) {
+      const long = lines[first];
+      if (long.minor || long.length < minLength) continue;
+      const angle = (long.angle * Math.PI) / 180;
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      for (let second = 0; second < lines.length && !joined; second += 1) {
+        const stub = lines[second];
+        if (second === first || stub.minor || stub.length >= minLength) continue;
+        const lean = (stub.angle * Math.PI) / 180;
+        const reach = Math.max(long.thick, stub.thick);
+        const tips = [-1, 1].map((end) => {
+          const x = stub.x + (Math.cos(lean) * stub.length * end) / 2 - long.x;
+          const y = stub.y + (Math.sin(lean) * stub.length * end) / 2 - long.y;
+          return [x * dx + y * dy, -x * dy + y * dx];
+        });
+        if (tips.some(([, across]) => Math.abs(across) > reach)) continue;
+        const near = Math.min(...tips.map(([along]) => Math.abs(along)));
+        const far = tips.reduce((best, tip) => (Math.abs(tip[0]) > Math.abs(best[0]) ? tip : best))[0];
+        if (Math.abs(far) <= long.length / 2 || near - long.length / 2 > pitch * TRACE_GAP_MAX) continue;
+        const way = Math.sign(far);
+        let inked = 0;
+        const steps = Math.max(1, Math.round(Math.abs(far) - long.length / 2));
+        for (let step = 0; step <= steps; step += 1) {
+          const along = way * (long.length / 2 + step);
+          if (drawn(long.x + dx * along, long.y + dy * along)) inked += 1;
+        }
+        if (inked / (steps + 1) < TRACE_GAP_INK) continue;
+        const from = Math.min(-long.length / 2, far);
+        const to = Math.max(long.length / 2, far);
+        lines[first] = { ...long, x: long.x + (dx * (from + to)) / 2, y: long.y + (dy * (from + to)) / 2, length: to - from, wide: long.wide || stub.wide };
         lines.splice(second, 1);
         joined = true;
       }
@@ -824,9 +907,91 @@ export function measureFacilities(scan: SeatScan, facilities: readonly Facility[
   };
   for (let index = walls.length - 1; index >= 0; index -= 1) if (inLabelBox(walls[index]) || inStage(walls[index])) walls.splice(index, 1);
   // 짧은 조각은 큰 그림(객석 테두리)에 딸려 있을 때만 벽이다. 글자·기호의 획은 작은 그림에 딸려 있다
-  const measured = tracedLines(ink, width, height, pitch)
-    .filter(line => (line.length >= pitch * LINE_SEATS_MIN || line.wide)
-      && inVenue(line) && !crowded(line) && !amongSeats(line) && !inLabelBox(line) && !inStage(line));
+  const traced = tracedLines(ink, width, height, pitch).filter(line => !crowded(line) && !inLabelBox(line) && !inStage(line));
+  const measured = traced.filter(line => !line.minor && (line.length >= pitch * LINE_SEATS_MIN || line.wide) && inVenue(line) && !amongSeats(line));
+  // 좌석 줄에 바짝 붙은 벽은 좌석을 지울 때 함께 지워져 끊긴다: 끊긴 두 벽 끝 사이가 원래 사진에 그려져 있으면 잇는다
+  {
+    const full = scan.ink.data;
+    const inkedAt = (x: number, y: number) => {
+      const column = Math.round(x);
+      const row = Math.round(y);
+      return column >= 0 && row >= 0 && column < width && row < height && full[row * width + column] === 1;
+    };
+    const clear = Math.min(scan.side, scan.pitch) * shrink * BRIDGE_SEAT_CLEAR;
+    const tips = measured.flatMap((line, index) => {
+      const [x1, y1, x2, y2] = ends(line);
+      return [{ index, x: x1, y: y1 }, { index, x: x2, y: y2 }];
+    });
+    const leanOf = (first: number, second: number) => Math.abs((((first - second) % 180) + 270) % 180 - 90);
+    const inkedNear = (x: number, y: number) => [-1, 0, 1].some(offY => [-1, 0, 1].some(offX => inkedAt(x + offX, y + offY)));
+    /** 두 벽 끝을 잇는 길: 곧은 선부터 양쪽으로 조금씩 휘어 보며 원래 사진의 선을 가장 잘 따라가는 곡선을 고른다 (휜 벽) */
+    const pathOf = (a: typeof tips[number], b: typeof tips[number], gap: number) => {
+      const steps = Math.max(2, Math.round(gap));
+      const normalX = -(b.y - a.y) / gap;
+      const normalY = (b.x - a.x) / gap;
+      let best: { path: (readonly [number, number])[]; inked: number } | null = null;
+      const reach = Math.ceil(gap * BRIDGE_BOW_MAX);
+      for (let bow = 0; bow <= reach; bow += 1) {
+        for (const side of bow ? [1, -1] : [1]) {
+          // 가운데가 bow만큼 벗어나는 2차 곡선
+          const bendX = (a.x + b.x) / 2 + normalX * bow * side * 2;
+          const bendY = (a.y + b.y) / 2 + normalY * bow * side * 2;
+          const path = Array.from({ length: steps + 1 }, (_, step) => {
+            const t = step / steps;
+            return [
+              (1 - t) * (1 - t) * a.x + 2 * t * (1 - t) * bendX + t * t * b.x, (1 - t) * (1 - t) * a.y + 2 * t * (1 - t) * bendY + t * t * b.y,
+            ] as const;
+          });
+          const inked = path.filter(([x, y]) => inkedNear(x, y)).length / path.length;
+          if (!best || inked > best.inked) best = { path, inked };
+        }
+      }
+      return best!;
+    };
+    const walled = measured.map(ends);
+    const spans: { from: number; to: number; gap: number; path: (readonly [number, number])[] }[] = [];
+    for (let from = 0; from < tips.length; from += 1) {
+      for (let to = from + 1; to < tips.length; to += 1) {
+        const a = tips[from];
+        const b = tips[to];
+        if (a.index === b.index) continue;
+        const gap = Math.hypot(b.x - a.x, b.y - a.y);
+        if (gap < pitch * BRIDGE_GAP_RANGE[0] || gap > pitch * BRIDGE_GAP_RANGE[1]) continue;
+        const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+        if (leanOf(angle, measured[a.index].angle) > BRIDGE_LEAN || leanOf(angle, measured[b.index].angle) > BRIDGE_LEAN) continue;
+        const { path, inked } = pathOf(a, b, gap);
+        // 이미 잰 벽을 따라가는 길이면 끊긴 자리가 아니다 (벽 위에 덧그리지 않는다)
+        const kept = path.filter(([x, y]) => walled.some(([x1, y1, x2, y2]) => {
+          const length = Math.hypot(x2 - x1, y2 - y1) || 1;
+          const along = ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / length;
+          return along >= 0 && along <= length && Math.abs((x - x1) * (y2 - y1) - (y - y1) * (x2 - x1)) / length <= BRIDGE_WALL_NEAR;
+        })).length / path.length;
+        if (inked < TRACE_GAP_INK || kept > BRIDGE_KEPT_MAX) continue;
+        // 좌석 줄을 타고 가는 길은 벽이 아니다: 좌석 가운데를 지나면 잇지 않는다
+        if (path.some(([x, y]) => scan.seats.some(seat => Math.hypot(seat.x * shrink - x, seat.y * shrink - y) < clear))) continue;
+        spans.push({ from, to, gap, path });
+      }
+    }
+    spans.sort((first, second) => first.gap - second.gap);
+    const used = new Set<number>();
+    for (const { from, to, gap, path } of spans) {
+      if (used.has(from) || used.has(to)) continue;
+      used.add(from).add(to);
+      const thick = Math.min(measured[tips[from].index].thick, measured[tips[to].index].thick);
+      // 휜 길은 곧은 조각 여러 개로 나눈다
+      const pieces = Math.max(1, Math.round(gap / (pitch * BRIDGE_PIECE)));
+      for (let piece = 0; piece < pieces; piece += 1) {
+        const [x1, y1] = path[Math.round(((path.length - 1) * piece) / pieces)];
+        const [x2, y2] = path[Math.round(((path.length - 1) * (piece + 1)) / pieces)];
+        measured.push({
+          x: (x1 + x2) / 2, y: (y1 + y2) / 2, length: Math.hypot(x2 - x1, y2 - y1), thick,
+          angle: (((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI) % 180 + 180) % 180, wide: true, minor: false,
+        });
+      }
+    }
+  }
+  // 객석 밖으로 튀어나온 통로(로비로 나가는 문간)의 선: 벽으로 그리지는 않지만 문의 축은 여기에도 있다
+  const porch: Wall[] = traced.filter(line => !measured.includes(line) && !amongSeats(line)).map(line => ({ ...line, index: -1 }));
   // AI가 적은 벽과 같은 선이면 잰 선으로 바꾼다
   const replaced = new Set<number>();
   for (const line of measured) {
@@ -850,59 +1015,187 @@ export function measureFacilities(scan: SeatScan, facilities: readonly Facility[
   const maxRadius = Math.round(pitch * DOOR_RADIUS_RANGE[1]);
   const ARC_FROM = (18 * Math.PI) / 180;
   const ARC_TO = (80 * Math.PI) / 180;
-  for (const wall of kept) {
+  /** 축에서 from 방향(0°)부터 to 방향(90°)으로 도는 1/4 원이 그려진 정도. 문 기호가 아니면 0 */
+  const arcScore = (hingeX: number, hingeY: number, fromX: number, fromY: number, toX: number, toY: number, radius: number) => {
+    // 벽에서 떨어진 곳(45°)부터 본다: 여기 그려진 게 없으면 문이 아니다
+    const probe = radius * Math.SQRT1_2;
+    if (!near(hingeX + probe * (fromX + toX), hingeY + probe * (fromY + toY))) return 0;
+    const samples = Math.max(8, Math.round(radius * (ARC_TO - ARC_FROM)));
+    let hits = 0;
+    let rim = 0;
+    for (let sample = 0; sample <= samples; sample += 1) {
+      const sweep = ARC_FROM + ((ARC_TO - ARC_FROM) * sample) / samples;
+      const spot = (far: number) => [
+        hingeX + far * (Math.cos(sweep) * fromX + Math.sin(sweep) * toX), hingeY + far * (Math.cos(sweep) * fromY + Math.sin(sweep) * toY),
+      ] as const;
+      if (near(...spot(radius))) hits += 1;
+      if (at(...spot(radius - DOOR_RIM))) rim += 1;
+      if (at(...spot(radius + DOOR_RIM))) rim += 1;
+    }
+    const score = hits / (samples + 1);
+    return score < DOOR_ARC_MIN || rim > (samples + 1) * 2 * DOOR_RIM_INK_MAX ? 0 : score;
+  };
+  /** 축에서 한 방향으로 반지름만큼 가는 길이 그려진 비율 */
+  const inkAlong = (hingeX: number, hingeY: number, wayX: number, wayY: number, radius: number) => {
+    let seen = 0;
+    let hits = 0;
+    for (let far = Math.ceil(radius * 0.3); far <= radius * 0.9; far += 1) {
+      seen += 1;
+      // 축이 한두 점 어긋나 있어도 옆의 선을 본다
+      if ([-2, 0, 2].some(off => near(hingeX + wayX * far - wayY * off, hingeY + wayY * far + wayX * off))) hits += 1;
+    }
+    return seen ? hits / seen : 0;
+  };
+  /** 호의 한가운데(45°) */
+  const arcMiddle = (door: Door) => [
+    door.hingeX + (door.radius * (door.shutX + door.openX)) * Math.SQRT1_2, door.hingeY + (door.radius * (door.shutY + door.openY)) * Math.SQRT1_2,
+  ] as const;
+  // 같은 문: 닫힌 자리가 겹치거나, 같은 호를 다른 축에서 본 것
+  const apart = (door: Door) => !doors.some((other) => {
+    const reach = Math.max(other.radius, door.radius);
+    const [x, y] = arcMiddle(door);
+    const [otherX, otherY] = arcMiddle(other);
+    return Math.hypot(other.x - door.x, other.y - door.y) < reach * 0.75 || Math.hypot(otherX - x, otherY - y) < reach * DOOR_SAME_ARC;
+  });
+  const found: Door[] = [];
+  const hosts = [...kept.map(wall => ({ wall, loose: false })), ...porch.map(wall => ({ wall, loose: true }))];
+  for (const { wall, loose } of hosts) {
     // 꺾인 턱 같은 짧은 조각에서는 문을 찾지 않는다 (모서리를 문 기호로 잘못 본다)
     if (wall.length < pitch * DOOR_WALL_MIN) continue;
     const angle = (wall.angle * Math.PI) / 180;
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
-    const found: Door[] = [];
-    for (let along = -wall.length / 2 - wall.thick; along <= wall.length / 2 + wall.thick; along += 1) {
-      const hingeX = wall.x + dx * along;
-      const hingeY = wall.y + dy * along;
-      for (const way of [1, -1]) {
-        for (const side of [1, -1]) {
-          for (let radius = minRadius; radius <= maxRadius; radius += 1) {
-            // 벽에서 떨어진 곳(45°)부터 본다: 여기 그려진 게 없으면 문이 아니다
-            const probe = radius * Math.SQRT1_2;
-            if (!near(hingeX + probe * (way * dx - side * dy), hingeY + probe * (way * dy + side * dx))) continue;
-            const samples = Math.max(8, Math.round(radius * (ARC_TO - ARC_FROM)));
-            let hits = 0;
-            let rim = 0;
-            for (let sample = 0; sample <= samples; sample += 1) {
-              const sweep = ARC_FROM + ((ARC_TO - ARC_FROM) * sample) / samples;
-              const alongWall = Math.cos(sweep) * way;
-              const away = Math.sin(sweep) * side;
-              const spot = (far: number) => [hingeX + far * (alongWall * dx - away * dy), hingeY + far * (alongWall * dy + away * dx)] as const;
-              if (near(...spot(radius))) hits += 1;
-              if (at(...spot(radius - DOOR_RIM))) rim += 1;
-              if (at(...spot(radius + DOOR_RIM))) rim += 1;
+    // 축은 벽의 가운데가 아니라 가장자리에 있을 수 있다 (굵은 벽, 두 줄로 그린 벽)
+    const edge = wall.thick >= DOOR_EDGE_THICK ? Math.ceil(wall.thick / 2) + 1 : 1;
+    // 호는 한 점 어긋난 것까지 그려진 것으로 보므로 축은 두 점 간격으로 훑어도 놓치지 않는다
+    for (let along = -wall.length / 2 - wall.thick; along <= wall.length / 2 + wall.thick; along += 2) {
+      for (let across = -edge; across <= edge; across += edge > 1 ? 2 : 1) {
+        const hingeX = wall.x + dx * along - dy * across;
+        const hingeY = wall.y + dy * along + dx * across;
+        for (const way of [1, -1]) {
+          for (const side of [1, -1]) {
+            const [fromX, fromY, toX, toY] = [way * dx, way * dy, -side * dy, side * dx];
+            for (let radius = minRadius; radius <= maxRadius; radius += 1) {
+              const score = arcScore(hingeX, hingeY, fromX, fromY, toX, toY, radius);
+              if (!score) continue;
+              // 문이 닫히는 쪽: 보통은 벽을 따라 닫힌다. 벽 쪽이 그려져 있고 수직인 쪽이 비어 있으면 벽을 가로질러 닫힌다
+              // 좌석 바로 옆의 작은 호는 좌석 테두리 자국이다
+              const middleX = Math.round(hingeX + radius * (fromX + toX) * Math.SQRT1_2);
+              const middleY = Math.round(hingeY + radius * (fromY + toY) * Math.SQRT1_2);
+              if (middleX >= 0 && middleY >= 0 && middleX < width && middleY < height && zone[middleY * width + middleX]) continue;
+              const leaf = inkAlong(hingeX, hingeY, toX, toY, radius);
+              const jamb = inkAlong(hingeX, hingeY, fromX, fromY, radius);
+              // 호만 있고 축에서 뻗은 선(문짝이나 벽)이 없으면 문 기호가 아니다
+              if (leaf < DOOR_JAMB_INK_MIN && jamb < DOOR_JAMB_INK_MIN) continue;
+              const crosswise = leaf < DOOR_LEAF_INK_MAX && jamb >= DOOR_JAMB_INK_MIN;
+              const [shutX, shutY, openX, openY] = crosswise ? [toX, toY, fromX, fromY] : [fromX, fromY, toX, toY];
+              found.push({
+                x: hingeX + (shutX * radius) / 2, y: hingeY + (shutY * radius) / 2, radius, thick: wall.thick, score,
+                angle: crosswise ? (wall.angle + 90) % 180 : wall.angle, hingeX, hingeY, shutX, shutY, openX, openY, crosswise, backing: leaf + jamb, loose,
+              });
             }
-            const score = hits / (samples + 1);
-            if (score < DOOR_ARC_MIN || rim > (samples + 1) * 2 * DOOR_RIM_INK_MAX) continue;
-            // 문이 열리는 자리(벽 위, 축에서 반지름만큼)가 입구다
-            found.push({ x: hingeX + (dx * way * radius) / 2, y: hingeY + (dy * way * radius) / 2, radius, angle: wall.angle, thick: wall.thick, score });
           }
         }
       }
     }
-    // 같은 문이 한두 점 차이로 여러 번 잡힌다: 점수가 높은 것부터 남기고 겹치는 것은 버린다
-    found.sort((a, b) => b.score - a.score || b.radius - a.radius);
+  }
+  // 같은 문이 한두 점 차이로, 또 이웃한 벽에서 여러 번 잡힌다: 점수가 높은 것부터 남기고 겹치는 것은 버린다
+  found.sort((a, b) => b.score - a.score || b.backing - a.backing || b.radius - a.radius);
+  for (const door of found) if (!door.loose && apart(door)) doors.push(door);
+  /** 두 문짝이 마주 보고 닫히는가: 닫히는 방향이 반대이고 닫힌 끝이 맞닿는다 */
+  const facing = (door: Door, other: Door) => other !== door
+    && other.shutX * door.shutX + other.shutY * door.shutY < -Math.cos((DOOR_PAIR_LEAN * Math.PI) / 180)
+    && Math.hypot(
+      other.hingeX + other.shutX * other.radius - door.hingeX - door.shutX * door.radius,
+      other.hingeY + other.shutY * other.radius - door.hingeY - door.shutY * door.radius,
+    ) <= ((other.radius + door.radius) / 2) * DOOR_PAIR_REACH;
+  /** 양문의 맞은편 짝: 닫힌 문 끝 너머에 축을 두고 마주 보는 1/4 원. 맞은편 축이 벽으로 잡히지 않은 자리에 있어도 찾는다 */
+  const mirrorOf = (door: Door): Door | null => {
+    let partner: Door | null = null;
+    const slack = Math.max(2, Math.round(door.radius * DOOR_PAIR_RADIUS));
+    for (let radius = Math.max(minRadius, door.radius - slack); radius <= door.radius + slack; radius += 1) {
+      for (let slip = -2; slip <= 2; slip += 1) {
+        const hingeX = door.hingeX + door.shutX * (door.radius + radius + slip);
+        const hingeY = door.hingeY + door.shutY * (door.radius + radius + slip);
+        const score = door.crosswise
+          ? arcScore(hingeX, hingeY, door.openX, door.openY, -door.shutX, -door.shutY, radius)
+          : arcScore(hingeX, hingeY, -door.shutX, -door.shutY, door.openX, door.openY, radius);
+        if (!score || (partner && partner.score >= score)) continue;
+        partner = {
+          ...door, x: hingeX - (door.shutX * radius) / 2, y: hingeY - (door.shutY * radius) / 2, radius, score,
+          hingeX, hingeY, shutX: -door.shutX, shutY: -door.shutY,
+        };
+      }
+    }
+    return partner;
+  };
+  for (const door of [...doors]) {
+    if (doors.some(other => facing(door, other))) continue;
+    const partner = mirrorOf(door);
+    if (partner && apart(partner)) doors.push(partner);
+  }
+  // 한 도면의 문 기호는 크기가 비슷하다: 다른 문보다 훨씬 작은 호는 글자 획이나 좌석 자국이다
+  if (doors.length >= DOOR_SIZE_DOORS_MIN) {
+    const usual = middleOf(doors.map(door => door.radius));
+    for (let index = doors.length - 1; index >= 0; index -= 1) if (doors[index].radius < usual * DOOR_SMALL_SHARE) doors.splice(index, 1);
+  }
+  // 벽이 아닌 선(문간의 짧은 조각)에는 문처럼 보이는 호가 많다. 벽에서 찾은 문과 크기가 비슷하고,
+  // 마주 보는 짝이 있는 양문일 때만 받는다
+  if (doors.length) {
+    const usual = middleOf(doors.map(door => door.radius));
     for (const door of found) {
-      if (!doors.some(other => Math.hypot(other.x - door.x, other.y - door.y) < Math.max(other.radius, door.radius) * 0.75)) doors.push(door);
+      if (!door.loose || door.score < DOOR_LOOSE_ARC_MIN || Math.abs(door.radius - usual) > usual * DOOR_LOOSE_SIZE || !apart(door)) continue;
+      // 이미 찾은 문의 호 안쪽에 축이 있으면 이웃한 문들의 호를 엮어 본 것이다
+      if (doors.some((other) => { const [x, y] = arcMiddle(other); return Math.hypot(x - door.hingeX, y - door.hingeY) < other.radius; })) continue;
+      if (doors.some(other => facing(door, other))) { doors.push(door); continue; }
+      const partner = mirrorOf(door);
+      if (partner && apart(partner)) doors.push(door, partner);
     }
   }
-  // 나란히 붙은 두 짝(양문)은 문 하나로 합친다
+  // 축과 반지름을 다듬는다: 한 점 어긋난 것까지 받아 준 탓에 축이 몇 점씩 밀려 있다. 호가 그려진 점을 가장 많이 지나는 자리로 옮긴다
+  const exactArc = (hingeX: number, hingeY: number, door: Door, radius: number) => {
+    const samples = Math.max(8, Math.round(radius * 1.4));
+    let hits = 0;
+    for (let sample = 0; sample <= samples; sample += 1) {
+      const sweep = ((5 + (80 * sample) / samples) * Math.PI) / 180;
+      if (at(
+        hingeX + radius * (Math.cos(sweep) * door.shutX + Math.sin(sweep) * door.openX),
+        hingeY + radius * (Math.cos(sweep) * door.shutY + Math.sin(sweep) * door.openY),
+      )) hits += 1;
+    }
+    return hits / (samples + 1);
+  };
+  doors.forEach((door, index) => {
+    const slack = Math.max(2, Math.round(door.radius * DOOR_REFINE));
+    let best = { hingeX: door.hingeX, hingeY: door.hingeY, radius: door.radius, value: exactArc(door.hingeX, door.hingeY, door, door.radius) };
+    for (let radius = Math.max(minRadius, door.radius - slack); radius <= door.radius + slack; radius += 1) {
+      for (let shut = -slack; shut <= slack; shut += 1) {
+        for (let open = -2; open <= 2; open += 1) {
+          const hingeX = door.hingeX + door.shutX * shut + door.openX * open;
+          const hingeY = door.hingeY + door.shutY * shut + door.openY * open;
+          // 같은 값이면 덜 옮긴 쪽
+          const value = exactArc(hingeX, hingeY, door, radius) - (Math.abs(radius - door.radius) + Math.abs(shut) + Math.abs(open)) * 0.001;
+          if (value > best.value) best = { hingeX, hingeY, radius, value };
+        }
+      }
+    }
+    doors[index] = {
+      ...door, hingeX: best.hingeX, hingeY: best.hingeY, radius: best.radius,
+      x: best.hingeX + (door.shutX * best.radius) / 2, y: best.hingeY + (door.shutY * best.radius) / 2,
+    };
+  });
+  // 마주 보고 닫히는 두 짝(양문)은 문 하나로 합친다: 닫힌 문 끝이 서로 맞닿는다
   const merged: Door[] = [];
+  const paired = new Set<Door>();
   for (const door of doors) {
-    const pair = merged.find(other => Math.abs(other.angle - door.angle) < 1
-      && Math.hypot(other.x - door.x, other.y - door.y) <= (other.radius + door.radius) * DOOR_PAIR_REACH);
-    if (pair) {
-      const span = Math.hypot(pair.x - door.x, pair.y - door.y) + (pair.radius + door.radius) / 2;
-      pair.x = (pair.x + door.x) / 2;
-      pair.y = (pair.y + door.y) / 2;
-      pair.radius = span;
-    } else merged.push({ ...door });
+    if (paired.has(door)) continue;
+    const pair = doors.find(other => !paired.has(other) && facing(door, other));
+    if (!pair) { merged.push({ ...door }); continue; }
+    paired.add(door).add(pair);
+    merged.push({
+      ...door, x: (door.hingeX + pair.hingeX) / 2, y: (door.hingeY + pair.hingeY) / 2,
+      radius: Math.hypot(pair.hingeX - door.hingeX, pair.hingeY - door.hingeY),
+    });
   }
 
   // ---------- 고친 시설 목록 ----------
