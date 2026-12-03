@@ -7,25 +7,67 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #map {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #f5f5f4;
+      font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Reset harsh default Leaflet shadows & borders */
     .leaflet-bar,
     .leaflet-control-layers,
     .leaflet-popup-content-wrapper,
     .leaflet-popup-tip,
     .leaflet-tooltip { box-shadow: none; }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body, #map {
-      width: 100%;
-      height: 100%;
+    /* Custom sleek glassmorphic Zoom Control */
+    .leaflet-bottom.leaflet-right {
+      right: 14px;
+      bottom: 14px;
+    }
+    .leaflet-bottom .leaflet-control-zoom {
+      margin: 0 !important;
+      border: 1px solid rgba(28, 25, 23, 0.1) !important;
+      border-radius: 14px !important;
       overflow: hidden;
-      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, sans-serif;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 8px 24px -6px rgba(28, 25, 23, 0.16);
+    }
+    .leaflet-control-zoom a {
+      width: 36px !important;
+      height: 36px !important;
+      line-height: 36px !important;
+      background: transparent !important;
+      color: #292524 !important;
+      font-size: 16px !important;
+      font-weight: 700 !important;
+      border: 0 !important;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .leaflet-control-zoom a:first-child {
+      border-bottom: 1px solid rgba(28, 25, 23, 0.08) !important;
+    }
+    .leaflet-control-zoom a:hover {
+      background: #f5f5f4 !important;
+      color: #0c0a09 !important;
     }
 
-    /* User GPS Marker */
+    /* User / Anchor Location Marker */
     .my-loc-container {
       position: relative;
       width: 22px;
       height: 22px;
+      animation: pinDrop 0.28s cubic-bezier(0.22, 1.35, 0.36, 1);
+    }
+    @keyframes pinDrop {
+      0% { transform: translateY(-14px) scale(0.75); opacity: 0; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
     }
     .my-loc-pulse {
       position: absolute;
@@ -35,320 +77,298 @@
       width: 18px;
       height: 18px;
       border-radius: 50%;
-      background: rgba(16, 185, 129, 0.45);
-      animation: myLocRadar 2s infinite ease-out;
+      background: rgba(16, 185, 129, 0.42);
+      animation: myLocRadar 2.2s infinite ease-out;
     }
     .my-loc-dot {
       position: absolute;
       top: 50%;
       left: 50%;
       transform: translate(-50%, -50%);
-      width: 14px;
-      height: 14px;
+      width: 15px;
+      height: 15px;
       border-radius: 50%;
       background: #10b981;
       border: 3px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(6, 78, 59, 0.35);
     }
     .my-loc-label {
       position: absolute;
-      top: 22px;
+      top: 23px;
       left: 50%;
       transform: translateX(-50%);
-      background: #064e3b;
-      color: #ecfdf5;
-      font-size: 9.5px;
-      font-weight: 800;
-      padding: 2px 6px;
-      border-radius: 9999px;
-      white-space: nowrap;
-      border: 1px solid #34d399;
-    }
-    @keyframes myLocRadar {
-      0% { transform: translate(-50%, -50%) scale(1); opacity: 0.9; }
-      100% { transform: translate(-50%, -50%) scale(4); opacity: 0; }
-    }
-
-    /* Event Pin Marker */
-    .ev-pin-wrap {
-      position: relative;
-      cursor: pointer;
-      user-select: none;
-    }
-    .ev-pin {
-      position: absolute;
-      bottom: 6px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: #ffffff;
-      color: #1c1917;
-      border: 2px solid #1c1917;
-      border-radius: 9999px;
-      padding: 4px 10px 4px 6px;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      font-size: 11.5px;
-      font-weight: 800;
+      gap: 4px;
+      background: rgba(28, 25, 23, 0.92);
+      color: #fafaf9;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      padding: 3px 9px;
+      border-radius: 9999px;
       white-space: nowrap;
-      transition: transform 0.15s, background 0.15s;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 4px 14px rgba(28, 25, 23, 0.24);
+      backdrop-filter: blur(6px);
     }
-    .ev-pin:hover {
-      transform: translateX(-50%) scale(1.06);
-      z-index: 500;
-    }
-    .ev-pin.selected {
-      background: #1c1917;
-      color: #fde047;
-      border-color: #f59e0b;
-      transform: translateX(-50%) scale(1.1);
-    }
-    .ev-pin::after {
-      content: '';
-      position: absolute;
-      bottom: -6px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 0;
-      height: 0;
-      border-left: 5px solid transparent;
-      border-right: 5px solid transparent;
-      border-top: 6px solid #1c1917;
-    }
-    .ev-pin.selected::after {
-      border-top-color: #f59e0b;
-    }
-    .ev-cat-dot {
-      width: 18px;
-      height: 18px;
+    .my-loc-label-dot {
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 10px;
-      color: #ffffff;
+      background: #34d399;
       flex-shrink: 0;
     }
+    @keyframes myLocRadar {
+      0% { transform: translate(-50%, -50%) scale(1); opacity: 0.85; }
+      100% { transform: translate(-50%, -50%) scale(4.2); opacity: 0; }
+    }
+
+    /* Event Pins */
+    .ev-pin {
+      position: absolute;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      min-width: 32px;
+      min-height: 32px;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 3px;
+      border: 1.5px solid rgba(255, 255, 255, 0.95);
+      border-radius: 9999px;
+      background: #ffffff;
+      color: #1c1917;
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      box-shadow: 0 6px 18px -4px rgba(28, 25, 23, 0.28), 0 0 0 1px rgba(28, 25, 23, 0.08);
+      transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .ev-marker:hover .ev-pin,
+    .ev-marker:focus-visible .ev-pin {
+      transform: translateX(-50%) translateY(-2px) scale(1.03);
+      box-shadow: 0 10px 24px -4px rgba(28, 25, 23, 0.34), 0 0 0 1px rgba(28, 25, 23, 0.12);
+    }
+    .ev-pin.selected {
+      border-color: #f59e0b;
+      background: #1c1917;
+      color: #ffffff;
+      transform: translateX(-50%) translateY(-3px) scale(1.05);
+      box-shadow: 0 12px 26px -4px rgba(28, 25, 23, 0.42), 0 0 0 2px rgba(252, 211, 77, 0.7);
+    }
+    .ev-cat-dot {
+      display: grid;
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+      place-items: center;
+      border-radius: 50%;
+      color: #fff;
+      font-size: 12px;
+    }
+    .ev-title,
+    .ev-distance {
+      display: none;
+    }
+    .ev-marker:hover .ev-pin,
+    .ev-marker:focus-visible .ev-pin,
+    .ev-pin.selected {
+      padding-right: 10px;
+    }
+    .ev-marker:hover .ev-title,
+    .ev-marker:focus-visible .ev-title,
+    .ev-pin.selected .ev-title,
+    .ev-pin.selected .ev-distance {
+      display: block;
+    }
     .ev-title {
-      max-width: 120px;
+      max-width: 140px;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .ev-dday {
-      font-size: 9.5px;
-      font-weight: 900;
-      padding: 1px 5px;
-      border-radius: 6px;
-      background: #f5f5f4;
-      color: #44403c;
-    }
-    .ev-pin.selected .ev-dday {
-      background: #f59e0b;
+    .ev-distance {
+      padding: 2px 6px;
+      border-radius: 9999px;
+      background: #fcd34d;
       color: #1c1917;
+      font-size: 10px;
+      font-weight: 800;
     }
 
-    /* Top Bar */
+    /* Floating Glassmorphic Controls */
     .map-top-bar {
       position: absolute;
-      top: 10px;
-      left: 10px;
-      right: 10px;
+      top: 14px;
+      right: 14px;
       z-index: 1000;
       display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 8px;
       pointer-events: none;
     }
-    .map-search-pill {
-      pointer-events: auto;
+    .map-bottom-bar {
+      position: absolute;
+      left: 14px;
+      bottom: 14px;
+      z-index: 1000;
       display: flex;
+      pointer-events: none;
+    }
+    .map-layer-switch,
+    .action-btn-group {
+      display: flex;
+      width: max-content;
       align-items: center;
-      gap: 6px;
-      background: rgba(255,255,255,0.96);
-      backdrop-filter: blur(8px);
-      border: 2px solid #1c1917;
-      border-radius: 14px;
-      padding: 3px 5px 3px 10px;
-      max-width: 300px;
-      flex: 1;
-    }
-    .map-search-pill input {
-      border: none;
-      outline: none;
-      background: transparent;
-      font-size: 12px;
-      font-weight: 700;
-      color: #1c1917;
-      width: 100%;
-      font-family: inherit;
-    }
-    .map-search-pill button {
-      background: #1c1917;
-      color: #ffffff;
-      border: none;
-      border-radius: 10px;
-      padding: 5px 10px;
-      font-size: 11px;
-      font-weight: 800;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .map-search-pill button:hover {
-      background: #f59e0b;
-      color: #1c1917;
-    }
-
-    .map-layer-switch {
-      background: rgba(255, 255, 255, 0.95);
-      backdrop-filter: blur(8px);
-      padding: 3px;
-      border-radius: 12px;
-      display: flex;
       gap: 2px;
-      border: 2px solid #1c1917;
+      padding: 4px;
+      border: 1px solid rgba(28, 25, 23, 0.1);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 8px 24px -6px rgba(28, 25, 23, 0.16);
       pointer-events: auto;
-      flex-shrink: 0;
     }
-    .layer-btn {
-      border: none;
+    .layer-btn,
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 0;
+      border-radius: 10px;
+      padding: 6px 10px;
       background: transparent;
-      padding: 4px 8px;
-      border-radius: 8px;
-      font-size: 11px;
-      font-weight: 800;
       color: #57534e;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
       cursor: pointer;
-      transition: all 0.15s;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .layer-btn:hover,
+    .ctrl-btn:hover {
+      background: rgba(28, 25, 23, 0.06);
+      color: #1c1917;
     }
     .layer-btn.active {
       background: #1c1917;
       color: #ffffff;
     }
+    .ctrl-divider {
+      width: 1px;
+      height: 16px;
+      background: rgba(28, 25, 23, 0.1);
+      margin: 0 1px;
+    }
+    .ctrl-icon {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+      stroke-width: 2.2;
+    }
 
-    /* Research This Area Floating Pill */
+    /* Centered "Search This Area" Pill */
     .research-btn-wrap {
       position: absolute;
-      top: 56px;
       left: 50%;
-      transform: translateX(-50%);
+      bottom: 16px;
+      transform: translateX(-50%) translateY(8px);
       z-index: 1000;
-      display: none;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
     }
     .research-btn-wrap.visible {
-      display: block;
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+      pointer-events: auto;
     }
     .research-btn {
-      background: #1c1917;
-      color: #fde047;
-      border: 2px solid #f59e0b;
-      border-radius: 9999px;
-      padding: 6px 14px;
-      font-size: 11.5px;
-      font-weight: 800;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      white-space: nowrap;
-    }
-    .research-btn:hover {
-      background: #292524;
-    }
-
-    /* Bottom Bar */
-    .map-bottom-bar {
-      position: absolute;
-      bottom: 10px;
-      left: 10px;
-      right: 10px;
-      z-index: 1000;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      pointer-events: none;
-    }
-    .status-pill {
-      background: rgba(255, 255, 255, 0.95);
-      backdrop-filter: blur(8px);
-      border: 1.5px solid #1c1917;
-      border-radius: 12px;
-      padding: 5px 10px;
-      font-size: 11px;
-      font-weight: 800;
-      color: #1c1917;
-      pointer-events: auto;
-    }
-    .action-btn-group {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      pointer-events: auto;
-    }
-    .ctrl-btn {
-      background: rgba(255, 255, 255, 0.96);
-      backdrop-filter: blur(8px);
-      border: 1.5px solid #1c1917;
-      border-radius: 9999px;
-      padding: 5px 11px;
-      font-size: 11px;
-      font-weight: 800;
-      color: #1c1917;
-      cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 6px;
+      border: 1px solid rgba(217, 119, 6, 0.35);
+      border-radius: 9999px;
+      padding: 8px 15px;
+      background: #fcd34d;
+      color: #1c1917;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      cursor: pointer;
+      box-shadow: 0 10px 26px -6px rgba(28, 25, 23, 0.28);
+      transition: background-color 0.15s ease, transform 0.15s ease;
     }
-    .ctrl-btn:hover {
-      background: #fef3c7;
+    .research-btn:hover {
+      background: #fbbf24;
+      transform: translateY(-1px);
     }
-    .ctrl-btn.gps {
-      background: #059669;
-      color: #ffffff;
-      border-color: #064e3b;
+    .research-btn:active {
+      transform: scale(0.98);
     }
-    .ctrl-btn.gps:hover {
-      background: #047857;
+
+    /* Responsive adjustments so search bar and controls never overlap */
+    @media (max-width: 639px) {
+      .map-top-bar {
+        top: 68px;
+        right: 14px;
+      }
+      .research-btn-wrap {
+        bottom: 62px;
+      }
     }
-    .ctrl-btn { white-space: nowrap; }
-    .status-pill { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .action-btn-group { flex-shrink: 0; }
   </style>
 </head>
 <body>
   <div id="map"></div>
 
-  <!-- Top Controls -->
+  <!-- Top-Right Layer Switcher -->
   <div class="map-top-bar">
-    <div class="map-layer-switch">
-      <button class="layer-btn active" id="btnRoad">Google 지도</button>
-      <button class="layer-btn" id="btnSat">위성</button>
-      <button class="layer-btn" id="btnOsm">상세 로드</button>
+    <div class="map-layer-switch" role="group" aria-label="지도 스타일">
+      <button type="button" class="layer-btn active" id="btnRoad">지도</button>
+      <button type="button" class="layer-btn" id="btnSat">위성</button>
     </div>
   </div>
 
-  <!-- Research current area button -->
+  <!-- Center-Bottom Research Area Pill -->
   <div class="research-btn-wrap" id="researchBtnWrap">
     <button type="button" class="research-btn" id="btnResearchArea">
-      <span>🔄</span>
-      <span>현 지도 위치에서 행사 찾기</span>
+      <svg class="ctrl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+        <path d="M21 3v6h-6" />
+      </svg>
+      이 지역에서 검색
     </button>
   </div>
 
-  <!-- Bottom Controls -->
+  <!-- Bottom-Left Quick Actions -->
   <div class="map-bottom-bar">
-    <div class="status-pill" id="countBadge">
-      📍 지도 탐색 준비 중...
-    </div>
-
     <div class="action-btn-group">
       <button type="button" class="ctrl-btn" id="btnFitAll" title="표시된 행사 전체 보기">
-        <span>🗺️</span>
-        <span>전체 보기</span>
+        <svg class="ctrl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 3h6v6" />
+          <path d="M9 21H3v-6" />
+          <path d="M21 3l-7 7" />
+          <path d="M3 21l7-7" />
+        </svg>
+        전체 보기
       </button>
-      <button type="button" class="ctrl-btn gps" id="btnMyLoc" title="내 주변 중심으로 이동">
-        <span>🎯</span>
-        <span>내 주변</span>
+      <span class="ctrl-divider" aria-hidden="true"></span>
+      <button type="button" class="ctrl-btn" id="btnMyLoc" title="내 위치를 기준으로 지도 이동">
+        <svg class="ctrl-icon" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 2v3" />
+          <path d="M12 19v3" />
+          <path d="M2 12h3" />
+          <path d="M19 12h3" />
+        </svg>
+        내 위치
       </button>
     </div>
   </div>
@@ -374,25 +394,22 @@
 
     const roadLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', { maxZoom: 20 });
     const satLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', { maxZoom: 20 });
-    const osmLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 19, subdomains: 'abcd' });
 
     roadLayer.addTo(map);
     let currentLayer = roadLayer;
 
     const btnRoad = document.getElementById('btnRoad');
     const btnSat = document.getElementById('btnSat');
-    const btnOsm = document.getElementById('btnOsm');
 
     function switchLayer(newLayer, activeBtn) {
       map.removeLayer(currentLayer);
       newLayer.addTo(map);
       currentLayer = newLayer;
-      [btnRoad, btnSat, btnOsm].forEach(b => b.classList.remove('active'));
+      [btnRoad, btnSat].forEach(b => b.classList.remove('active'));
       activeBtn.classList.add('active');
     }
     btnRoad.addEventListener('click', () => switchLayer(roadLayer, btnRoad));
     btnSat.addEventListener('click', () => switchLayer(satLayer, btnSat));
-    btnOsm.addEventListener('click', () => switchLayer(osmLayer, btnOsm));
 
     const CATEGORY_META = {
       popup: { emoji: '🛍️', color: '#e11d48' },
@@ -404,15 +421,15 @@
     };
 
     const DICT_LOCATIONS = [
-      { keywords: ['성수', '성수동', '에스팩토리', '서울숲'], name: '성수동 / 서울숲', lat: 37.5425, lng: 127.0573 },
-      { keywords: ['더현대', '여의도', '여의나루'], name: '더현대 서울 (여의도)', lat: 37.5258, lng: 126.9284 },
-      { keywords: ['홍대', '연남', '상수', '상상마당'], name: '홍대 / 연남', lat: 37.5546, lng: 126.9235 },
-      { keywords: ['잠실', '샤롯데', '석촌'], name: '잠실 / 샤롯데씨어터', lat: 37.5113, lng: 127.0998 },
-      { keywords: ['한남', '이태원', '도산', '압구정'], name: '한남 / 도산', lat: 37.5245, lng: 127.0365 },
-      { keywords: ['신도림', '디큐브'], name: '신도림 디큐브시티', lat: 37.5089, lng: 126.8891 },
-      { keywords: ['서초', '예술의전당', '강남'], name: '서초 / 예술의전당', lat: 37.4789, lng: 127.0125 },
-      { keywords: ['광화문', '종로', '경복궁', '대학로', '혜화'], name: '광화문 / 종로 / 대학로', lat: 37.5758, lng: 126.9825 },
-      { keywords: ['부산', '광안리', '해운대'], name: '부산 광안리 / 해운대', lat: 35.1532, lng: 129.1186 }
+      { keywords: ['성수', '성수동', '에스팩토리', '서울숲'], name: '성수 · 서울숲', lat: 37.5425, lng: 127.0573 },
+      { keywords: ['더현대', '여의도', '여의나루'], name: '더현대 여의도', lat: 37.5258, lng: 126.9284 },
+      { keywords: ['홍대', '연남', '상수', '상상마당'], name: '홍대 · 연남', lat: 37.5546, lng: 126.9235 },
+      { keywords: ['잠실', '샤롯데', '석촌'], name: '잠실 · 샤롯데', lat: 37.5113, lng: 127.0998 },
+      { keywords: ['한남', '이태원', '도산', '압구정'], name: '한남 · 도산', lat: 37.5245, lng: 127.0365 },
+      { keywords: ['신도림', '디큐브'], name: '신도림 디큐브', lat: 37.5089, lng: 126.8891 },
+      { keywords: ['서초', '예술의전당', '강남'], name: '서초 · 예술의전당', lat: 37.4789, lng: 127.0125 },
+      { keywords: ['광화문', '종로', '경복궁', '대학로', '혜화'], name: '광화문 · 대학로', lat: 37.5758, lng: 126.9825 },
+      { keywords: ['부산', '광안리', '해운대'], name: '부산 광안리', lat: 35.1532, lng: 129.1186 }
     ];
 
     let markersLayer = L.layerGroup().addTo(map);
@@ -427,7 +444,6 @@
       selectedEventId: null
     };
     let suppressMovePrompt = false;
-
     function zoomForRadius(radiusMeters) {
       if (!radiusMeters || radiusMeters <= 0) return 12;
       if (radiusMeters <= 600) return 16;
@@ -452,7 +468,10 @@
             <div class="my-loc-container">
               <div class="my-loc-pulse"></div>
               <div class="my-loc-dot"></div>
-              <div class="my-loc-label">📍 ${escapeHtml(state.myLabel || '기준 위치')}</div>
+              <div class="my-loc-label">
+                <span class="my-loc-label-dot"></span>
+                ${escapeHtml(state.myLabel || '기준 위치')}
+              </div>
             </div>
           `
         })
@@ -466,11 +485,12 @@
       if (state.radiusMeters && state.radiusMeters > 0) {
         radiusCircle = L.circle([state.myLat, state.myLng], {
           radius: state.radiusMeters,
-          color: '#059669',
-          weight: 2,
+          color: '#10b981',
+          opacity: 0.55,
+          weight: 1.75,
           dashArray: '6, 6',
           fillColor: '#10b981',
-          fillOpacity: 0.1
+          fillOpacity: 0.045
         }).addTo(map);
       }
 
@@ -482,23 +502,25 @@
         const shortTitle = ev.title.length > 14 ? ev.title.slice(0, 14) + '…' : ev.title;
 
         const marker = L.marker([ev.lat, ev.lng], {
+          title: ev.title,
+          riseOnHover: true,
           zIndexOffset: isSel ? 1200 : 100,
           icon: L.divIcon({
-            className: 'empty-icon',
-            iconSize: [0, 0],
+            className: 'ev-marker',
+            iconSize: [32, 32],
+            iconAnchor: [16, 32],
             html: `
-              <div class="ev-pin-wrap">
-                <div class="ev-pin ${isSel ? 'selected' : ''}">
-                  <span class="ev-cat-dot" style="background:${meta.color}">${meta.emoji}</span>
-                  <span class="ev-title">${escapeHtml(shortTitle)}</span>
-                  <span class="ev-dday">${escapeHtml(ev.distanceText || ev.dDay)}</span>
-                </div>
+              <div class="ev-pin ${isSel ? 'selected' : ''}">
+                <span class="ev-cat-dot" aria-hidden="true" style="background:${meta.color}">${meta.emoji}</span>
+                <span class="ev-title">${escapeHtml(shortTitle)}</span>
+                <span class="ev-distance">${escapeHtml(ev.distanceText || ev.dDay)}</span>
               </div>
             `
           })
         });
 
-        marker.on('click', () => {
+        marker.on('click', (evClick) => {
+          L.DomEvent.stopPropagation(evClick);
           window.parent.postMessage({
             type: 'POPCON_EXPLORE_SELECT_EVENT',
             eventId: ev.id
@@ -508,10 +530,6 @@
         marker.addTo(markersLayer);
       });
 
-      document.getElementById('countBadge').innerText =
-        `📍 표시된 행사 ${list.length}개` +
-        (state.radiusMeters > 0 ? ` (반경 ${state.radiusMeters >= 1000 ? (state.radiusMeters / 1000) + 'km' : state.radiusMeters + 'm'})` : ' (전체 지역)');
-
       if (shouldFly && typeof state.centerLat === 'number' && typeof state.centerLng === 'number') {
         suppressMovePrompt = true;
         document.getElementById('researchBtnWrap').classList.remove('visible');
@@ -520,6 +538,20 @@
         setTimeout(() => { suppressMovePrompt = false; }, 800);
       }
     }
+
+    map.on('click', (e) => {
+      const lat = parseFloat(e.latlng.lat.toFixed(5));
+      const lng = parseFloat(e.latlng.lng.toFixed(5));
+      document.getElementById('researchBtnWrap').classList.remove('visible');
+      suppressMovePrompt = true;
+      window.parent.postMessage({
+        type: 'POPCON_EXPLORE_MAP_CLICKED',
+        lat,
+        lng,
+        label: '선택한 위치'
+      }, window.location.origin);
+      setTimeout(() => { suppressMovePrompt = false; }, 400);
+    });
 
     map.on('dragend zoomend', () => {
       if (!suppressMovePrompt) {
@@ -552,7 +584,7 @@
       const pts = list.map(e => [e.lat, e.lng]);
       pts.push([currentState.myLat, currentState.myLng]);
       suppressMovePrompt = true;
-      map.fitBounds(pts, { padding: [45, 45], maxZoom: 15 });
+      map.fitBounds(pts, { paddingTopLeft: [40, 100], paddingBottomRight: [40, 48], maxZoom: 15 });
       setTimeout(() => { suppressMovePrompt = false; }, 800);
     });
 
@@ -601,7 +633,7 @@
 
     window.addEventListener('message', (e) => {
       if (e.origin !== window.location.origin || e.source !== window.parent) return;
-      if (e.data && e.data.type === 'POPCON_EXPLORE_UPDATE') {
+      if (e.data?.type === 'POPCON_EXPLORE_UPDATE') {
         renderMapState(e.data.payload, !!e.data.flyTo);
       }
     });

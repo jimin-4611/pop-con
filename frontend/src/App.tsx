@@ -1070,6 +1070,9 @@ export default function Home() {
         {activeTab === 'map' && (
           <NearbyView
             events={events}
+            eventsLoading={eventsLoading}
+            eventsError={eventsError}
+            onRetryEvents={loadEvents}
             onOpenEvent={(ev) => setSelectedEvent(ev)}
             wishlist={wishlist}
             onToggleWishlist={toggleWishlist}
