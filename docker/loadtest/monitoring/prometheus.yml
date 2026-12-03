@@ -4,6 +4,11 @@ global:
   evaluation_interval: 5s
 
 scrape_configs:
+  - job_name: spring-loadtest
+    metrics_path: /internal/loadtest/metrics
+    static_configs:
+      - targets: ["spring-a:8080", "spring-b:8080", "spring-c:8080"]
+
   # RabbitMQ 내장 지표 (rabbitmq_prometheus 플러그인): 큐 길이, 발행·소비 속도
   - job_name: rabbitmq
     static_configs:

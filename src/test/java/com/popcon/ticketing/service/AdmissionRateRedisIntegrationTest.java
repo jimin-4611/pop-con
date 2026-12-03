@@ -52,7 +52,7 @@ class AdmissionRateRedisIntegrationTest {
         redis.execute((org.springframework.data.redis.core.RedisCallback<Object>) c -> { c.serverCommands().flushDb(); return null; });
         rates = new AdmissionRateRepository(redis);
         rooms = new TicketingWaitingRoomRepository(redis);
-        service = new AdmissionRateService(new ServerLoadMonitor(mock(ObjectProvider.class)), rates, rooms);
+        service = new AdmissionRateService(new ServerLoadMonitor(mock(ObjectProvider.class)), rates, rooms, 0);
     }
 
     @AfterEach
@@ -105,6 +105,21 @@ class AdmissionRateRedisIntegrationTest {
 
         assertThat(rates.recentLoads(now, Duration.ofSeconds(5))).extracting(ServerLoad::instanceId).containsExactly("live");
         assertThat(service.adjust(now).verdict()).isEqualTo("HEALTHY");
+    }
+
+    @Test
+    void fixedRateIgnoresOverloadAndSwitchingBackRestartsTheAdaptiveRate() {
+        long now = System.currentTimeMillis();
+        queue(100, now);
+        report("spring-a", 2_000, now);
+        var fixed = new AdmissionRateService(mock(ServerLoadMonitor.class), rates, rooms, 10);
+
+        assertThat(fixed.batchPerRoom()).isEqualTo(10);
+        assertThat(fixed.adjust(now).verdict()).isEqualTo("FIXED");
+        assertThat(fixed.status().rate()).isEqualTo(10);
+
+        assertThat(service.effectiveRate()).isEqualTo(Policy.ADMISSION_RATE_START);
+        assertThat(service.adjust(now).rate()).isEqualTo(2);
     }
 
     @Test

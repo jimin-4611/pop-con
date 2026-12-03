@@ -1,13 +1,13 @@
 {
   "uid": "popcon-ticketing-loadtest",
   "title": "팝콘 티켓팅 부하 테스트",
-  "description": "k6 예매 오픈 시나리오와 NGINX·RabbitMQ·Redis 지표를 실시간으로 본다",
+  "description": "실행별 대기실 입장 정책, 예매 완료율, 선점 지연과 Spring DB 커넥션 대기를 비교한다",
   "tags": ["popcon", "loadtest", "k6"],
   "timezone": "browser",
   "refresh": "5s",
   "time": { "from": "now-15m", "to": "now" },
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "editable": true,
   "graphTooltip": 1,
   "templating": {
@@ -121,9 +121,63 @@
     {
       "type": "timeseries", "title": "대기실 대기 시간 p95", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 35 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "description": "대기실에 들어가서 입장 허가를 받기까지. 뒤 순번일수록 길어진다 (8초마다 8명)",
-      "targets": [ { "refId": "A", "expr": "histogram_quantile(0.95, sum(rate(k6_waiting_room_seconds{testid=~\"$testid\"}[30s])))", "legendFormat": "p95" } ],
+      "description": "대기실에 들어가서 클라이언트가 입장 허가를 확인할 때까지 걸린 시간",
+      "targets": [ { "refId": "A", "expr": "histogram_quantile(0.95, sum by (testid) (rate(k6_waiting_room_seconds{testid=~\"$testid\"}[30s])))", "legendFormat": "{{testid}}" } ],
       "fieldConfig": { "defaults": { "unit": "s", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    },
+    { "id": 100, "type": "row", "title": "Spring 대수 · 커넥션 풀 비교", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 43 } },
+    {
+      "id": 101, "type": "timeseries", "title": "대기실 설정 속도 · 관측 입장률", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 44 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "설정 속도는 초기 50명 이후 입장 정책이다. 관측 입장률은 k6 사용자가 폴링으로 허가를 확인한 수이며 첫 입장도 포함한다.",
+      "targets": [
+        { "refId": "A", "expr": "max by (testid) (popcon_admission_configured_per_second{testid=~\"$testid\"})", "legendFormat": "설정 · {{testid}}" },
+        { "refId": "B", "expr": "sum by (testid) (rate(k6_waiting_room_admitted_total{testid=~\"$testid\"}[15s]))", "legendFormat": "관측 · {{testid}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] }
+    },
+    {
+      "id": 102, "type": "timeseries", "title": "좌석 선점 시간 p95", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 44 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [ { "refId": "A", "expr": "histogram_quantile(0.95, sum by (testid) (rate(k6_http_req_duration_seconds{api=\"hold\",testid=~\"$testid\"}[30s])))", "legendFormat": "{{testid}}" } ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "id": 103, "type": "timeseries", "title": "대기실 진입부터 예매 확정까지 p95", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 52 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "예매를 확정한 사용자의 전체 시간이다. 예매를 끝내지 못한 사람은 옆의 완료율에서 본다.",
+      "targets": [ { "refId": "A", "expr": "histogram_quantile(0.95, sum by (testid) (rate(k6_booking_end_to_end_seconds{testid=~\"$testid\"}[30s])))", "legendFormat": "{{testid}}" } ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "id": 104, "type": "timeseries", "title": "전체 참가자 중 예매 완료율", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 52 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "예매 확정 수를 전체 가상 참가자 수로 나눈 누적 값이다. 로그인 실패, 매진, 선점 포기도 분모에 포함한다.",
+      "targets": [ { "refId": "A", "expr": "100 * (sum by (testid) (k6_booking_confirmed_total{testid=~\"$testid\"}) or on(testid) 0 * sum by (testid) (k6_booking_participants_total{testid=~\"$testid\"})) / sum by (testid) (k6_booking_participants_total{testid=~\"$testid\"})", "legendFormat": "{{testid}}" } ],
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 }, "overrides": [] }
+    },
+    {
+      "id": 105, "type": "timeseries", "title": "Spring별 DB 커넥션 대기 · 사용 중", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 60 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "각 Spring에서 HikariCP 커넥션을 빌리려고 대기 중인 스레드 수다.",
+      "targets": [
+        { "refId": "A", "expr": "popcon_booking_db_connections_pending{testid=~\"$testid\"}", "legendFormat": "대기 · {{instance}} · {{testid}}" },
+        { "refId": "B", "expr": "popcon_booking_db_connections_active{testid=~\"$testid\"}", "legendFormat": "사용 중 · {{instance}} · {{testid}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "none", "min": 0 }, "overrides": [] }
+    },
+    {
+      "id": 106, "type": "timeseries", "title": "Spring별 예매 API p95와 표본 수", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 60 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "입장 조절기가 보는 최근 5초의 값이다. p95는 구간 상한 추정치이고 표본 20건 미만은 감속 판단에 쓰지 않는다.",
+      "targets": [
+        { "refId": "A", "expr": "popcon_booking_api_window_p95_seconds{testid=~\"$testid\"}", "legendFormat": "p95 · {{instance}} · {{testid}}" },
+        { "refId": "B", "expr": "popcon_booking_api_window_requests{testid=~\"$testid\"}", "legendFormat": "표본 · {{instance}} · {{testid}}" }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "s" },
+        "overrides": [{ "matcher": { "id": "byRegexp", "options": "/^표본/" }, "properties": [{ "id": "unit", "value": "none" }, { "id": "custom.axisPlacement", "value": "right" }] }]
+      }
     }
   ]
 }

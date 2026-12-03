@@ -1,0 +1,10 @@
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: ${POPCON_LOADTEST_HIKARI_POOL_SIZE:10}
+
+popcon:
+  waiting-room:
+    fixed-admission-rate: ${POPCON_LOADTEST_FIXED_ADMISSION_RATE:0}
+  loadtest:
+    run-id: ${POPCON_LOADTEST_RUN_ID:manual}

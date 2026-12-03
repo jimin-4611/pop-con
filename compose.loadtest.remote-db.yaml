@@ -1,0 +1,27 @@
+# [T-18] 명시적으로 지정된 테스트 DB를 사용한다. 접속값은 실행 환경에서만 받는다.
+x-remote-db: &remote-db
+  MYSQL_HOST: ${POPCON_LT_DB_HOST:?Set POPCON_LT_DB_HOST}
+  MYSQL_PORT: ${POPCON_LT_DB_PORT:?Set POPCON_LT_DB_PORT}
+  MYSQL_DATABASE: ${POPCON_LT_DB_NAME:?Set POPCON_LT_DB_NAME}
+  MYSQL_USER: ${POPCON_LT_DB_USER:?Set POPCON_LT_DB_USER}
+  MYSQL_PASSWORD: ${POPCON_LT_DB_PASSWORD:?Set POPCON_LT_DB_PASSWORD}
+
+x-remote-spring: &remote-spring
+  environment: *remote-db
+  depends_on: !override
+    redis:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+
+services:
+  spring-a: *remote-spring
+  spring-b: *remote-spring
+  spring-c: *remote-spring
+  payment:
+    environment: *remote-db
+    depends_on: !override
+      rabbitmq:
+        condition: service_healthy
+      mock-pg:
+        condition: service_healthy

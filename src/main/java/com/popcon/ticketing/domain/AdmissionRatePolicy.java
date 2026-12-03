@@ -10,7 +10,7 @@ import java.util.List;
  * 좌석 조회·선점은 입장한 뒤 몇 초 뒤에 몰리므로, 올릴 때는 천천히 내릴 때는 크게 바꾼다.
  */
 public final class AdmissionRatePolicy {
-    public enum Verdict { OVERLOADED, BUSY, HEALTHY, NO_REPORT }
+    public enum Verdict { OVERLOADED, BUSY, HEALTHY, NO_REPORT, FIXED }
 
     public record Decision(int rate, Verdict verdict, String reason) {}
 

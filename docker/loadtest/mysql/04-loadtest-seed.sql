@@ -7,14 +7,14 @@ SET SESSION cte_max_recursion_depth = 2000;
 START TRANSACTION;
 
 INSERT INTO member (login_id, password, name, nickname, email, email_verified, role, status)
-WITH RECURSIVE seq (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 1000)
+WITH RECURSIVE seq (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < COALESCE(@loadtest_user_limit, 1000))
 SELECT CONCAT('lt', LPAD(n, 4, '0')),
        '$2a$10$LyFQqvI60JEsF6P63RZRdu2tKrG59LpPqWRRHNW9IekuTEd4msl4e',
        CONCAT('부하테스트', n), CONCAT('부하', LPAD(n, 4, '0')),
        CONCAT('lt', LPAD(n, 4, '0'), '@popcon.invalid'), 1, 'ROLE_USER', 'ACTIVE'
   FROM seq;
 
-SET @organizer_id = (SELECT member_id FROM member WHERE login_id = 'demo_organizer');
+SET @organizer_id = COALESCE(@loadtest_organizer_id, (SELECT member_id FROM member WHERE login_id = 'demo_organizer'));
 SET @venue_id = (SELECT MIN(venue_id) FROM venue);
 
 INSERT INTO seat_layout (owner_member_id, name, grid_columns, grid_rows)
@@ -33,7 +33,7 @@ INSERT INTO layout_object (layout_id, object_type, name, grid_column, grid_row, 
 VALUES (@layout_id, 'STAGE', '무대', 1, 1, 25, 1);
 
 SET @opens_at = CURRENT_TIMESTAMP - INTERVAL 1 MINUTE;
-SET @closes_at = CURRENT_TIMESTAMP + INTERVAL 30 DAY;
+SET @closes_at = COALESCE(@loadtest_booking_closes_at, CURRENT_TIMESTAMP + INTERVAL 30 DAY);
 
 INSERT INTO event (
     title, normalized_title, category, sale_type, source, status, description,

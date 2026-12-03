@@ -38,6 +38,9 @@ const WAIT_LIMIT_MS = 15 * 60 * 1000;
 const CONFIRM_LIMIT_MS = 60 * 1000;
 
 const waitingRoomSeconds = new Trend('waiting_room_seconds');
+const bookingEndToEndSeconds = new Trend('booking_end_to_end_seconds');
+const bookingParticipants = new Counter('booking_participants');
+const waitingRoomAdmitted = new Counter('waiting_room_admitted');
 const holdToConfirmSeconds = new Trend('payment_to_confirm_seconds');
 const holdSuccess = new Counter('hold_success');
 const holdConflict = new Counter('hold_conflict');
@@ -133,6 +136,7 @@ function shuffle(items) {
 }
 
 export default function (data) {
+  bookingParticipants.add(1);
   const loginId = `lt${String(USER_OFFSET + exec.vu.idInTest).padStart(4, '0')}`;
 
   // 1. 오픈 전 로그인 (세션은 Redis에 저장되어 Spring A·B·C 어디로 가도 유지)
@@ -158,6 +162,7 @@ export default function (data) {
     state = res.status === 200 ? res.json('state') : 'ERROR';
   }
   if (!check(state, { 'admitted from waiting room': (s) => s === 'ADMITTED' })) return;
+  waitingRoomAdmitted.add(1);
   waitingRoomSeconds.add((Date.now() - waitStart) / 1000);
 
   // 3. 좌석 선점: 좌석을 고르고(random/hot), 다른 사람이 먼저 잡으면(409) 남은 좌석을 다시 보고 고른다
@@ -227,9 +232,15 @@ export default function (data) {
   confirmRate.add(confirmed);
   if (confirmed) {
     bookingConfirmed.add(1);
+    bookingEndToEndSeconds.add((Date.now() - waitStart) / 1000);
     holdToConfirmSeconds.add((Date.now() - payStart) / 1000);
   } else {
     bookingNotConfirmed.add(1);
   }
   check(display, { 'booking confirmed': (d) => d === 'CONFIRMED' });
+}
+
+export function teardown() {
+  // 한 번 더 5초 간격의 remote write가 돌아가도록 마지막 완료 지표가 전송될 시간을 둔다.
+  if (__ENV.K6_PROMETHEUS_RW_SERVER_URL) sleep(6);
 }

@@ -3,6 +3,7 @@ package com.popcon.ticketing.service;
 import com.popcon.common.constant.Policy;
 import com.popcon.ticketing.domain.AdmissionRatePolicy;
 import com.popcon.ticketing.domain.AdmissionRatePolicy.Decision;
+import com.popcon.ticketing.domain.AdmissionRatePolicy.Verdict;
 import com.popcon.ticketing.domain.ServerLoad;
 import com.popcon.ticketing.dto.AdmissionStatus;
 import com.popcon.ticketing.repository.AdmissionRateRepository;
@@ -10,6 +11,7 @@ import com.popcon.ticketing.repository.AdmissionRateRepository.RateState;
 import com.popcon.ticketing.repository.TicketingWaitingRoomRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -31,24 +33,40 @@ public class AdmissionRateService {
     private final ServerLoadMonitor monitor;
     private final AdmissionRateRepository repository;
     private final TicketingWaitingRoomRepository waitingRoom;
+    private final int fixedRate;
 
     private volatile RateState cached;
     private volatile long cachedAt;
 
     public AdmissionRateService(ServerLoadMonitor monitor, AdmissionRateRepository repository,
-                                TicketingWaitingRoomRepository waitingRoom) {
+                                TicketingWaitingRoomRepository waitingRoom,
+                                @Value("${popcon.waiting-room.fixed-admission-rate:0}") int fixedRate) {
+        if (fixedRate < 0 || fixedRate > Policy.ADMISSION_RATE_MAX) {
+            throw new IllegalArgumentException("고정 입장 속도는 0(자동)부터 " + Policy.ADMISSION_RATE_MAX + "명/초까지 설정할 수 있습니다.");
+        }
         this.monitor = monitor;
         this.repository = repository;
         this.waitingRoom = waitingRoom;
+        this.fixedRate = fixedRate;
     }
 
     /** 배치 한 번에 회차 하나가 들여보낼 인원. 전체 속도를 줄 선 회차 수로 나누고, 최소 1명 */
     public int batchPerRoom() {
         RateState state = state();
-        int rate = state == null ? Policy.ADMISSION_RATE_START : state.rate();
+        int rate = effectiveRate(state);
         int rooms = state == null ? 1 : Math.max(1, state.rooms());
         double perBatch = rate * (Policy.WAITING_ROOM_ADMIT_INTERVAL_MILLIS / 1_000.0) / rooms;
         return Math.max(1, (int) Math.ceil(perBatch));
+    }
+
+    public int effectiveRate() {
+        return effectiveRate(state());
+    }
+
+    private int effectiveRate(RateState state) {
+        if (fixedRate > 0) return fixedRate;
+        return state == null || Verdict.FIXED.name().equals(state.verdict())
+                ? Policy.ADMISSION_RATE_START : state.rate();
     }
 
     @Scheduled(fixedRate = 1_000)
@@ -78,11 +96,11 @@ public class AdmissionRateService {
         }
         boolean demand = rooms > 0;
         RateState previous = repository.rate();
-        int currentRate = previous == null ? Policy.ADMISSION_RATE_START : previous.rate();
         long lastDemandAt = demand ? now : previous == null ? 0 : previous.lastDemandAt();
-        List<ServerLoad> loads = repository.recentLoads(now, REPORT_TTL);
-
-        Decision decision = AdmissionRatePolicy.next(currentRate, loads, demand, now - lastDemandAt);
+        Decision decision = fixedRate > 0
+                ? new Decision(fixedRate, Verdict.FIXED, "부하 테스트 고정 속도")
+                : AdmissionRatePolicy.next(effectiveRate(previous), repository.recentLoads(now, REPORT_TTL),
+                        demand, now - lastDemandAt);
         RateState next = new RateState(decision.rate(), decision.verdict().name(), decision.reason(),
                 rooms, now, lastDemandAt);
         repository.saveRate(next);
@@ -98,7 +116,7 @@ public class AdmissionRateService {
         long now = System.currentTimeMillis();
         RateState state = repository.rate();
         return new AdmissionStatus(
-                state == null ? Policy.ADMISSION_RATE_START : state.rate(),
+                effectiveRate(state),
                 batchPerRoom(),
                 state == null ? null : state.verdict(),
                 state == null ? null : state.reason(),

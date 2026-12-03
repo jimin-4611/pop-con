@@ -113,6 +113,10 @@ server {
         proxy_read_timeout 11m;
     }
 
+    location = /internal/loadtest/metrics {
+        return 404;
+    }
+
     location /api/ {
         limit_req zone=per_ip_api burst=${NGINX_API_BURST} nodelay;
         proxy_pass http://popcon_app;

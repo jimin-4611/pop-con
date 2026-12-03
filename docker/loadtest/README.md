@@ -114,6 +114,23 @@ node docker/loadtest/scripts/verify-ticketing.mjs --chaos
 
 값은 모두 `Policy.java`의 `[T-18]` 항목에 있습니다. 지금 속도와 서버별 부하는 관리자 API `GET /api/admin/waiting-room/admission`에서 봅니다. 속도가 바뀔 때마다 Spring 로그에 `[T-18] 대기실 입장 속도 a → b명/초 (이유)`가 남습니다.
 
+### 고정 속도로 Spring 대수·DB 풀 비교
+
+비교 테스트는 기존 로컬 DB와 분리된 Compose 프로젝트에서 실행합니다. 최초 초기화 때 같은 배치도와 가격의 500석 행사 A·B·C가 생깁니다. 각 행사를 한 번씩 쓰면 매번 최초 좌석 재고를 비교할 수 있습니다. 아래 명령은 첫 50명 이후 초당 10명으로 고정한 단일 회차 실험입니다.
+
+```powershell
+# 저장소 루트에서 실행. 첫 명령에서만 이미지를 다시 빌드합니다.
+.\docker\loadtest\k6\run-ticketing-open.ps1 -ProjectName popcon-rate-check -Build -ComparisonRound A -SpringServers 1 -FixedAdmissionRate 10 -HikariPoolSize 10 -WarmupUsers 50 -WarmupOffset 850
+.\docker\loadtest\k6\run-ticketing-open.ps1 -ProjectName popcon-rate-check -ComparisonRound B -SpringServers 3 -FixedAdmissionRate 10 -HikariPoolSize 10 -WarmupUsers 50 -WarmupOffset 900
+.\docker\loadtest\k6\run-ticketing-open.ps1 -ProjectName popcon-rate-check -ComparisonRound C -SpringServers 1 -FixedAdmissionRate 10 -HikariPoolSize 15 -WarmupUsers 50 -WarmupOffset 950
+```
+
+각 실행의 사용자 수, 좌석 선택 방식, 로그인 분산 시간과 매수는 같게 둡니다. 화면 연결만 점검할 때는 `-Users 65 -SeatsPerUser 1 -SkipWarmup`을 추가할 수 있습니다. `-FixedAdmissionRate 0`은 기존 자동 조절이며, 고정 모드에서도 DB 대기와 응답 지연을 수집합니다. k6는 Compose 컨테이너로 실행됩니다.
+
+Grafana의 **팝콘 티켓팅 부하 테스트 → Spring 대수 · 커넥션 풀 비교**에서 `measure-s1-p10-fixed10-…`, `measure-s3-p10-fixed10-…`, `measure-s1-p15-fixed10-…` 실행을 선택합니다. 완료율·전체 시간과 선점 p95를 함께 보고, 입장 허가 시점과 서버별 커넥션 대기를 대조합니다. 이전 실행이 보이지 않으면 대시보드 시간 범위를 넓힙니다.
+
+외부 테스트 DB에 연결할 때는 해당 PowerShell에 `POPCON_LT_DB_HOST`, `POPCON_LT_DB_PORT`, `POPCON_LT_DB_NAME`, `POPCON_LT_DB_USER`, `POPCON_LT_DB_PASSWORD`를 설정하고 `-ExternalTestDatabase`를 추가합니다. 이 모드에서는 Compose의 MySQL이 뜨지 않습니다. 대상은 현재 스키마와 테스트 계정·행사가 갖춰진 테스트 DB여야 하며 테스트가 예매 기록을 남깁니다. 실행기는 모의 PG를 사용합니다.
+
 ## 정적 파일 캐시와 이미지 빌드
 
 - **NGINX 정적 캐시**: Spring과 동일한 Vite 빌드의 `/popspot/assets/` 파일을 NGINX 이미지에 포함합니다. NGINX가 직접 응답하고 브라우저는 해시 파일을 1년(`immutable`) 캐시합니다. `X-Popcon-Static: nginx`로 직접 응답을 확인할 수 있습니다. 해시 없는 이미지·파비콘의 기존 1시간 프록시 캐시는 유지하고, `index.html`은 최신 빌드의 파일명을 받도록 Spring으로 전달합니다.

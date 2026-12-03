@@ -27,7 +27,10 @@ x-spring: &spring
   environment:
     <<: [*database, *rabbitmq-client, *internal-token]
     # local: DB·메일 설정, cluster: Redis 세션 공유 + RabbitMQ + 예매·결제 흐름
-    SPRING_PROFILES_ACTIVE: local,cluster
+    SPRING_PROFILES_ACTIVE: local,cluster,loadtest
+    POPCON_LOADTEST_FIXED_ADMISSION_RATE: ${POPCON_LOADTEST_FIXED_ADMISSION_RATE:-0}
+    POPCON_LOADTEST_HIKARI_POOL_SIZE: ${POPCON_LOADTEST_HIKARI_POOL_SIZE:-10}
+    POPCON_LOADTEST_RUN_ID: ${POPCON_LOADTEST_RUN_ID:-manual}
     SERVER_ADDRESS: 0.0.0.0
     SPRING_DATA_REDIS_HOST: redis
     JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Seoul -Xms256m -Xmx512m
@@ -149,6 +152,7 @@ services:
       - ./docker/team-dev/mysql/06-booking-mode.sql:/docker-entrypoint-initdb.d/06-booking-mode.sql:ro
       - ./docker/team-dev/mysql/07-uploaded-image.sql:/docker-entrypoint-initdb.d/07-uploaded-image.sql:ro
       - ./docker/loadtest/mysql/04-loadtest-seed.sql:/docker-entrypoint-initdb.d/04-loadtest-seed.sql:ro
+      - ./docker/loadtest/mysql/05-comparison-seed.sql:/docker-entrypoint-initdb.d/05-comparison-seed.sql:ro
       - ./docker/loadtest/mysql/06-trial-seed.sql:/docker-entrypoint-initdb.d/06-trial-seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --host=127.0.0.1 --user=\"$$MYSQL_USER\" --database=\"$$MYSQL_DATABASE\" --execute='SELECT 1 FROM payment_outbox LIMIT 1' >/dev/null 2>&1"]
@@ -269,6 +273,12 @@ services:
       REDIS_ADDR: redis://redis:6379
     depends_on:
       - redis
+
+  k6:
+    image: grafana/k6:1.5.0
+    profiles: ["tools"]
+    volumes:
+      - ./docker/loadtest/k6:/scripts:ro
 
 volumes:
   uploads-data:
