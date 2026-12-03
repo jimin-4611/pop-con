@@ -29,6 +29,9 @@ dependencies {
     // [T-06][T-08] cluster 프로필: Spring 여러 대의 로그인 세션 공유, 결제 결과 메시지 구독
     implementation 'org.springframework.session:spring-session-data-redis'
     implementation 'org.springframework.boot:spring-boot-starter-amqp'
+    // [T-18] 부하 측정 지표 (JVM·DB 커넥션 풀·API 응답 시간). cluster 프로필에서만 내부 포트로 연다 (application-cluster.yaml)
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-data-elasticsearch'
     implementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.5'

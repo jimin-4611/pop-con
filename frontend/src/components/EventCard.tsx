@@ -1,7 +1,7 @@
 import React from 'react';
 import { CultureEvent } from '../types';
 import { Heart, Users, MapPin, Ticket, Clock } from 'lucide-react';
-import { COMING_SOON, FEATURES } from '../featureFlags';
+import { FEATURES } from '../featureFlags';
 import { formatBookingPeriod } from '../api/events';
 
 interface EventCardProps {
@@ -85,12 +85,6 @@ export const EventCard: React.FC<EventCardProps> = ({
             />
           </button>
 
-          {/* Ranking if present */}
-          {event.ranking && (
-            <div className="absolute bottom-2 left-2.5 font-black text-xl text-white font-mono z-10 leading-none drop-shadow">
-              {String(event.ranking).padStart(2, '0')}
-            </div>
-          )}
 
           {walkingDistance && (
             <div className="absolute bottom-2 right-2.5 px-2 py-0.5 rounded-md bg-stone-900 text-white text-[10px] font-bold flex items-center gap-1 z-10">
@@ -153,22 +147,21 @@ export const EventCard: React.FC<EventCardProps> = ({
           className="flex-1 min-w-0 py-2 px-2 sm:px-3 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 sm:gap-1.5 transition-all active:translate-x-0.5 active:translate-y-0.5"
         >
           <Ticket className="w-3.5 h-3.5 flex-shrink-0" />
-          <span className="truncate">{event.bookingType === 'info' ? '상세·예매처 보기' : event.hasSeating ? '좌석예매' : '예약·신청'}</span>
+          <span className="truncate">행사 상세 보기</span>
         </button>
 
-        {/* 그룹 예매(T-20)는 선착순 지정석 회차에서만 (AGENTS.md 5-6) */}
-        {event.bookingType === 'seat' && onBookGroup && (
+        {/* 그룹 예매(T-20)는 선착순 지정석 회차에서만 (AGENTS.md 5-6). 기능이 꺼져 있으면 버튼을 숨긴다 */}
+        {FEATURES.groupBooking && event.bookingType === 'seat' && onBookGroup && (
           <button
             onClick={(e) => {
               e.stopPropagation();
-              if (FEATURES.groupBooking) onBookGroup(e);
+              onBookGroup(e);
             }}
-            disabled={!FEATURES.groupBooking}
-            title={FEATURES.groupBooking ? '친구와 함께 좌석을 고르고 각자 결제' : `동행(그룹 예매)은 ${COMING_SOON}이에요`}
-            className="flex-shrink-0 py-2 px-2 sm:px-2.5 rounded-lg bg-white hover:bg-stone-100 disabled:hover:bg-white disabled:text-stone-400 disabled:border-stone-300 disabled:cursor-not-allowed text-stone-800 border border-stone-900 text-[11px] sm:text-xs font-bold flex items-center gap-1 transition-all active:translate-x-0.5 active:translate-y-0.5"
+            title="친구와 함께 좌석을 고르고 각자 결제"
+            className="flex-shrink-0 py-2 px-2 sm:px-2.5 rounded-lg bg-white hover:bg-stone-100 text-stone-800 border border-stone-900 text-[11px] sm:text-xs font-bold flex items-center gap-1 transition-all active:translate-x-0.5 active:translate-y-0.5"
           >
-            <Users className={`w-3.5 h-3.5 ${FEATURES.groupBooking ? 'text-purple-600' : 'text-stone-400'}`} />
-            <span>{FEATURES.groupBooking ? '동행' : `동행 · ${COMING_SOON}`}</span>
+            <Users className="w-3.5 h-3.5 text-purple-600" />
+            <span>동행</span>
           </button>
         )}
       </div>

@@ -22,6 +22,25 @@ spring:
 server:
   # NGINX가 붙인 X-Forwarded-* 헤더로 원래 IP·스킴을 본다
   forward-headers-strategy: native
+  # [T-18] 처리 중인 요청 스레드 수를 지표로 내보낸다 (tomcat_threads_busy_threads)
+  tomcat:
+    mbeanregistry:
+      enabled: true
+
+# [T-18] Prometheus가 Spring 부하(JVM·DB 커넥션 풀·API 응답 시간)를 가져가는 주소.
+# Docker 내부망 전용 포트라 NGINX·호스트로는 열지 않는다 (compose.loadtest.yaml, monitoring/prometheus.yml)
+management:
+  server:
+    port: ${POPCON_METRICS_PORT:9080}
+  endpoints:
+    web:
+      exposure:
+        include: prometheus
+  metrics:
+    distribution:
+      # Grafana에서 서버별 API 응답 시간 p95를 계산하려면 구간별 개수가 필요하다
+      percentiles-histogram:
+        http.server.requests: true
   # 압축(server.compression)은 application.yaml에서 모든 프로필에 켠다.
   # Spring이 한 번만 압축하고, NGINX는 압축본을 캐시해 그대로 내보낸다 (NGINX가 매번 다시 압축하지 않게)
 
