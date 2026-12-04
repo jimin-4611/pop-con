@@ -16,6 +16,7 @@ x-payment-skip: &payment-skip
 
 services:
   spring:
+    restart: unless-stopped
     build: .
     environment:
       # local: DB·메일 설정, cluster: Redis 세션 + RabbitMQ + 좌석 선점·결제·예매 확정 [T-06][T-07][T-08]
@@ -83,10 +84,12 @@ services:
       start_period: 30s
 
   redis:
+    restart: unless-stopped
     image: redis:7.4-alpine
     command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
     volumes:
       - ./docker/redis:/usr/local/etc/redis:ro
+      - redis-data:/data
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
@@ -115,6 +118,7 @@ services:
 
   # ---------- [T-07] 예매 결제: RabbitMQ + 결제 서버 + 모의 PG ----------
   rabbitmq:
+    restart: unless-stopped
     image: rabbitmq:4.1-management-alpine
     # 노드 이름이 호스트 이름을 따르므로 고정해야 재시작 뒤에도 같은 데이터 폴더를 쓴다
     hostname: rabbitmq
@@ -131,6 +135,7 @@ services:
       start_period: 20s
 
   payment:
+    restart: unless-stopped
     build: ./payment-server
     image: popcon-payment:latest
     environment:
@@ -177,6 +182,7 @@ services:
       start_period: 20s
 
 volumes:
+  redis-data:
   elasticsearch-data:
   rabbitmq-data:
   uploads-data:

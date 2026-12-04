@@ -1,17 +1,25 @@
 package com.popcon.ticketing.repository;
 
+import com.popcon.common.constant.Policy;
 import com.popcon.ticketing.dto.TicketingWaitingStatus.State;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Repository;
 
+import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 @Repository
 public class TicketingWaitingRoomRepository {
     private static final String ACTIVE_ROOMS = "popcon:ticketing:waiting-room:active";
+    private static final String RECOVERY_SCRIPT = readScript("recovery");
+    private static final String RECOVERY_GRACE_MILLIS = arg(
+            Duration.ofSeconds(Policy.WAITING_ROOM_RECOVERY_GRACE_SECONDS).toMillis());
     private static final DefaultRedisScript<List> STATUS = script("status", List.class);
     private static final DefaultRedisScript<Long> ADMIT = script("admit", Long.class);
 
@@ -21,7 +29,7 @@ public class TicketingWaitingRoomRepository {
         this.redis = redis;
     }
 
-    public record Snapshot(State state, long rank, long initialAdmitted, long nextAt) {}
+    public record Snapshot(State state, long rank, long initialAdmitted, long nextAt, long recoveryUntil) {}
 
     public void rememberRoom(long ticketingId, long closesAt) {
         redis.opsForZSet().add(ACTIVE_ROOMS, arg(ticketingId), closesAt);
@@ -42,20 +50,21 @@ public class TicketingWaitingRoomRepository {
     public Snapshot status(long ticketingId, long memberId, long now, boolean join, long closesAt,
                            long admissionTtl, long heartbeatTimeout) {
         List<?> result = redis.execute(STATUS, keys(ticketingId), arg(memberId), arg(now),
-                join ? "join" : "status", arg(closesAt), arg(admissionTtl), arg(heartbeatTimeout));
+                join ? "join" : "status", arg(closesAt), arg(admissionTtl), arg(heartbeatTimeout),
+                RECOVERY_GRACE_MILLIS);
         if (result == null || result.isEmpty()) {
             throw new IllegalStateException("Redis waiting room status is missing");
         }
         State state = State.valueOf((String) result.getFirst());
         return state == State.WAITING
-                ? new Snapshot(state, number(result, 1), number(result, 2), number(result, 3))
-                : new Snapshot(state, 0, 0, 0);
+                ? new Snapshot(state, number(result, 1), number(result, 2), number(result, 3), number(result, 4))
+                : new Snapshot(state, 0, 0, 0, 0);
     }
 
     public void admit(long ticketingId, long now, int initialLimit, int batchLimit, long interval,
                       long admissionTtl, long heartbeatTimeout, long closesAt) {
         redis.execute(ADMIT, keys(ticketingId), arg(now), arg(initialLimit), arg(batchLimit),
-                arg(interval), arg(admissionTtl), arg(heartbeatTimeout), arg(closesAt));
+                arg(interval), arg(admissionTtl), arg(heartbeatTimeout), arg(closesAt), RECOVERY_GRACE_MILLIS);
     }
 
     /** [T-06] 입장 허용(admitted) 유효시간 안인지. 좌석 화면 입장 토큰 검증용 */
@@ -78,9 +87,15 @@ public class TicketingWaitingRoomRepository {
     }
 
     private static <T> DefaultRedisScript<T> script(String action, Class<T> type) {
-        var script = new DefaultRedisScript<T>();
-        script.setLocation(new ClassPathResource("redis/ticketing-room-" + action + ".lua"));
-        script.setResultType(type);
-        return script;
+        return new DefaultRedisScript<>(RECOVERY_SCRIPT + "\n" + readScript(action), type);
+    }
+
+    private static String readScript(String action) {
+        String path = "redis/ticketing-room-" + action + ".lua";
+        try {
+            return new ClassPathResource(path).getContentAsString(UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot read Redis script: " + path, e);
+        }
     }
 }

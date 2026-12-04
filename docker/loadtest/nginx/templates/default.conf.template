@@ -35,6 +35,7 @@ map $http_host $forwarded_port {
 
 upstream popcon_app {
     zone popcon_app 64k;
+    least_conn;
     # max_fails=3 fail_timeout=5s: 연결이 3번 연달아 실패한 서버는 5초만 빼 둔다 (죽은 컨테이너로 요청이 계속 가지 않게).
     # 예전 값(fail_timeout=10s, 연결 대기 1초, worker_connections 1024)은 1만 명이 몰린 순간 세 대가 한꺼번에
     # '실패'로 찍혀 "no live upstreams" 502가 5,000건 났다. 연결 대기를 2초로, 연결 수·대기열을 늘려 그 상황을 없앴다.
@@ -59,6 +60,13 @@ server {
     # backlog: 오픈 순간 몰리는 접속을 커널 대기 줄에 더 쌓아 둔다 (기본 511). 같은 주소:포트에는 한 번만 쓸 수 있다
     listen 80 backlog=4096;
     server_name _;
+
+    # [공통] Watchdog checks NGINX independently of the Spring upstreams.
+    location = /livez {
+        access_log off;
+        return 204;
+    }
+
     # Spring multipart 한도(max-request-size 6MB, 이미지·배치도 사진 5MB)와 맞춘다.
     # 더 작으면 2~5MB 사진이 Spring의 한국어 413 안내 대신 NGINX 오류 화면을 받는다
     client_max_body_size 6m;

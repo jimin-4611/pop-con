@@ -3,12 +3,13 @@ import { Clock3, LoaderCircle, Ticket, Users, X } from 'lucide-react';
 import {
   fetchTicketingWaitingStatus, joinTicketingWaitingRoom, type TicketingWaitingStatus,
 } from '../api/ticketingWaitingRoom';
+import { ApiError } from '../api/http';
 import { startPolling } from '../utils/poll';
 import { backgroundPollEnv } from '../utils/backgroundTimer';
 
-/** 대기 요청 하나의 제한 시간과, 그 시간에 끊겼을 때 다시 보내기까지 */
-const WAITING_REQUEST_TIMEOUT_MS = 8000;
-const WAITING_RETRY_MS = 3000;
+const WAITING_REQUEST_TIMEOUT_MS = 8_000;
+const WAITING_RETRY_MS = 5_000;
+const WAITING_MAX_RETRY_MS = 20_000;
 
 const terminalMessage = {
   IDLE: '대기 정보가 만료됐어요. 다시 입장해 주세요.',
@@ -33,6 +34,7 @@ export function TicketingWaitingRoomDialog({ ticketingId, title, onClose, onAdmi
   const dialog = useRef<HTMLDialogElement>(null);
   const [status, setStatus] = useState<TicketingWaitingStatus>();
   const [error, setError] = useState('');
+  const [reconnecting, setReconnecting] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [initialRank, setInitialRank] = useState<number>();
 
@@ -45,7 +47,9 @@ export function TicketingWaitingRoomDialog({ ticketingId, title, onClose, onAdmi
   useEffect(() => {
     let joined = false;
     let stopped = false;
+    let retryDelayMs = WAITING_RETRY_MS;
     setError('');
+    setReconnecting(false);
     setStatus(undefined);
 
     // 숨겨진 탭에서도 신호가 45초 안에 가도록 워커 타이머로 예약하고, 탭으로 돌아오면 바로 한 번 더 확인한다
@@ -59,6 +63,8 @@ export function TicketingWaitingRoomDialog({ ticketingId, title, onClose, onAdmi
           const result = await (joined ? fetchTicketingWaitingStatus : joinTicketingWaitingRoom)(ticketingId, signal);
           joined = true;
           if (stopped) return null;
+          retryDelayMs = WAITING_RETRY_MS;
+          setReconnecting(false);
           if (result.state === 'ADMITTED') {
             onAdmitted();
             return null;
@@ -76,8 +82,14 @@ export function TicketingWaitingRoomDialog({ ticketingId, title, onClose, onAdmi
           const jitterMs = Math.min(delayMs * 0.1, 2_000);
           return Math.round(delayMs + (Math.random() * 2 - 1) * jitterMs);
         } catch (cause) {
-          // 제한 시간으로 끊긴 요청은 잠시 뒤 다시 보낸다
-          if (stopped || signal.aborted) return undefined;
+          if (stopped) return null;
+          if (signal.aborted || cause instanceof TypeError || (cause instanceof ApiError && cause.status >= 500)) {
+            setReconnecting(true);
+            const delayMs = Math.round(retryDelayMs * (0.9 + Math.random() * 0.2));
+            retryDelayMs = Math.min(retryDelayMs * 2, WAITING_MAX_RETRY_MS);
+            return delayMs;
+          }
+          setReconnecting(false);
           setError(cause instanceof Error ? cause.message : '대기 정보를 불러오지 못했어요.');
           return null;
         }
@@ -113,6 +125,9 @@ export function TicketingWaitingRoomDialog({ ticketingId, title, onClose, onAdmi
       </div>
       <div className="space-y-4 p-4 sm:p-5">
         <div aria-live="polite">
+          {reconnecting && <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+            대기실 연결을 다시 확인하고 있어요. 이 창을 열어두면 자동으로 다시 시도해요.
+          </p>}
           {error ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>
             : message ? <p className="rounded-lg border border-stone-200 bg-stone-50 p-3 text-sm text-stone-700">{message}</p>
             : rank !== null ? <>

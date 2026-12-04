@@ -22,6 +22,7 @@ x-internal-token: &internal-token
   POPCON_INTERNAL_TOKEN: ${POPCON_INTERNAL_TOKEN:-loadtest-internal-token}
 
 x-spring: &spring
+  restart: unless-stopped
   image: popcon-app:loadtest
   pull_policy: never
   environment:
@@ -84,6 +85,7 @@ x-spring: &spring
 
 services:
   nginx:
+    restart: unless-stopped
     image: popcon-nginx:loadtest
     build:
       context: .
@@ -124,10 +126,12 @@ services:
     <<: *spring
 
   redis:
+    restart: unless-stopped
     image: redis:7.4-alpine
     command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
     volumes:
       - ./docker/redis:/usr/local/etc/redis:ro
+      - redis-data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -177,6 +181,7 @@ services:
       start_period: 60s
 
   rabbitmq:
+    restart: unless-stopped
     image: rabbitmq:4.1-management-alpine
     # 노드 이름이 호스트 이름을 따르므로 고정해야 재시작 뒤에도 같은 데이터 폴더를 쓴다
     hostname: rabbitmq
@@ -197,6 +202,7 @@ services:
       start_period: 20s
 
   payment:
+    restart: unless-stopped
     build: ./payment-server
     image: popcon-payment:loadtest
     environment:
@@ -296,6 +302,7 @@ services:
       - ./docker/loadtest/k6:/scripts:ro
 
 volumes:
+  redis-data:
   uploads-data:
   mysql-data:
   rabbitmq-data:

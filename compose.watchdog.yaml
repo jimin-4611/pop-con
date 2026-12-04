@@ -1,0 +1,25 @@
+# [공통] 로컬 Docker용 상호 감시. 이 파일을 추가할 때만 워치독을 실행한다.
+# 실행: docker compose -f compose.yaml -f compose.watchdog.yaml up -d --build
+# 부하 테스트와 로컬 확장에서는 각각 해당 Compose 파일 뒤에 이 파일을 추가한다.
+# Docker 소켓으로 재시작을 실행하므로 신뢰하는 로컬 Docker 호스트에서만 사용한다.
+x-watchdog: &watchdog
+  image: python:3.12-alpine
+  restart: unless-stopped
+  environment:
+    COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
+    WATCHDOG_INTERVAL_SECONDS: ${POPCON_WATCHDOG_INTERVAL_SECONDS:-10}
+    WATCHDOG_FAILURE_SECONDS: ${POPCON_WATCHDOG_FAILURE_SECONDS:-180}
+  command: ["python", "-u", "/watchdog/watchdog.py"]
+  volumes:
+    - ./docker/watchdog/watchdog.py:/watchdog/watchdog.py:ro
+    - /var/run/docker.sock:/var/run/docker.sock
+    - watchdog-state:/watchdog-state
+
+services:
+  watchdog-a:
+    <<: *watchdog
+  watchdog-b:
+    <<: *watchdog
+
+volumes:
+  watchdog-state:

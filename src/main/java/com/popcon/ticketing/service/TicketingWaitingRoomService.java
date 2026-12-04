@@ -131,11 +131,13 @@ public class TicketingWaitingRoomService {
 
     /** 다음 admit 실행에서 입장하면 0 (첫 입장 몫이 남았거나, 배치 시각이 됐고 이번 배치 안의 순번) */
     private static long waitMillis(Snapshot snapshot, long now, int batch) {
+        long resumeAt = Math.max(now, snapshot.recoveryUntil());
         long rank = snapshot.rank();
         long initialRemaining = Math.max(0, INITIAL_LIMIT - snapshot.initialAdmitted());
-        return initialRemaining > 0
+        long queueDelay = initialRemaining > 0
                 ? (rank < initialRemaining ? 0 : (1 + (rank - initialRemaining) / batch) * BATCH_INTERVAL)
-                : Math.max(0, snapshot.nextAt() - now) + (rank / batch) * BATCH_INTERVAL;
+                : Math.max(0, snapshot.nextAt() - resumeAt) + (rank / batch) * BATCH_INTERVAL;
+        return (resumeAt - now) + queueDelay;
     }
 
     private static long epochMillis(LocalDateTime dateTime) {

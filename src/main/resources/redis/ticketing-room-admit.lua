@@ -7,6 +7,7 @@ local ttl = tonumber(ARGV[5])
 local staleBefore = now - tonumber(ARGV[6])
 local closesAt = math.min(tonumber(ARGV[7]), tonumber(redis.call('HGET', KEYS[4], 'closesAt')) or 0)
 if now >= closesAt then return 0 end
+if now < waitingRoomRecoveryUntil(KEYS[1], KEYS[4], now, tonumber(ARGV[8])) then return 0 end
 
 for _, member in ipairs(redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', staleBefore, 'LIMIT', 0, 200)) do
     redis.call('ZREM', KEYS[1], member)

@@ -148,6 +148,31 @@ class AdmissionRateRedisIntegrationTest {
     }
 
     @Test
+    void restoredQueueKeepsItsOrderAndPausesAdmissionUntilTheGraceEnds() {
+        long joinedAt = System.currentTimeMillis();
+        long closesAt = queue(3, joinedAt);
+        long recoveredAt = joinedAt + HEARTBEAT * 2;
+        long grace = Duration.ofSeconds(Policy.WAITING_ROOM_RECOVERY_GRACE_SECONDS).toMillis();
+        String stateKey = "popcon:ticketing:{" + TICKETING + "}:waiting-room:state";
+        redis.opsForHash().put(stateKey, "redisRunId", "previous-redis-process");
+
+        rooms.admit(TICKETING, recoveredAt, 2, 2, 1_000, TTL, HEARTBEAT, closesAt);
+        assertThat(rooms.waitingCount(TICKETING)).isEqualTo(3);
+        assertThat(rooms.status(TICKETING, 1, recoveredAt, false, 0, TTL, HEARTBEAT).recoveryUntil())
+                .isEqualTo(recoveredAt + grace);
+
+        long beforeDeadline = recoveredAt + grace - 1;
+        assertThat(rooms.status(TICKETING, 1, beforeDeadline, false, 0, TTL, HEARTBEAT).rank()).isZero();
+        assertThat(rooms.status(TICKETING, 3, beforeDeadline, false, 0, TTL, HEARTBEAT).rank()).isEqualTo(2);
+
+        rooms.admit(TICKETING, beforeDeadline + 1, 2, 2, 1_000, TTL, HEARTBEAT, closesAt);
+        assertThat(rooms.isAdmitted(TICKETING, 1, beforeDeadline + 1)).isTrue();
+        assertThat(rooms.isAdmitted(TICKETING, 2, beforeDeadline + 1)).isFalse();
+        assertThat(rooms.isAdmitted(TICKETING, 3, beforeDeadline + 1)).isTrue();
+        assertThat(rooms.waitingCount(TICKETING)).isZero();
+    }
+
+    @Test
     void onlyOneServerLeadsEachControlPeriod() {
         Duration hold = Duration.ofMillis(Policy.ADMISSION_CONTROL_INTERVAL_MILLIS - 200);
 

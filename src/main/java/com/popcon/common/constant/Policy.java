@@ -155,6 +155,8 @@ public final class Policy {
     public static final int WAITING_ROOM_ADMISSION_MINUTES = 10;
     /** [T-18] 이탈 판정: 이 시간(초) 동안 대기 신호가 없으면 줄에서 뺀다 */
     public static final int WAITING_ROOM_HEARTBEAT_TIMEOUT_SECONDS = 45;
+    /** Redis 재시작 뒤 대기자가 기존 순번으로 접속 신호를 복원할 시간 */
+    public static final int WAITING_ROOM_RECOVERY_GRACE_SECONDS = 60;
     /** [T-18] 오픈 직후 바로 들여보내는 인원 (회차당) */
     public static final int WAITING_ROOM_INITIAL_ADMISSION = 50;
     /** [T-18] 입장 배치 간격 (밀리초). 배치마다 (입장 속도 × 간격)명씩 들여보낸다 */

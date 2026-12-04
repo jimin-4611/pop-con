@@ -45,6 +45,7 @@ services:
       SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 10s
 
   lb:
+    restart: unless-stopped
     image: nginx:1.29-alpine
     volumes:
       # 기본 설정(동시 접속 한도 worker_connections 16384 등)

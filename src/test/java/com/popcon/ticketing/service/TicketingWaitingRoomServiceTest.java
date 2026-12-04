@@ -55,9 +55,9 @@ class TicketingWaitingRoomServiceTest {
 
     @Test
     void joinWithFreeInitialCapacityIsAdmittedInTheSameResponse() {
-        joinReturns(new Snapshot(State.WAITING, 0, 3, 0));
+        joinReturns(new Snapshot(State.WAITING, 0, 3, 0, 0));
         when(repository.status(eq(TICKETING), eq(MEMBER), anyLong(), eq(false), anyLong(), anyLong(), anyLong()))
-                .thenReturn(new Snapshot(State.ADMITTED, 0, 0, 0));
+                .thenReturn(new Snapshot(State.ADMITTED, 0, 0, 0, 0));
 
         TicketingWaitingStatus status = service.join(TICKETING, MEMBER);
 
@@ -66,9 +66,21 @@ class TicketingWaitingRoomServiceTest {
     }
 
     @Test
+    void joinDuringRedisRecoveryDoesNotUseFreeInitialCapacity() {
+        long recoveryUntil = System.currentTimeMillis() + 60_000;
+        joinReturns(new Snapshot(State.WAITING, 0, 3, 0, recoveryUntil));
+
+        TicketingWaitingStatus status = service.join(TICKETING, MEMBER);
+
+        assertThat(status.state()).isEqualTo(State.WAITING);
+        assertThat(status.pollAfterSeconds()).isEqualTo(5);
+        verify(repository, never()).admit(anyLong(), anyLong(), anyInt(), anyInt(), anyLong(), anyLong(), anyLong(), anyLong());
+    }
+
+    @Test
     void joinBehindTheCurrentBatchWaitsAndDoesNotRunAdmission() {
         long nextAt = System.currentTimeMillis() + 6_000;
-        joinReturns(new Snapshot(State.WAITING, 30, 50, nextAt));
+        joinReturns(new Snapshot(State.WAITING, 30, 50, nextAt, 0));
 
         TicketingWaitingStatus status = service.join(TICKETING, MEMBER);
 
@@ -80,7 +92,7 @@ class TicketingWaitingRoomServiceTest {
     @Test
     void frontOfTheQueuePollsAfterOneSecondWhenAdmissionIsDue() {
         when(repository.status(eq(TICKETING), eq(MEMBER), anyLong(), anyBoolean(), anyLong(), anyLong(), anyLong()))
-                .thenReturn(new Snapshot(State.WAITING, 0, 50, 0));
+                .thenReturn(new Snapshot(State.WAITING, 0, 50, 0, 0));
 
         assertThat(service.status(TICKETING, MEMBER).pollAfterSeconds()).isEqualTo(1);
     }
@@ -114,9 +126,9 @@ class TicketingWaitingRoomServiceTest {
     @Test
     void admissionUsesTheBatchSizeFromTheLoadBasedRate() {
         when(admissionRate.batchPerRoom()).thenReturn(30);
-        joinReturns(new Snapshot(State.WAITING, 0, 50, 0));
+        joinReturns(new Snapshot(State.WAITING, 0, 50, 0, 0));
         when(repository.status(eq(TICKETING), eq(MEMBER), anyLong(), eq(false), anyLong(), anyLong(), anyLong()))
-                .thenReturn(new Snapshot(State.ADMITTED, 0, 0, 0));
+                .thenReturn(new Snapshot(State.ADMITTED, 0, 0, 0, 0));
 
         service.join(TICKETING, MEMBER);
 
@@ -128,7 +140,7 @@ class TicketingWaitingRoomServiceTest {
     void estimatedWaitFollowsTheCurrentAdmissionRate() {
         when(admissionRate.batchPerRoom()).thenReturn(30);
         when(repository.status(eq(TICKETING), eq(MEMBER), anyLong(), anyBoolean(), anyLong(), anyLong(), anyLong()))
-                .thenReturn(new Snapshot(State.WAITING, 300, 50, System.currentTimeMillis()));
+                .thenReturn(new Snapshot(State.WAITING, 300, 50, System.currentTimeMillis(), 0));
 
         // 300번째, 배치당 30명, 1초 간격 → 약 10초 (+ 스케줄러 지연 1초)
         assertThat(service.status(TICKETING, MEMBER).estimatedWaitSeconds()).isBetween(10L, 12L);
@@ -137,7 +149,7 @@ class TicketingWaitingRoomServiceTest {
     @Test
     void backOfTheQueueKeepsTheSlowPollInterval() {
         when(repository.status(eq(TICKETING), eq(MEMBER), anyLong(), anyBoolean(), anyLong(), anyLong(), anyLong()))
-                .thenReturn(new Snapshot(State.WAITING, 5_000, 50, 0));
+                .thenReturn(new Snapshot(State.WAITING, 5_000, 50, 0, 0));
 
         assertThat(service.status(TICKETING, MEMBER).pollAfterSeconds()).isEqualTo(20);
     }
@@ -151,11 +163,11 @@ class TicketingWaitingRoomServiceTest {
         ObjectProvider<TicketingSaleHook> hooks = mock(ObjectProvider.class);
         when(hooks.orderedStream()).thenAnswer(invocation -> Stream.of(hook));
         service = new TicketingWaitingRoomService(mapper, repository, hooks, admissionRate);
-        joinReturns(new Snapshot(State.ADMITTED, 0, 0, 0));
+        joinReturns(new Snapshot(State.ADMITTED, 0, 0, 0, 0));
 
         for (long member = MEMBER; member < MEMBER + 20; member++) {
             when(repository.status(eq(TICKETING), eq(member), anyLong(), eq(true), anyLong(), anyLong(), anyLong()))
-                    .thenReturn(new Snapshot(State.ADMITTED, 0, 0, 0));
+                    .thenReturn(new Snapshot(State.ADMITTED, 0, 0, 0, 0));
             assertThat(service.join(TICKETING, member).state()).isEqualTo(State.ADMITTED);
         }
 
@@ -165,7 +177,7 @@ class TicketingWaitingRoomServiceTest {
 
     @Test
     void theOwnerIsStillRejectedFromTheCachedRoom() {
-        joinReturns(new Snapshot(State.ADMITTED, 0, 0, 0));
+        joinReturns(new Snapshot(State.ADMITTED, 0, 0, 0, 0));
         service.join(TICKETING, MEMBER);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.join(TICKETING, 99L))
