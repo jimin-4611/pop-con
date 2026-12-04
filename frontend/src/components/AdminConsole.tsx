@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Ban, BedDouble, CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, Flag, History, LayoutDashboard,
-  RefreshCw, Shield, Store, UserCheck, UserPlus, Users, X, HandCoins,
+  RefreshCw, Shield, Store, UserCheck, UserPlus, Users, X, HandCoins, Activity, LineChart, ArrowUp, SlidersHorizontal,
 } from 'lucide-react';
 import { ApiError } from '../api/http';
 import {
@@ -14,26 +14,52 @@ import { AdminReportPanel } from './AdminReportPanel';
 import { LotteryManagePanel } from './LotteryManagePanel';
 import { AdminFundingPanel } from './AdminFundingPanel';
 import { AdminStayReviewPanel } from './AdminStayReviewPanel';
+import { AdminSystemPanel } from './AdminSystemPanel';
+import { AdminGraphPanel } from './AdminGraphPanel';
 
 /**
  * 관리자 콘솔 ([A] 파트 1). 모든 숫자와 목록은 /api/admin/** 에서 온다.
  * 대시보드(지금 상태) · 회원 관리(A-02) · 관계자 신청(A-03) · 처리 이력.
  */
 
-type SectionId = 'dashboard' | 'events' | 'fundings' | 'members' | 'requests' | 'activity' | 'reports' | 'lottery' | 'stays';
+type SectionId = 'dashboard' | 'events' | 'fundings' | 'members' | 'requests' | 'activity' | 'reports' | 'lottery' | 'stays' | 'system' | 'graphs';
 
-const SECTIONS: { id: SectionId; label: string; icon: typeof Users }[] = [
-  { id: 'dashboard', label: '대시보드', icon: LayoutDashboard },
-  { id: 'events', label: '행사 심사', icon: CalendarDays },
-  { id: 'fundings', label: '펀딩 심사', icon: HandCoins }, // [F]
-  { id: 'stays', label: '숙소 심사', icon: BedDouble }, // [B-01]
-  { id: 'members', label: '회원 관리', icon: Users },
-  { id: 'requests', label: '관계자 신청', icon: ClipboardCheck },
-  { id: 'activity', label: '처리 이력', icon: History },
-  { id: 'reports', label: '신고 관리', icon: Flag }, // [C] 행사·리뷰 신고
-  // [L-01] 추첨 판매 설정
-  { id: 'lottery', label: '추첨 판매', icon: CalendarDays },
+/** 메뉴 묶음. tone: 메인 화면 카테고리 리모콘처럼 묶음마다 다른 바탕색 */
+const GROUPS: { label: string; tone: string; sections: { id: SectionId; label: string; icon: typeof Users }[] }[] = [
+  {
+    label: '운영', tone: '#f5f5f4',
+    sections: [
+      { id: 'dashboard', label: '대시보드', icon: LayoutDashboard },
+      { id: 'activity', label: '처리 이력', icon: History },
+    ],
+  },
+  {
+    label: '심사', tone: '#f3e8ff',
+    sections: [
+      { id: 'events', label: '행사 심사', icon: CalendarDays },
+      { id: 'fundings', label: '펀딩 심사', icon: HandCoins }, // [F]
+      { id: 'stays', label: '숙소 심사', icon: BedDouble }, // [B-01]
+      { id: 'requests', label: '관계자 신청', icon: ClipboardCheck },
+    ],
+  },
+  {
+    label: '관리', tone: '#dcfce7',
+    sections: [
+      { id: 'members', label: '회원 관리', icon: Users },
+      { id: 'reports', label: '신고 관리', icon: Flag }, // [C] 행사·리뷰 신고
+      { id: 'lottery', label: '추첨 판매', icon: CalendarDays }, // [L-01] 추첨 판매 설정
+    ],
+  },
+  {
+    label: '시스템', tone: '#e0f2fe',
+    sections: [
+      { id: 'system', label: '시스템 상태', icon: Activity }, // [A] 서버·외부 연동 상태
+      { id: 'graphs', label: '그래프', icon: LineChart }, // [A] 부하·서버 그래프
+    ],
+  },
 ];
+
+const SECTIONS = GROUPS.flatMap(group => group.sections);
 
 const ACTIVITY_PAGE_SIZE = 20;
 const DASHBOARD_ACTIVITY_COUNT = 5;
@@ -125,6 +151,7 @@ export function AdminConsole({ isAdmin }: { isAdmin: boolean }) {
   const [activity, setActivity] = useState<Page<AdminActivityRow> | null>(null);
   const [activityPage, setActivityPage] = useState(1);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [menuFolded, setMenuFolded] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -208,7 +235,66 @@ export function AdminConsole({ isAdmin }: { isAdmin: boolean }) {
         </button>
       </div>
 
-      <nav aria-label="관리자 메뉴" className="flex gap-1.5 overflow-x-auto bg-white border-2 border-stone-900 rounded-2xl p-1.5">
+      <div className="lg:flex lg:items-start lg:gap-4">
+      {/* 넓은 화면: 메인 화면의 카테고리 리모콘과 같은 모양의 세로 메뉴 */}
+      <aside aria-label="관리자 메뉴" className="hidden lg:block sticky top-28 flex-shrink-0 select-none">
+        {menuFolded ? (
+          <button type="button" onClick={() => setMenuFolded(false)} title="메뉴 펼치기"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-white border-2 border-stone-900 hover:bg-stone-50 cursor-pointer">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 border border-stone-900" />
+            <SlidersHorizontal className="w-3.5 h-3.5 text-stone-900" />
+            <span className="text-xs font-black text-stone-900">메뉴</span>
+          </button>
+        ) : (
+          <div className="w-[150px] bg-[#fffdf9] border-2 border-stone-900 rounded-2xl p-2.5 flex flex-col gap-2">
+            <div className="flex items-center justify-between pb-1.5 border-b-2 border-stone-900">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 border border-stone-900" />
+                <span className="text-[11px] font-black tracking-tight text-stone-900">ADMIN</span>
+              </div>
+              <button type="button" onClick={() => setMenuFolded(true)} title="메뉴 접기"
+                className="text-[10px] text-stone-400 hover:text-stone-900 font-bold px-1 rounded hover:bg-stone-200 cursor-pointer">
+                접기
+              </button>
+            </div>
+            {GROUPS.map((group, index) => (
+              <div key={group.label} className={`space-y-1 ${index > 0 ? 'pt-1.5 border-t border-stone-200' : ''}`}>
+                <span className="text-[9.5px] font-black text-stone-400 tracking-wider block px-1">{group.label}</span>
+                <div className="flex flex-col gap-1">
+                  {group.sections.map(({ id, label, icon: Icon }) => {
+                    const active = section === id;
+                    return (
+                      <button key={id} type="button" aria-current={active ? 'page' : undefined} onClick={() => go(id)}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-black transition-all border flex items-center gap-1.5 cursor-pointer ${
+                          active ? 'bg-stone-900 text-white border-stone-900 translate-x-0.5' : 'border-stone-200 text-stone-800 hover:border-stone-900 hover:bg-white'
+                        }`}
+                        style={active ? undefined : { backgroundColor: group.tone }}>
+                        <Icon className="w-3.5 h-3.5 flex-shrink-0" />
+                        <span className="flex-1 min-w-0 truncate">{label}</span>
+                        {id === 'requests' && pending > 0 && (
+                          <span className="px-1.5 rounded-full bg-amber-400 text-stone-950 text-[10px] font-mono">{pending}</span>
+                        )}
+                        {active && <span className="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            <div className="pt-1.5 border-t border-stone-200">
+              <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} title="화면 맨 위로 이동"
+                className="w-full py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-300 text-stone-700 hover:text-stone-900 font-bold text-[10.5px] flex items-center justify-center gap-1 cursor-pointer">
+                <ArrowUp className="w-3 h-3 text-stone-600" />
+                <span>맨 위로</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </aside>
+
+      <div className="flex-1 min-w-0 space-y-4">
+      {/* 좁은 화면: 가로로 넘기는 메뉴 */}
+      <nav aria-label="관리자 메뉴" className="lg:hidden flex gap-1.5 overflow-x-auto bg-white border-2 border-stone-900 rounded-2xl p-1.5">
         {SECTIONS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -306,6 +392,12 @@ export function AdminConsole({ isAdmin }: { isAdmin: boolean }) {
 
       {section === 'lottery' && <LotteryManagePanel scope="admin" />}
 
+      {/* [A] 서버·외부 연동 상태 */}
+      {section === 'system' && <AdminSystemPanel />}
+
+      {/* [A] 부하·서버 그래프 */}
+      {section === 'graphs' && <AdminGraphPanel />}
+
       {/* [F] 펀딩 심사 */}
       {section === 'fundings' && (
         <div className="bg-white border-2 border-stone-900 rounded-2xl p-3 sm:p-4">
@@ -365,6 +457,8 @@ export function AdminConsole({ isAdmin }: { isAdmin: boolean }) {
           )}
         </div>
       )}
+      </div>
+      </div>
     </section>
   );
 }

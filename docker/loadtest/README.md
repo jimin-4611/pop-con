@@ -65,6 +65,12 @@ docker compose --env-file ../pop_con/.env -f compose.loadtest.yaml -f compose.lo
 
 ## 검증 스크립트
 
+검증 스크립트와 k6는 **모의 PG**로 돌립니다. 결제 키 없이 결제를 요청하고, PG 거절·응답 유실을 모의 PG로 흉내 내기 때문입니다. `.env`에 `POPCON_PG_PROVIDER=toss`가 있으면 결제 서버가 토스 모드로 떠서 결제 요청이 400으로 막히므로, 먼저 결제 서버를 모의 PG로 다시 띄웁니다. k6 실행 도우미(`run-ticketing-open.ps1`)는 이 단계를 자동으로 합니다.
+
+```powershell
+$env:POPCON_PG_PROVIDER='mock'; docker compose -f compose.loadtest.yaml up -d --wait payment
+```
+
 ```powershell
 node docker/loadtest/scripts/verify-ticketing.mjs
 node docker/loadtest/scripts/verify-ticketing.mjs --chaos
@@ -99,6 +105,15 @@ node docker/loadtest/scripts/verify-ticketing.mjs --chaos
 - 예열 약 2분 + 측정 약 1~2분 걸립니다 (대기실 입장 속도는 아래 자동 조절을 따름).
 - 남은 좌석보다 수요가 많으면 매진까지 갑니다. 다 팔리면 `down -v` 후 다시 띄웁니다.
 - 임계값: 선점·좌석 조회 p95 1초, 결제 요청 p95 3초, 결제 → 확정 p95 10초, 결제한 사람 100% 확정, 실패율 1% 미만.
+
+## Spring 서버별 지표 (Grafana)
+
+Grafana 대시보드 맨 아래 **Spring 서버별 (A · B · C)** 줄에서 서버마다 CPU, 초당 요청 수, 예매 API 응답 시간 p95, DB 커넥션 풀(사용 중·대기), 요청 처리 스레드, 힙 메모리, GC 시간, 수집 상태를 봅니다.
+
+- Spring이 `cluster` 프로필에서만 Actuator 지표 주소(`/actuator/prometheus`)를 **Docker 내부 전용 포트 9080**에 엽니다. NGINX·호스트로는 열리지 않고, 다른 프로필은 꺼져 있습니다 (`application.yaml`의 `management.server.port: -1`).
+- Prometheus가 5초마다 `spring-a/b/c:9080`에서 가져갑니다 ([monitoring/prometheus.yml](monitoring/prometheus.yml)).
+- 이 지표에는 k6 실행 이름(`testid`)이 붙지 않으므로, 측정 시각으로 시간 범위를 맞춰서 봅니다.
+- Spring 1대 측정(`-SpringCount 1`)에서는 B·C가 "수집 안 됨(0)"으로 보이는 것이 정상입니다.
 
 ## 대기실 입장 속도 자동 조절 (T-18)
 
@@ -151,6 +166,21 @@ docker compose -f compose.loadtest.yaml up -d nginx
 
 회원 단위 선점 제한(10초 5회)은 Spring이 Redis로 따로 걸기 때문에 NGINX 설정과 관계없이 유지됩니다. 응답의 `X-Upstream` 헤더로 어느 Spring이 처리했는지 볼 수 있습니다.
 
+## 용량 설정값
+
+10,000명 테스트에서 드러난 한계를 반영한 값입니다. 바꾼 뒤에는 해당 컨테이너를 다시 만들어야 적용됩니다 (`docker compose -f compose.loadtest.yaml up -d`).
+
+| 항목 | 값 | 위치 |
+|---|---|---|
+| NGINX 동시 접속 | `worker_connections 16384`, `worker_rlimit_nofile 65536` | [nginx/nginx.conf](nginx/nginx.conf) (템플릿 아님) |
+| Spring 제외 규칙 | `max_fails=3 fail_timeout=5s` (연결이 3번 실패한 서버를 5초만 제외), 연결 대기 2초, 연결 오류 시 다른 서버로 1회 재시도 | [nginx/templates/default.conf.template](nginx/templates/default.conf.template) |
+| Spring 메모리 | `mem_limit: 1280m`, 힙은 그 60% (`-XX:MaxRAMPercentage=60`) | `compose.loadtest.yaml` |
+| DB 커넥션 풀 | `POPCON_DB_POOL_SIZE` (기본 30). Spring 3대 × 30 + 결제 서버 최대 20 = 110 < MySQL `--max-connections=300` | `compose.loadtest.yaml` |
+| MySQL | `--innodb-buffer-pool-size=1G`, `mem_limit: 2g` | `compose.loadtest.yaml` |
+| Redis | `maxmemory 512mb`, `noeviction`, `tcp-backlog 1024` | [`docker/redis/redis.conf`](../redis/redis.conf) |
+
+POST·PATCH(선점·결제)는 요청이 Spring에 전달된 뒤에는 NGINX가 다시 보내지 않습니다 (연결조차 못 한 경우에만 재시도). `X-Upstream` 헤더는 로컬 확인용이므로 실제 배포에서는 뺍니다.
+
 ## 예매 후 기능 (T-09, T-10, T-16, T-21)
 
 | 기능 | 화면 | 동작 |
@@ -200,6 +230,6 @@ $env:POPCON_DB_INTEGRATION='true'; $env:MYSQL_HOST='127.0.0.1'; $env:MYSQL_PORT=
 - 결제·아웃박스·티켓 테이블은 [03-ticketing-after-sale.sql](../team-dev/mysql/03-ticketing-after-sale.sql)에 있습니다 (team-dev와 공용). 기준 스키마 반영은 스키마 담당자 검토가 필요합니다.
 - React 예매 화면(`BookingFlowModal`)은 아직 목업이라 위 API를 부르지 않습니다.
 - 결제·아웃박스·티켓·양도·환불 테이블의 팀 스키마 반영 제안: [docs/ticketing-schema-proposal.md](../../docs/ticketing-schema-proposal.md)
-- 반환 좌석의 대기열 배정(W-03), 대기자가 있는 회차의 대기열 양도, 그룹 예매(T-20)는 아직 없습니다. 반환 좌석은 `SeatReturnService` 한 곳에서 AVAILABLE이 됩니다.
+- 취소표 대기열(W)·추첨(L) 코드는 `cluster` 프로필에서 켜져 있지만, 부하 테스트 시나리오에는 넣지 않았습니다. 대기자·응모자가 없으면 좌석 반환 때 조회만 하고 `SeatReturnService`가 AVAILABLE로 돌립니다.
 - 취소 수수료 구간은 설계서 미결정 사항이라 예매 다음 날부터 0%로 두었습니다 (`Policy.CANCEL_FEE_PERCENT_AFTER_BOOKING_DAY`).
 - 결제 서버 내부 API는 공유 비밀 헤더(`POPCON_INTERNAL_TOKEN`)로 막습니다. 이 환경의 값은 공개 테스트 값입니다.

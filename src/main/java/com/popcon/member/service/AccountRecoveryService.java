@@ -9,6 +9,7 @@ import com.popcon.member.domain.MemberSocial;
 import com.popcon.member.mapper.EmailVerificationMapper;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.mapper.MemberSocialMapper;
+import com.popcon.member.security.SessionEpochService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -32,7 +33,7 @@ import java.util.stream.Collectors;
  *   <li>메일은 호출 트랜잭션 안에서 mail_outbox에 넣고, 커밋 후 발송된다 (MailService)</li>
  *   <li>같은 회원에게는 {@link Policy#EMAIL_RESEND_COOLDOWN_SECONDS}초에 한 통만 보낸다 (메일 폭탄 방지)</li>
  * </ul>
- * TODO(확인 필요): IP별 요청 횟수 제한(여러 이메일을 번갈아 넣는 경우)은 아직 없다. Redis 제한기를 붙일지 팀 확인.
+ * IP별 요청 횟수 제한(여러 이메일을 번갈아 넣는 경우)은 AccountRecoveryApiController가 ClientIpLimiter로 한다.
  */
 @Service
 public class AccountRecoveryService {
@@ -50,13 +51,14 @@ public class AccountRecoveryService {
     private final EmailVerificationMapper verificationMapper;
     private final MailService mailService;
     private final PasswordEncoder passwordEncoder;
+    private final SessionEpochService sessionEpochs;
     private final String baseUrl;
     private final String frontendPath;
     private final SecureRandom random = new SecureRandom();
 
     public AccountRecoveryService(MemberMapper memberMapper, MemberSocialMapper socialMapper,
                                   EmailVerificationMapper verificationMapper, MailService mailService,
-                                  PasswordEncoder passwordEncoder,
+                                  PasswordEncoder passwordEncoder, SessionEpochService sessionEpochs,
                                   @Value("${popcon.base-url}") String baseUrl,
                                   @Value("${popcon.frontend-path:/popspot/index.html}") String frontendPath) {
         this.memberMapper = memberMapper;
@@ -64,6 +66,7 @@ public class AccountRecoveryService {
         this.verificationMapper = verificationMapper;
         this.mailService = mailService;
         this.passwordEncoder = passwordEncoder;
+        this.sessionEpochs = sessionEpochs;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.frontendPath = frontendPath;
     }
@@ -159,6 +162,7 @@ public class AccountRecoveryService {
     /**
      * 링크로 비밀번호를 바꾼다. 토큰 사용 처리는 조건부 UPDATE 한 번이라 같은 링크로 두 번 바꿀 수 없다.
      * 바꾸면 로그인 잠금도 풀린다 (updatePassword).
+     * 바꾸기 전에 로그인해 둔 세션(다른 기기 포함)은 커밋 뒤 모두 끊긴다. 화면도 "새 비밀번호로 로그인해 주세요"라고 안내한다.
      */
     @Transactional
     public ResetResult resetPassword(String token, String newPassword) {
@@ -183,7 +187,8 @@ public class AccountRecoveryService {
         if (memberMapper.updatePassword(member.getMemberId(), passwordEncoder.encode(newPassword)) == 0) {
             throw new IllegalStateException("비밀번호를 바꾸지 못했습니다: member " + member.getMemberId());
         }
-        // TODO(확인 필요): 다른 기기에 남은 로그인 세션을 끊을지 (세션 목록 저장소가 아직 없다)
+        // 세션 목록 저장소가 없어, 기준 시각(세션 에포크)을 적어 그 전에 로그인한 세션을 다음 요청에서 끊는다 (커밋 후)
+        sessionEpochs.revokeAfterCommit(member.getMemberId());
         return ResetResult.DONE;
     }
 

@@ -15,7 +15,10 @@ import java.util.List;
 
 /**
  * [T-10][T-21][T-22][F][B-05] 환불 처리 (예매 취소, 양도, 펀딩 후원 취소·펀딩 실패, 숙소 예약 취소). 메인 앱이 남긴 환불 요청(payment_refund REQUESTED)을 건별로 PG에 부분 취소한다.
- * - 한 건이 실패해도 나머지는 계속 처리하고, 실패한 건은 REQUESTED로 남아 다음 실행에서 다시 시도한다.
+ * - 한 건이 실패해도 나머지는 계속 처리하고, 실패한 건은 REQUESTED로 남아 간격을 두 배씩 늘려 다시 시도한다.
+ *   늘 실패하는 건이 앞에 쌓여도 뒤의 환불이 막히지 않고, 같은 건으로 PG를 2초마다 부르지 않는다.
+ * - MAX_ATTEMPTS번 실패한 건은 더 부르지 않고 REQUESTED로 남긴다 (관리자 확인 대상, 오류 로그).
+ * - PG 거래 ID가 없는 결제(결제 건너뛰기로 승인한 테스트 결제)는 PG에 낸 돈이 없으므로 PG를 부르지 않고 끝낸다.
  * - PG 취소의 멱등 키는 환불 ID라서, 취소는 됐는데 DONE 저장 전에 꺼져도 다시 불러 같은 결과를 받는다.
  * - 0원 환불(수수료가 전부인 경우)은 PG를 부르지 않고 끝낸다.
  * - 한 건마다 따로 트랜잭션: 잠금(SKIP LOCKED)·커넥션은 PG 호출 한 번 동안만 잡고, DONE은 그 건이 끝나면 바로 커밋한다.
@@ -29,6 +32,9 @@ import java.util.List;
 public class RefundProcessor {
     private static final Logger log = LoggerFactory.getLogger(RefundProcessor.class);
     private static final int BATCH_SIZE = 20;
+    /** TODO(확인 필요): 기능설계서 9장에 없는 값. 2초에서 시작해 두 배씩, 12번째 실패까지 약 2시간 16분 */
+    static final int RETRY_BASE_SECONDS = 2;
+    static final int MAX_ATTEMPTS = 12;
 
     private final RefundMapper refundMapper;
     private final PgClient pgClient;
@@ -54,10 +60,17 @@ public class RefundProcessor {
 
     /** @return 처리한 환불 ID, 처리할 건이 없으면 null */
     private Long processNext(long afterId) {
-        List<RefundRow> rows = refundMapper.lockRequested(afterId, 1);
+        List<RefundRow> rows = refundMapper.lockRequested(afterId, 1, RETRY_BASE_SECONDS, MAX_ATTEMPTS);
         if (rows.isEmpty()) return null;
         RefundRow row = rows.getFirst();
         try {
+            if (row.amount() > 0 && row.pgTid() == null) {
+                // 토스·모의 PG 승인은 늘 거래 ID를 남긴다. 없는 것은 PG를 거치지 않은 결제 건너뛰기(테스트) 승인이다
+                refundMapper.markDone(row.refundId(), null);
+                log.warn("[T-10] PG 거래가 없는 결제라 PG 취소 없이 환불 완료 처리 refundId={} amount={}",
+                        row.refundId(), row.amount());
+                return row.refundId();
+            }
             String cancelTid = row.amount() == 0 ? null : pgClient.cancel(
                     PaymentWriter.orderKey(OrderType.valueOf(row.orderType()), row.orderId(), row.orderCreatedAt()),
                     row.pgTid(), "RF-" + row.refundId(), row.amount());
@@ -65,8 +78,14 @@ public class RefundProcessor {
             log.info("[T-10] 환불 완료 refundId={} amount={}", row.refundId(), row.amount());
         } catch (RuntimeException e) {
             refundMapper.markFailed(row.refundId(), e.getClass().getSimpleName() + ": " + e.getMessage());
-            log.warn("[T-10] 환불 실패, 다음 실행에서 재시도 refundId={} attempt={} : {}",
-                    row.refundId(), row.attemptCount() + 1, e.getMessage());
+            int attempts = row.attemptCount() + 1;
+            if (attempts >= MAX_ATTEMPTS) {
+                log.error("[T-10] 환불이 {}번 실패해 자동 재시도를 멈춤, 관리자 확인 필요 refundId={} amount={} : {}",
+                        attempts, row.refundId(), row.amount(), e.getMessage());
+            } else {
+                log.warn("[T-10] 환불 실패, 간격을 두고 재시도 refundId={} attempt={} : {}",
+                        row.refundId(), attempts, e.getMessage());
+            }
         }
         return row.refundId();
     }

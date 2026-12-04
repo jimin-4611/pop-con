@@ -8,6 +8,7 @@ import com.popcon.member.dto.PartnerRequestRow;
 import com.popcon.member.dto.SignupForm.OrganizerApplication;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.mapper.PartnerRequestMapper;
+import com.popcon.member.security.SessionEpochService;
 import com.popcon.notification.service.ActivityNotifier;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -29,6 +30,7 @@ import java.util.Set;
  *  - 신청한 유형을 전부 승인한다 (일부 유형만 승인하는 기능 없음).
  *  - 승인·반려 메일(PARTNER_APPROVED / PARTNER_REJECTED)은 보내지 않는다. [N-03] 알림함 알림만 커밋 후 남긴다.
  *  - 승인된 회원은 다시 로그인해야 세션 권한이 ROLE_PARTNER로 바뀐다.
+ *    승인(권한 변경) 전에 로그인해 둔 세션은 커밋 뒤 끊는다 (SessionEpochService).
  */
 @Service
 public class PartnerRequestService {
@@ -39,13 +41,16 @@ public class PartnerRequestService {
     private final MemberMapper memberMapper;
     private final AdminGuard adminGuard;
     private final ActivityNotifier notifier;
+    private final SessionEpochService sessionEpochs;
 
     public PartnerRequestService(PartnerRequestMapper requestMapper, MemberMapper memberMapper,
-                                 AdminGuard adminGuard, ActivityNotifier notifier) {
+                                 AdminGuard adminGuard, ActivityNotifier notifier,
+                                 SessionEpochService sessionEpochs) {
         this.requestMapper = requestMapper;
         this.memberMapper = memberMapper;
         this.adminGuard = adminGuard;
         this.notifier = notifier;
+        this.sessionEpochs = sessionEpochs;
     }
 
     // ===== [M-08] 신청 =====
@@ -102,6 +107,8 @@ public class PartnerRequestService {
         }
         requestMapper.insertApprovedTypes(requestId, now);
         memberMapper.updateRoleToPartner(request.getMemberId());
+        // 권한이 바뀌었으니 예전 권한(ROLE_USER)이 담긴 세션은 커밋 뒤 끊는다
+        sessionEpochs.revokeAfterCommit(request.getMemberId());
         notifier.partnerApproved(request.getMemberId()); // [N-03] 커밋 후 알림
     }
 

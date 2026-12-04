@@ -1,5 +1,6 @@
 package com.popcon.ticketing.service;
 
+import com.popcon.common.cache.TtlCache;
 import com.popcon.common.constant.Policy;
 import com.popcon.ticketing.domain.SeatPosition;
 import com.popcon.ticketing.domain.SeatSuggestion;
@@ -13,15 +14,21 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.LongFunction;
 
 /**
  * [T-06] 좌석 선점. Redis로 빠르게 거른 뒤(요청 빈도, 대기실 입장 상태) DB 트랜잭션에서 좌석을 잠근다.
  * DB 트랜잭션 전에 거르므로 커넥션을 잡지 않고 돌려보내는 요청이 많아진다.
+ * <p>좌석 현황 조회는 화면이 계속 다시 묻는(폴링) 요청이라 서버 메모리에 잠깐 캐시한다 ({@link TtlCache}).
+ * 화면이 {@link Policy#SEAT_STATUS_CACHE_MILLIS}만큼 늦게 볼 수 있지만, 선점은 캐시를 쓰지 않고 DB 잠금으로 정하므로
+ * 늦게 본 좌석을 눌러도 중복 선점은 생기지 않는다 (이미 잡힌 좌석이면 409와 대체 좌석).
  */
 @Service
 @Profile("cluster")
@@ -30,6 +37,13 @@ public class SeatHoldService {
     private final TicketingWaitingRoomRepository waitingRoom;
     private final BookingGuardRepository guard;
     private final SeatHoldWriter writer;
+
+    /** 좌석 현황 조회 전용 회차 정보. 선점(hold)은 쓰지 않는다 (판매 시간·매수 제한은 매번 DB에서 읽는다) */
+    private final TtlCache<Long, BookingTicketing> ticketingForSeatMap = new TtlCache<>(
+            Duration.ofMillis(Policy.SEAT_STATUS_TICKETING_CACHE_MILLIS), Policy.TICKETING_CACHE_MAX_ENTRIES);
+    /** 배치도별 좌석 상태 목록. 동시에 온 조회는 DB를 한 번만 읽는다 */
+    private final TtlCache<Long, List<SeatStatus>> seatStatusesByLayout = new TtlCache<>(
+            Duration.ofMillis(Policy.SEAT_STATUS_CACHE_MILLIS), Policy.TICKETING_CACHE_MAX_ENTRIES);
 
     public SeatHoldService(TicketingBookingMapper mapper, TicketingWaitingRoomRepository waitingRoom,
                            BookingGuardRepository guard, SeatHoldWriter writer) {
@@ -40,9 +54,12 @@ public class SeatHoldService {
     }
 
     public List<SeatStatus> seatStatuses(long ticketingId, long memberId) {
-        requireAdmission(ticketingId, memberId, System.currentTimeMillis());
         LocalDateTime now = LocalDateTime.now(Policy.ZONE);
-        return mapper.findSeatStatuses(openTicketing(ticketingId, now).layoutId(), now);
+        // 판매 시간은 캐시한 시각으로 요청마다 비교한다 (오픈·종료 순간이 캐시 때문에 늦어지지 않는다)
+        BookingTicketing ticketing = admittedOpenTicketing(ticketingId, memberId, System.currentTimeMillis(), now,
+                id -> ticketingForSeatMap.get(id, mapper::findBookingTicketing));
+        return seatStatusesByLayout.get(ticketing.layoutId(),
+                layoutId -> Collections.unmodifiableList(mapper.findSeatStatuses(layoutId, now)));
     }
 
     public HoldResponse hold(long ticketingId, long memberId, List<Long> requestedSeatIds) {
@@ -51,9 +68,9 @@ public class SeatHoldService {
             throw new BookingException(HttpStatus.TOO_MANY_REQUESTS,
                     "좌석 선택 요청이 너무 잦아요. " + Policy.HOLD_RATE_LIMIT_WINDOW_SECONDS + "초 뒤에 다시 시도해 주세요.");
         }
-        requireAdmission(ticketingId, memberId, nowMillis);
         LocalDateTime now = LocalDateTime.now(Policy.ZONE);
-        BookingTicketing ticketing = openTicketing(ticketingId, now);
+        BookingTicketing ticketing = admittedOpenTicketing(ticketingId, memberId, nowMillis, now,
+                mapper::findBookingTicketing);
         if (ticketing.ownerMemberId() != null && ticketing.ownerMemberId() == memberId) {
             throw new BookingException(HttpStatus.FORBIDDEN, "자기 행사는 예매할 수 없어요.");
         }
@@ -89,18 +106,17 @@ public class SeatHoldService {
     }
 
     /**
-     * [T-18] 티켓팅은 대기실을 통과한 회원만 받는다. Redis 확인을 먼저 해서 입장한 회원은 DB를 더 읽지 않는다.
+     * [T-18] 티켓팅은 대기실을 통과한 회원만 받는다. 입장 여부는 Redis로 본다.
      * 입장 기록이 없으면 일반예매(use_waiting_room = 0)인지 보고, 일반예매면 대기실 없이 통과시킨다.
+     * 그다음 판매 시간(오픈 ~ 종료)을 확인한다. 회차 정보는 요청당 한 번만 읽어 두 확인에 같이 쓴다.
      */
-    private void requireAdmission(long ticketingId, long memberId, long nowMillis) {
-        if (waitingRoom.isAdmitted(ticketingId, memberId, nowMillis)) return;
-        BookingTicketing ticketing = mapper.findBookingTicketing(ticketingId);
-        if (ticketing != null && !ticketing.useWaitingRoom()) return;
-        throw new BookingException(HttpStatus.FORBIDDEN, "입장 시간이 지났어요. 대기실에서 다시 입장해 주세요.");
-    }
-
-    private BookingTicketing openTicketing(long ticketingId, LocalDateTime now) {
-        BookingTicketing ticketing = mapper.findBookingTicketing(ticketingId);
+    private BookingTicketing admittedOpenTicketing(long ticketingId, long memberId, long nowMillis, LocalDateTime now,
+                                                   LongFunction<BookingTicketing> finder) {
+        boolean admitted = waitingRoom.isAdmitted(ticketingId, memberId, nowMillis);
+        BookingTicketing ticketing = finder.apply(ticketingId);
+        if (!admitted && (ticketing == null || ticketing.useWaitingRoom())) {
+            throw new BookingException(HttpStatus.FORBIDDEN, "입장 시간이 지났어요. 대기실에서 다시 입장해 주세요.");
+        }
         if (ticketing == null) throw new BookingException(HttpStatus.NOT_FOUND, "예매할 수 없는 행사예요.");
         if (now.isBefore(ticketing.opensAt())) throw new BookingException(HttpStatus.CONFLICT, "아직 예매 오픈 전이에요.");
         if (!now.isBefore(ticketing.closesAt())) throw new BookingException(HttpStatus.CONFLICT, "판매가 종료됐어요.");

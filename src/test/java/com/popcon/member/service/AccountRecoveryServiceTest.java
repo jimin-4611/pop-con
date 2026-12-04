@@ -9,6 +9,7 @@ import com.popcon.member.domain.MemberSocial;
 import com.popcon.member.mapper.EmailVerificationMapper;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.mapper.MemberSocialMapper;
+import com.popcon.member.security.SessionEpochService;
 import com.popcon.member.service.AccountRecoveryService.ResetResult;
 import com.popcon.member.service.AccountRecoveryService.TokenStatus;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +42,7 @@ class AccountRecoveryServiceTest {
     private EmailVerificationMapper verificationMapper;
     private MailService mailService;
     private PasswordEncoder encoder;
+    private SessionEpochService sessionEpochs;
     private AccountRecoveryService service;
 
     @BeforeEach
@@ -52,7 +54,9 @@ class AccountRecoveryServiceTest {
         encoder = mock(PasswordEncoder.class);
         when(encoder.encode(anyString())).thenAnswer(inv -> "hash:" + inv.getArgument(0));
         when(socialMapper.findByMemberId(anyLong())).thenReturn(List.of());
+        sessionEpochs = mock(SessionEpochService.class);
         service = new AccountRecoveryService(memberMapper, socialMapper, verificationMapper, mailService, encoder,
+                sessionEpochs,
                 "http://localhost:8080/", "/popspot/index.html");
     }
 
@@ -171,6 +175,8 @@ class AccountRecoveryServiceTest {
 
         assertThat(service.resetPassword(TOKEN, "newPass12!")).isEqualTo(ResetResult.DONE);
         verify(memberMapper).updatePassword(1L, "hash:newPass12!");
+        // 바꾸기 전에 로그인해 둔 세션을 끊는다
+        verify(sessionEpochs).revokeAfterCommit(1L);
     }
 
     @Test
@@ -180,6 +186,7 @@ class AccountRecoveryServiceTest {
 
         assertThat(service.resetPassword(TOKEN, "newPass12!")).isEqualTo(ResetResult.INVALID);
         verify(memberMapper, never()).updatePassword(anyLong(), anyString());
+        verify(sessionEpochs, never()).revokeAfterCommit(any());
     }
 
     @Test

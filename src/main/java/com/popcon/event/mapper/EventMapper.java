@@ -42,5 +42,6 @@ public interface EventMapper {
 
     List<String> findTags(Long eventId);
 
-    int increaseViewCount(Long eventId);
+    /** [C-05] 메모리에 모은 조회수를 한 번에 더한다 (view_count = view_count + delta. 읽어서 계산하지 않는다) */
+    int addViewCount(@Param("eventId") Long eventId, @Param("delta") long delta);
 }

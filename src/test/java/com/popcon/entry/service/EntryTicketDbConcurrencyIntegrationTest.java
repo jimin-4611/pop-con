@@ -1,5 +1,6 @@
 package com.popcon.entry.service;
 
+import com.popcon.common.constant.Policy;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -59,8 +60,7 @@ class EntryTicketDbConcurrencyIntegrationTest {
         jdbc.update("DELETE FROM member WHERE login_id LIKE '" + LOGIN_PREFIX + "%'");
     }
 
-    @Test
-    void 재고_30장에_동시_선점_100건_중_30건만_성공한다() throws Exception {
+    private void createTicketType() {
         jdbc.update("INSERT INTO event (title, normalized_title, category, sale_type, source, status, start_date,"
                 + " end_date, booking_opens_at, booking_closes_at) VALUES ('동시성 테스트', '동시성테스트', 'POPUP',"
                 + " 'ENTRY', 'INTERNAL', 'APPROVED', CURRENT_DATE, CURRENT_DATE + INTERVAL 7 DAY,"
@@ -69,6 +69,43 @@ class EntryTicketDbConcurrencyIntegrationTest {
         jdbc.update("INSERT INTO entry_ticket_type (event_id, name, price, total_qty, max_per_member)"
                 + " VALUES (?, '동시성 테스트', 0, ?, 4)", eventId, STOCK);
         ticketTypeId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    /** 공통 규칙 4: 같은 회원이 2매씩 동시에 5번 선점해도 한도 4매까지만 (2건) 성공한다 */
+    @Test
+    void 같은_회원의_동시_선점은_1인_한도를_넘지_않는다() throws Exception {
+        createTicketType();
+        jdbc.update("INSERT INTO member (login_id, nickname, email_verified) VALUES (?, ?, 1)",
+                LOGIN_PREFIX + "same", "동시성같은회원");
+        long memberId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+
+        ExecutorService pool = Executors.newFixedThreadPool(Policy.HOLD_RATE_LIMIT_COUNT);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger success = new AtomicInteger();
+        List<Future<?>> futures = new ArrayList<>();
+        for (int i = 0; i < Policy.HOLD_RATE_LIMIT_COUNT; i++) {
+            futures.add(pool.submit(() -> {
+                start.await();
+                try {
+                    service.hold(memberId, ticketTypeId, 2);
+                    success.incrementAndGet();
+                } catch (EntryException ignored) {
+                }
+                return null;
+            }));
+        }
+        start.countDown();
+        for (Future<?> f : futures) f.get();
+        pool.shutdown();
+
+        assertThat(success.get()).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(qty), 0) FROM entry_hold WHERE ticket_type_id = ?"
+                + " AND member_id = ? AND status = 'HOLD'", Integer.class, ticketTypeId, memberId)).isEqualTo(4);
+    }
+
+    @Test
+    void 재고_30장에_동시_선점_100건_중_30건만_성공한다() throws Exception {
+        createTicketType();
         List<Long> memberIds = new ArrayList<>();
         for (int i = 0; i < REQUESTS; i++) {
             jdbc.update("INSERT INTO member (login_id, nickname, email_verified) VALUES (?, ?, 1)",

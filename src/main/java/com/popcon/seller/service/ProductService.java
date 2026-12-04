@@ -16,15 +16,18 @@ import java.util.List;
 /**
  * [E-03] 행사 상세 관련 상품과 클릭 집계, [E-04] 상품 찜.
  * 클릭은 /api/products/{id}/go 로 들어와 누적·일별 수를 올린 뒤 외부 주소로 보낸다.
- * TODO(확인 필요): 같은 사람의 연속 클릭·봇 클릭을 걸러낼지 (지금은 요청마다 1회로 센다).
+ * 같은 IP가 같은 상품을 짧은 시간에 여러 번 눌러도 한 번만 센다 (ProductClickThrottle). 이동은 매번 한다.
+ * TODO(확인 필요): IP를 바꿔 가며 누르는 봇 클릭까지 걸러낼지.
  */
 @Service
 public class ProductService {
 
     private final ProductMapper mapper;
+    private final ProductClickThrottle clickThrottle;
 
-    public ProductService(ProductMapper mapper) {
+    public ProductService(ProductMapper mapper, ProductClickThrottle clickThrottle) {
         this.mapper = mapper;
+        this.clickThrottle = clickThrottle;
     }
 
     @Transactional(readOnly = true)
@@ -32,15 +35,20 @@ public class ProductService {
         return mapper.findByEvent(eventId, memberId, Policy.EVENT_PRODUCT_LIST_LIMIT);
     }
 
-    /** 외부 주소를 돌려준다. 보이지 않는 상품이면 404 */
+    /**
+     * 외부 주소를 돌려준다. 보이지 않는 상품이면 404.
+     * 클릭 수는 같은 IP·같은 상품이면 일정 시간에 한 번만 올린다 (주소는 그때도 돌려준다).
+     */
     @Transactional
-    public String click(long linkId) {
+    public String click(long linkId, String clientIp) {
         String url = mapper.findVisibleExternalUrl(linkId);
         if (url == null || !LinkRules.isHttpUrl(url)) {
             throw new SellerException(HttpStatus.NOT_FOUND, "판매가 끝났거나 찾을 수 없는 상품이에요.");
         }
-        mapper.increaseClickCount(linkId);
-        mapper.upsertDailyClick(linkId, LocalDate.now(Policy.ZONE));
+        if (clickThrottle.shouldCount(linkId, clientIp)) {
+            mapper.increaseClickCount(linkId);
+            mapper.upsertDailyClick(linkId, LocalDate.now(Policy.ZONE));
+        }
         return url;
     }
 

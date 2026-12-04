@@ -126,7 +126,7 @@ class ActivityNotifierTest {
         when(requestMapper.updateApproved(eq(5L), eq(1L), any())).thenReturn(1);
         when(requestMapper.updateRejected(eq(5L), eq(1L), eq("서류 부족"), any())).thenReturn(1);
         PartnerRequestService service = new PartnerRequestService(requestMapper, memberMapper,
-                new AdminGuard(memberMapper), hook);
+                new AdminGuard(memberMapper), hook, mock(com.popcon.member.security.SessionEpochService.class));
 
         service.approve(5L, 1L);
         service.reject(5L, "  서류 부족 ", 1L);

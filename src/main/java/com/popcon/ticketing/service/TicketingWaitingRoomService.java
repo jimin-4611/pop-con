@@ -1,9 +1,11 @@
 package com.popcon.ticketing.service;
 
+import com.popcon.common.cache.TtlCache;
 import com.popcon.common.constant.Policy;
 import com.popcon.ticketing.dto.TicketingWaitingStatus;
 import com.popcon.ticketing.dto.TicketingWaitingStatus.State;
 import com.popcon.ticketing.mapper.TicketingWaitingRoomMapper;
+import com.popcon.ticketing.mapper.TicketingWaitingRoomMapper.Room;
 import com.popcon.ticketing.repository.TicketingWaitingRoomRepository;
 import com.popcon.ticketing.repository.TicketingWaitingRoomRepository.Snapshot;
 import org.springframework.beans.factory.ObjectProvider;
@@ -33,6 +35,17 @@ public class TicketingWaitingRoomService {
     private final ObjectProvider<TicketingSaleHook> saleHooks;
     private final AdmissionRateService admissionRate;
 
+    /**
+     * 입장 요청용 방 설정 (오픈·종료 시각, 소유자, 추첨 회차 여부). 오픈 순간에 입장 요청이 한꺼번에 몰리므로
+     * 요청마다 DB를 읽지 않고 잠깐 캐시한다. 동시에 온 요청은 DB를 한 번만 읽는다. 없는 방(null)도 캐시한다.
+     * 오픈 전·판매 종료 판단은 캐시한 시각으로 요청마다 다시 한다 (공통 규칙 1, 7).
+     */
+    private final TtlCache<Long, JoinConfig> joinConfigs = new TtlCache<>(
+            Duration.ofMillis(Policy.WAITING_ROOM_CONFIG_CACHE_MILLIS), Policy.TICKETING_CACHE_MAX_ENTRIES);
+
+    /** allowed: 판매 훅이 대기실을 허락하는지 (추첨 회차면 false, 공통 규칙 6) */
+    private record JoinConfig(Room room, boolean allowed) {}
+
     public TicketingWaitingRoomService(TicketingWaitingRoomMapper mapper, TicketingWaitingRoomRepository repository,
                                        ObjectProvider<TicketingSaleHook> saleHooks, AdmissionRateService admissionRate) {
         this.mapper = mapper;
@@ -42,12 +55,13 @@ public class TicketingWaitingRoomService {
     }
 
     public TicketingWaitingStatus join(long ticketingId, long memberId) {
-        var room = mapper.findRoom(ticketingId);
-        if (room == null) return TicketingWaitingStatus.terminal(State.CLOSED);
+        JoinConfig config = joinConfigs.get(ticketingId, this::loadJoinConfig);
+        if (config == null) return TicketingWaitingStatus.terminal(State.CLOSED);
+        Room room = config.room();
         if (room.ownerMemberId() != null && room.ownerMemberId() == memberId) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        if (saleHooks.orderedStream().anyMatch(hook -> !hook.allowsWaitingRoom(ticketingId))) {
+        if (!config.allowed()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "추첨으로 판매하는 행사예요.");
         }
         long now = System.currentTimeMillis();
@@ -70,6 +84,14 @@ public class TicketingWaitingRoomService {
             }
         }
         return response(snapshot, now);
+    }
+
+    /** 방이 없으면 null (훅은 묻지 않는다) */
+    private JoinConfig loadJoinConfig(long ticketingId) {
+        Room room = mapper.findRoom(ticketingId);
+        if (room == null) return null;
+        boolean allowed = saleHooks.orderedStream().allMatch(hook -> hook.allowsWaitingRoom(ticketingId));
+        return new JoinConfig(room, allowed);
     }
 
     public TicketingWaitingStatus status(long ticketingId, long memberId) {

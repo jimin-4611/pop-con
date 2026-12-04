@@ -21,6 +21,9 @@ services:
       # local: DB·메일 설정, cluster: Redis 세션 + RabbitMQ + 좌석 선점·결제·예매 확정 [T-06][T-07][T-08]
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local,cluster}
       SERVER_ADDRESS: 0.0.0.0
+      # 이 DB는 팀원이 함께 쓰는 원격 개발 MySQL이다. 커넥션 풀 크기(POPCON_DB_POOL_SIZE)는 여기서 올리지 않고
+      # 기본값을 쓴다 (여러 명 × 여러 대가 풀을 키우면 공용 DB의 max_connections 를 다 써 버린다).
+      # 풀을 키우는 것은 전용 MySQL을 띄우는 compose.loadtest.yaml 에서만 한다
       MYSQL_HOST: ${MYSQL_HOST:?Set MYSQL_HOST in .env}
       MYSQL_PORT: ${MYSQL_PORT:?Set MYSQL_PORT in .env}
       MYSQL_DATABASE: ${MYSQL_DATABASE:?Set MYSQL_DATABASE in .env}

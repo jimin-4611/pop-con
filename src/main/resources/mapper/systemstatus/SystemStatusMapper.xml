@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.systemstatus.mapper.SystemStatusMapper">
+
+    <select id="ping" resultType="int">
+        SELECT 1
+    </select>
+
+    <!-- idx_payment_status_updated (status, updated_at) 를 탄다 -->
+    <select id="countPaymentsRequestedSince" resultType="long">
+        SELECT COUNT(*)
+          FROM payment
+         WHERE status IN ('REQUESTED', 'UNKNOWN', 'APPROVED', 'FAILED')
+           AND updated_at &gt;= #{since}
+           AND requested_at &gt;= #{since}
+    </select>
+
+    <select id="countPaymentsSettledSince" resultType="long">
+        SELECT COUNT(*)
+          FROM payment
+         WHERE status IN ('APPROVED', 'FAILED')
+           AND updated_at &gt;= #{since}
+    </select>
+
+    <select id="countPendingOutbox" resultType="long">
+        SELECT COUNT(*)
+          FROM payment_outbox
+         WHERE status = 'PENDING'
+    </select>
+
+    <select id="countPendingMails" resultType="long">
+        SELECT COUNT(*)
+          FROM mail_outbox
+         WHERE status = 'PENDING'
+    </select>
+
+    <!-- 재시도는 60초 간격 5회까지라 보낸 메일은 만든 지 10분 안쪽이다. idx_mail_outbox_status (status, created_at) 를 탄다 -->
+    <select id="countMailsSentSince" resultType="long">
+        SELECT COUNT(*)
+          FROM mail_outbox
+         WHERE status = 'SENT'
+           AND created_at &gt;= DATE_SUB(#{since}, INTERVAL 10 MINUTE)
+           AND sent_at &gt;= #{since}
+    </select>
+</mapper>

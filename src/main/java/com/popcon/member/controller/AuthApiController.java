@@ -8,7 +8,9 @@ import com.popcon.member.dto.SignupForm;
 import com.popcon.member.dto.SocialProfileForm;
 import com.popcon.member.service.SocialLoginService;
 import com.popcon.member.mapper.MemberMapper;
+import com.popcon.member.security.ClientIpLimiter;
 import com.popcon.member.security.LoginMember;
+import com.popcon.member.security.SessionEpochService;
 import com.popcon.member.security.SocialLoginSession;
 import com.popcon.member.security.SocialOAuth2UserService;
 import com.popcon.member.security.SocialProfile;
@@ -70,6 +72,7 @@ public class AuthApiController {
     private final SocialLoginRegistrations socialRegistrations;
     private final SocialLoginService socialLoginService;
     private final SocialLoginSession socialSession;
+    private final ClientIpLimiter ipLimiter;
 
     /** "만 14세 이상 이용 동의" 약관과 맞춘 가입 가능 나이 */
     private static final int MIN_SIGNUP_AGE = 14;
@@ -81,7 +84,8 @@ public class AuthApiController {
                              PartnerRequestService partnerRequestService,
                              SocialLoginRegistrations socialRegistrations,
                              SocialLoginService socialLoginService,
-                             SocialLoginSession socialSession) throws Exception {
+                             SocialLoginSession socialSession,
+                             ClientIpLimiter ipLimiter) throws Exception {
         this.authenticationManager = authenticationConfiguration.getAuthenticationManager();
         this.memberService = memberService;
         this.memberMapper = memberMapper;
@@ -90,6 +94,7 @@ public class AuthApiController {
         this.socialRegistrations = socialRegistrations;
         this.socialLoginService = socialLoginService;
         this.socialSession = socialSession;
+        this.ipLimiter = ipLimiter;
     }
 
     public record LoginRequest(String loginId, String password) {
@@ -148,7 +153,9 @@ public class AuthApiController {
 
     /**
      * [A-02][A-03] 세션 권한·정지 상태를 DB 기준으로 맞춘다 (새로고침하면 반영).
-     * 관계자 승인(ROLE_USER → ROLE_PARTNER)이나 정지·정지 해제가 로그인 중에 일어나도 다시 로그인하지 않아도 된다.
+     * 정지 해제처럼 세션을 끊지 않는 변경은 다시 로그인하지 않아도 반영된다.
+     * 관계자 승인(ROLE_USER → ROLE_PARTNER)과 정지는 SessionEpochService가 그 전의 세션을 끊으므로 다시 로그인해야 한다.
+     * 이 메서드는 Redis를 쓸 수 없어 세션이 끊기지 않은 경우에도 권한·정지 상태를 맞춘다.
      * 바뀐 게 없으면 아무것도 하지 않고 false.
      * <ul>
      *   <li>폼 로그인은 UsernamePasswordAuthenticationToken, 소셜 로그인은 OAuth2AuthenticationToken(같은 서비스)으로 다시 만든다</li>
@@ -194,7 +201,10 @@ public class AuthApiController {
         return true;
     }
 
-    /** [M-02] 로그인. 5회 연속 실패 시 10분 잠금 (Policy) */
+    /**
+     * [M-02] 로그인. 5회 연속 실패 시 10분 잠금 (Policy).
+     * 계정별 잠금과 별개로, 같은 IP의 실패가 한도에 차면 429로 막는다 (ClientIpLimiter - 여러 계정을 번갈아 대입하는 경우).
+     */
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody LoginRequest body,
                                    HttpServletRequest request, HttpServletResponse response) {
@@ -202,19 +212,27 @@ public class AuthApiController {
         if (loginId.isEmpty() || body.password() == null || body.password().isEmpty()) {
             return error(HttpStatus.BAD_REQUEST, "아이디와 비밀번호를 입력하세요.");
         }
+        String clientIp = request.getRemoteAddr();
+        if (ipLimiter.isLoginBlocked(clientIp)) {
+            return error(HttpStatus.TOO_MANY_REQUESTS, ClientIpLimiter.loginBlockedMessage());
+        }
         Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated(loginId, body.password()));
         } catch (LockedException e) {
+            ipLimiter.recordLoginFailure(clientIp);
             return error(HttpStatus.UNAUTHORIZED, "로그인 " + Policy.LOGIN_MAX_FAIL + "회 실패로 "
                     + Policy.LOGIN_LOCK_MINUTES + "분간 잠겼습니다. 잠시 후 다시 시도하세요.");
         } catch (DisabledException e) {
+            ipLimiter.recordLoginFailure(clientIp);
             return error(HttpStatus.UNAUTHORIZED, "탈퇴했거나 사용할 수 없는 계정입니다.");
         } catch (BadCredentialsException e) {
             memberService.recordLoginFailure(loginId);
+            ipLimiter.recordLoginFailure(clientIp);
             return error(HttpStatus.UNAUTHORIZED, "아이디 또는 비밀번호가 맞지 않습니다.");
         } catch (AuthenticationException e) {
+            ipLimiter.recordLoginFailure(clientIp);
             return error(HttpStatus.UNAUTHORIZED, "아이디 또는 비밀번호가 맞지 않습니다.");
         }
 
@@ -226,6 +244,8 @@ public class AuthApiController {
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
         securityContextRepository.saveContext(context, request, response);
+        // 세션 무효화 기준 시각과 비교할 로그인 시각 (SessionEpochService)
+        SessionEpochService.stamp(request);
 
         LoginMember principal = (LoginMember) authentication.getPrincipal();
         memberService.recordLoginSuccess(principal.getMemberId());
@@ -332,6 +352,7 @@ public class AuthApiController {
                 profile.provider().toLowerCase(java.util.Locale.ROOT)));
         SecurityContextHolder.setContext(context);
         securityContextRepository.saveContext(context, request, response);
+        SessionEpochService.stamp(request);
         return ResponseEntity.ok(meOf(member));
     }
 

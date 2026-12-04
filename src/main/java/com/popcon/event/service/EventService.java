@@ -1,5 +1,6 @@
 package com.popcon.event.service;
 
+import com.popcon.common.cache.TtlCache;
 import com.popcon.common.constant.Policy;
 import com.popcon.common.dto.PageResponse;
 import com.popcon.event.domain.Category;
@@ -18,10 +19,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,10 +37,19 @@ public class EventService {
 
     private final EventMapper eventMapper;
     private final RegionMapper regionMapper;
+    private final EventViewCounter viewCounter;
 
-    public EventService(EventMapper eventMapper, RegionMapper regionMapper) {
+    /** 홈 인기 행사: 모든 방문자에게 같은 목록이라 날짜별로 잠깐 캐시한다 (날짜가 바뀌면 배지가 달라지므로 키는 오늘) */
+    private final TtlCache<LocalDate, List<EventCard>> popularCache = new TtlCache<>(
+            Duration.ofSeconds(Policy.EVENT_POPULAR_CACHE_SECONDS), 2);
+    /** 지역 코드 → 이름 (없는 코드는 null). 거의 바뀌지 않는 기준 데이터 */
+    private final TtlCache<String, String> regionNames = new TtlCache<>(
+            Duration.ofMinutes(Policy.REGION_NAME_CACHE_MINUTES), Policy.REGION_NAME_CACHE_MAX_ENTRIES);
+
+    public EventService(EventMapper eventMapper, RegionMapper regionMapper, EventViewCounter viewCounter) {
         this.eventMapper = eventMapper;
         this.regionMapper = regionMapper;
+        this.viewCounter = viewCounter;
     }
 
     public LocalDate today() {
@@ -45,8 +57,9 @@ public class EventService {
     }
 
     public List<EventCard> findPopular() {
-        LocalDate today = today();
-        return withBadge(eventMapper.findPopular(today, HOME_CAROUSEL_SIZE), today);
+        // 캐시한 목록을 여러 요청이 같이 읽는다. 받은 쪽에서 목록·카드를 바꾸지 않는다
+        return popularCache.get(today(), today -> Collections.unmodifiableList(
+                withBadge(eventMapper.findPopular(today, HOME_CAROUSEL_SIZE), today)));
     }
 
     public PageResponse<EventCard> search(EventSearchCondition condition) {
@@ -58,10 +71,10 @@ public class EventService {
     }
 
     /**
-     * 상세. 조회수는 같은 트랜잭션에서 +1. 공개 행사가 아니면 null.
-     * 조회수 UPDATE는 행 잠금을 커밋까지 쥐므로 다른 조회를 다 끝낸 뒤 마지막에 한다 (인기 행사 동시 조회가 덜 줄 선다)
+     * 상세. 공개 행사가 아니면 null. 읽기만 하므로 트랜잭션을 열지 않는다.
+     * 조회수는 여기서 UPDATE하지 않고 메모리에 세어 두었다가 몇 초에 한 번 모아서 더한다
+     * ({@link EventViewCounter}, {@link EventViewCountFlusher}). 인기 행사 동시 조회가 같은 행 잠금에 줄 서지 않는다.
      */
-    @Transactional
     public EventDetailView findDetail(Long eventId) {
         Event event = eventMapper.findById(eventId);
         if (event == null) {
@@ -77,8 +90,14 @@ public class EventService {
                 eventMapper.findLinks(eventId),
                 eventMapper.findTags(eventId),
                 EventFormats.badge(event.getStartDate(), event.getEndDate(), today()));
-        eventMapper.increaseViewCount(eventId);
+        viewCounter.record(eventId);
         return view;
+    }
+
+    /** [C-05] 모아 둔 조회수를 DB에 더한다. EventViewCountFlusher만 부른다 */
+    @Transactional
+    public void addViewCount(long eventId, long delta) {
+        eventMapper.addViewCount(eventId, delta);
     }
 
     /** 캘린더 한 달 칸 (일요일 시작, 6주 고정 아님: 필요한 주만) */
@@ -127,14 +146,21 @@ public class EventService {
     private String regionLabel(Venue venue) {
         StringBuilder sb = new StringBuilder();
         if (venue.getSidoCode() != null) {
-            Region sido = regionMapper.findById(venue.getSidoCode());
-            if (sido != null) sb.append(sido.getName());
+            String sido = regionName(venue.getSidoCode());
+            if (sido != null) sb.append(sido);
         }
         if (venue.getSigunguCode() != null) {
-            Region sigungu = regionMapper.findById(venue.getSigunguCode());
-            if (sigungu != null) sb.append(sb.isEmpty() ? "" : " ").append(sigungu.getName());
+            String sigungu = regionName(venue.getSigunguCode());
+            if (sigungu != null) sb.append(sb.isEmpty() ? "" : " ").append(sigungu);
         }
         return sb.toString();
+    }
+
+    private String regionName(String regionCode) {
+        return regionNames.get(regionCode, code -> {
+            Region region = regionMapper.findById(code);
+            return region == null ? null : region.getName();
+        });
     }
 
     private List<EventCard> withBadge(List<EventCard> cards, LocalDate today) {

@@ -30,6 +30,11 @@
         SELECT member_id, status, email_verified FROM member WHERE member_id = #{memberId}
     </select>
 
+    <!-- [T-06] 회원 행 잠금과 예매 가능 확인(계정 상태·이메일 인증)을 한 번에. lockMember + findBookingMember와 같은 행·같은 잠금 -->
+    <select id="lockBookingMember" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$BookingMember">
+        SELECT member_id, status, email_verified FROM member WHERE member_id = #{memberId} FOR UPDATE
+    </select>
+
     <select id="countActiveSeats" resultType="int">
         SELECT COUNT(*)
           FROM reservation_item ri
@@ -47,6 +52,51 @@
          WHERE tt.recipient_member_id = #{memberId}
            AND tk.event_id = #{eventId}
            AND tt.status IN ('PENDING', 'PAYING')
+    </select>
+
+    <!-- [T-06] 공통 규칙 4 보유 매수를 한 문장으로: 확정·선점(countActiveSeats) + 받는 양도(countIncomingTransfers)
+         + 그룹 예매 선택(GroupBookingMapper.countHoldingSlots) + 당첨 좌석(LotteryMapper.countUnreservedWinSeats)
+         + 구매권(WaitlistMapper.countUnreservedOffers). 선점 트랜잭션이 회원 행 잠금을 쥐는 시간을 줄이려고 왕복 5번을 1번으로 합쳤다.
+         각 괄호 안은 원래 문장과 글자까지 같아야 한다 (HoldingCountSqlTest가 비교한다). 세는 규칙을 바꾸면 양쪽을 함께 고친다 -->
+    <select id="countOwnedSeats" resultType="int">
+        SELECT (
+        SELECT COUNT(*)
+          FROM reservation_item ri
+          JOIN reservation r ON r.reservation_id = ri.reservation_id
+         WHERE r.member_id = #{memberId}
+           AND r.event_id = #{eventId}
+           AND ri.status IN ('PENDING', 'CONFIRMED')
+        ) + (
+        SELECT COUNT(*)
+          FROM ticket_transfer tt
+          JOIN ticket tk ON tk.ticket_id = tt.ticket_id
+         WHERE tt.recipient_member_id = #{memberId}
+           AND tk.event_id = #{eventId}
+           AND tt.status IN ('PENDING', 'PAYING')
+        ) + (
+        SELECT COUNT(*)
+          FROM group_booking_member gm
+          JOIN group_booking g ON g.group_booking_id = gm.group_booking_id
+         WHERE gm.member_id = #{memberId} AND gm.event_id = #{eventId}
+           AND gm.status = 'JOINED' AND gm.reservation_id IS NULL
+           AND g.status = 'OPEN'
+        ) + (
+        SELECT COUNT(*)
+          FROM lottery_win_seat w
+          JOIN lottery_entry e ON e.entry_id = w.entry_id
+          JOIN lottery l ON l.lottery_id = w.lottery_id
+         WHERE e.member_id = #{memberId} AND l.event_id = #{eventId} AND w.status = 'OFFERED'
+           AND NOT EXISTS (SELECT 1 FROM reservation_item ri
+                             JOIN reservation r ON r.reservation_id = ri.reservation_id
+                            WHERE ri.active_seat_id = w.seat_id AND r.member_id = e.member_id)
+        ) + (
+        SELECT COUNT(*)
+          FROM waitlist_offer o
+         WHERE o.member_id = #{memberId} AND o.event_id = #{eventId} AND o.status = 'OFFERED'
+           AND NOT EXISTS (SELECT 1 FROM reservation_item ri
+                             JOIN reservation r ON r.reservation_id = ri.reservation_id
+                            WHERE ri.active_seat_id = o.seat_id AND r.member_id = o.member_id)
+        )
     </select>
 
     <!-- [T-06] 선점용 좌석 잠금. 다른 요청이 잡고 있으면 기다리지 않고 바로 실패한다 (MySQL 3572 ER_LOCK_NOWAIT).
@@ -204,11 +254,14 @@
          WHERE reservation_id = #{reservationId} AND status = #{from}
     </update>
 
+    <!-- s.layout_id = ri.layout_id: 만료된 HOLD 좌석(idx_seat_hold_expiry)에서 예매 상세를 찾을 때
+         idx_item_layout_seat(layout_id, seat_id)를 타게 한다. reservation_item (layout_id, seat_id)는
+         layout_seat (layout_id, seat_id)를 가리키는 외래 키(fk_item_layout_seat)라 결과는 같다 -->
     <select id="findExpiredReservationIds" resultType="long">
         SELECT DISTINCT r.reservation_id
           FROM reservation r
           JOIN reservation_item ri ON ri.reservation_id = r.reservation_id AND ri.status = 'PENDING'
-          JOIN layout_seat s ON s.seat_id = ri.seat_id
+          JOIN layout_seat s ON s.seat_id = ri.seat_id AND s.layout_id = ri.layout_id
          WHERE r.status = 'PENDING'
            AND s.status = 'HOLD' AND s.hold_member_id = r.member_id AND s.hold_expires_at &lt;= #{now}
            AND NOT EXISTS (SELECT 1 FROM payment p

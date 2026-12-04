@@ -28,8 +28,6 @@ public class SeatHoldWriter {
 
     private final SeatReturnService seatReturn;
 
-    private final HoldingCountService holdingCount;
-
     /** [W][L] 추첨 회차 직접 예매 금지, 구매권·당첨 좌석 보유 매수 (빈이 없으면 예전과 같다) */
     private final ObjectProvider<TicketingSaleHook> saleHooks;
 
@@ -38,23 +36,23 @@ public class SeatHoldWriter {
     private boolean paymentSkipAllowed;
 
     public SeatHoldWriter(TicketingBookingMapper mapper, SeatReturnService seatReturn,
-                          HoldingCountService holdingCount, ObjectProvider<TicketingSaleHook> saleHooks) {
+                          ObjectProvider<TicketingSaleHook> saleHooks) {
         this.mapper = mapper;
         this.seatReturn = seatReturn;
-        this.holdingCount = holdingCount;
         this.saleHooks = saleHooks;
     }
 
     @Transactional
     public HoldResponse hold(BookingTicketing ticketing, long memberId, List<Long> seatIds, LocalDateTime now) {
         // 같은 회원이 여러 탭·여러 서버로 동시에 눌러도 매수 제한을 넘지 않게 회원 단위로 줄 세운다
-        mapper.lockMember(memberId);
-        BookingMemberGate.requireBookable(mapper, memberId);
+        // 잠금과 예매 가능 확인(계정 상태·이메일 인증)을 한 문장으로 한다 (잠금 순서는 그대로: 회원 행 → 좌석)
+        BookingMemberGate.requireBookable(mapper.lockBookingMember(memberId));
         saleHooks.orderedStream().forEach(hook -> hook.beforeDirectHold(ticketing.eventId(), memberId));
         // 설계서 T-06: 한 회원이 한 회차에 가지는 선점은 한 묶음. 새로 선점하면 결제 전인 이전 선점은 푼다
         releasePreviousHolds(memberId, ticketing.eventId());
-        // 공통 규칙 4: 확정 + 선점 + 받는 양도 + 그룹 예매 선택(T-20) + 구매권·당첨 좌석([W][L], SaleHookHoldingContributor)
-        int owned = holdingCount.ownedSeats(memberId, ticketing.eventId());
+        // 공통 규칙 4: 확정 + 선점 + 받는 양도 + 그룹 예매 선택(T-20) + 구매권·당첨 좌석([W][L]).
+        // HoldingCountService.ownedSeats와 같은 합계를 한 문장으로 센다 (회원 행 잠금을 쥔 채 DB를 5번 오가지 않게)
+        int owned = mapper.countOwnedSeats(memberId, ticketing.eventId());
         if (owned + seatIds.size() > ticketing.maxPerMember()) {
             throw new BookingException(HttpStatus.CONFLICT,
                     "이 행사는 1인 " + ticketing.maxPerMember() + "매까지예요. 이미 " + owned + "매를 가지고 있어요.");

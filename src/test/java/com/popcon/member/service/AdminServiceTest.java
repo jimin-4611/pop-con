@@ -5,6 +5,7 @@ import com.popcon.member.dto.PartnerRequestRow;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.mapper.MemberSuspensionMapper;
 import com.popcon.member.mapper.PartnerRequestMapper;
+import com.popcon.member.security.SessionEpochService;
 import com.popcon.notification.service.ActivityNotifier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,7 @@ class AdminServiceTest {
     private MemberMapper memberMapper;
     private MemberSuspensionMapper suspensionMapper;
     private PartnerRequestMapper requestMapper;
+    private SessionEpochService sessionEpochs;
     private MemberSuspensionService suspensionService;
     private PartnerRequestService partnerRequestService;
 
@@ -39,9 +41,10 @@ class AdminServiceTest {
         suspensionMapper = mock(MemberSuspensionMapper.class);
         requestMapper = mock(PartnerRequestMapper.class);
         AdminGuard guard = new AdminGuard(memberMapper);
-        suspensionService = new MemberSuspensionService(memberMapper, suspensionMapper, guard);
+        sessionEpochs = mock(SessionEpochService.class);
+        suspensionService = new MemberSuspensionService(memberMapper, suspensionMapper, guard, sessionEpochs);
         partnerRequestService = new PartnerRequestService(requestMapper, memberMapper, guard,
-                mock(ActivityNotifier.class));
+                mock(ActivityNotifier.class), sessionEpochs);
         when(memberMapper.findById(ADMIN_ID)).thenReturn(member("ROLE_ADMIN", "ACTIVE"));
     }
 
@@ -52,6 +55,8 @@ class AdminServiceTest {
         suspensionService.suspend(MEMBER_ID, "  매크로 사용  ", ADMIN_ID);
 
         verify(suspensionMapper).insert(MEMBER_ID, "SUSPEND", "매크로 사용", ADMIN_ID);
+        // 정지 전에 로그인해 둔 세션을 끊는다
+        verify(sessionEpochs).revokeAfterCommit(MEMBER_ID);
     }
 
     @Test
@@ -108,6 +113,7 @@ class AdminServiceTest {
 
         verify(requestMapper).insertApprovedTypes(eq(REQUEST_ID), any());
         verify(memberMapper).updateRoleToPartner(MEMBER_ID);
+        verify(sessionEpochs).revokeAfterCommit(MEMBER_ID);
     }
 
     @Test

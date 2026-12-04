@@ -1034,27 +1034,6 @@ export default function Home() {
                   {!eventsLoading && !eventsError && (
                     <Pagination page={currentPage} totalPages={totalPages} onChange={changePage} />
                   )}
-
-                  {/* Bottom Quick Card: Ticketbook & Recap Banner */}
-                  <div className="bg-white border-2 border-stone-900 rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-                    <div className="space-y-1 text-center sm:text-left">
-                      <span className="px-2.5 py-0.5 rounded-md bg-[#fef9c3] text-[#854d0e] border border-amber-300 font-bold text-xs">
-                        나의 티켓북 &amp; 연말 결산 [H-01 ~ H-04]
-                      </span>
-                      <h3 className="text-lg font-black text-stone-900">
-                        내가 모은 티켓 스탬프와 1년 문화 레시피 확인하기
-                      </h3>
-                      <p className="text-xs text-stone-500">
-                        방문 완료한 행사 데이터와 모바일 입장 QR 티켓을 열어보세요.
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => setActiveTab('ticketbook')}
-                      className="px-5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs transition-all flex-shrink-0"
-                    >
-                      내 티켓북 열기
-                    </button>
-                  </div>
                 </section>
               </div>
             )}

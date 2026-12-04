@@ -21,6 +21,8 @@ import java.time.format.DateTimeFormatter;
  * - QR 코드는 서버가 계산해서 내려준다 (비밀키는 화면에 보내지 않는다)
  * - 검표는 그 행사를 등록한 관계자만, 공연 시작 2시간 전부터 종료 시각까지
  * - 입장 처리는 조건부 UPDATE라 같은 티켓이 동시에 두 번 찍혀도 한 번만 성공한다
+ * - 거부할 때 좌석·예매자 닉네임·입장 시각은 QR 서명이 맞는 자기 행사 티켓일 때만 보여 준다.
+ *   티켓 번호만 넣어 지어낸 QR이나 지난 캡처로 다른 사람의 예매 정보를 알아낼 수 없게 한다
  */
 @Service
 @Profile("cluster")
@@ -68,12 +70,18 @@ public class TicketCheckService {
         if (parsed == null) return reject(event, null, "팝콘 티켓 QR이 아니에요.");
         TicketRow ticket = ticketMapper.findTicket(parsed.ticketId());
         if (ticket == null) return reject(event, null, "없는 티켓이에요.");
-        CheckedTicket info = ticketMapper.findChecked(ticket.ticketId());
-        if (ticket.eventId() != event.eventId()) return reject(event, info, "다른 행사의 티켓이에요.");
+        // 다른 행사의 티켓은 좌석·예매자 정보를 주지 않는다 (자기 행사 것만 검표한다)
+        if (ticket.eventId() != event.eventId()) return reject(event, null, "다른 행사의 티켓이에요.");
+        // 서명(현재·직전 30초 구간)이 맞을 때만 티켓 정보를 읽는다.
+        // 방금 입장한 티켓을 다시 찍은 경우(서명 유효)는 좌석·입장 시각까지 보여 주고,
+        // 서명이 틀리면(지어낸 QR, 지난 캡처) 상태에 따른 거부 사유만 준다
+        boolean signed = ticket.qrSecret() != null
+                && TicketQrCodec.matches(parsed, ticket.qrSecret(), System.currentTimeMillis());
+        CheckedTicket info = signed ? ticketMapper.findChecked(ticket.ticketId()) : null;
         String refused = refusal(ticket.status(), info);
         if (refused != null) return reject(event, info, refused);
-        if (!TicketQrCodec.matches(parsed, ticket.qrSecret(), System.currentTimeMillis())) {
-            return reject(event, info, "만료된 QR이에요. 화면 캡처일 수 있어요. 티켓 화면을 다시 열어 달라고 해 주세요.");
+        if (!signed) {
+            return reject(event, null, "만료된 QR이에요. 화면 캡처일 수 있어요. 티켓 화면을 다시 열어 달라고 해 주세요.");
         }
         if (ticketMapper.markUsed(ticket.ticketId(), event.eventId(), partnerId, now) == 0) {
             // 같은 순간 다른 검표기에서 먼저 처리됨

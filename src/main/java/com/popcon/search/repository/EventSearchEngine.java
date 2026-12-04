@@ -21,6 +21,9 @@ public interface EventSearchEngine {
     /** 전체 색인 뒤 정리: syncedAt이 이 값보다 작은 문서(이번 작업에서 다시 넣지 않은 행사)를 지운다 */
     long deleteNotSyncedSince(long syncedAt);
 
+    /** 색인의 index.max_result_window 기본값. offset + size가 이 값을 넘는 검색은 엔진이 400으로 거부한다 */
+    int MAX_RESULT_WINDOW = 10_000;
+
     Hits search(Query query);
 
     /**
@@ -47,6 +50,13 @@ public interface EventSearchEngine {
 
     class SearchEngineException extends RuntimeException {
         public SearchEngineException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    /** 엔진은 살아 있지만 이 요청만 거부했다 (400). 다른 사용자의 검색까지 MySQL로 돌릴 이유가 아니다 */
+    class SearchQueryRejectedException extends SearchEngineException {
+        public SearchQueryRejectedException(String message, Throwable cause) {
             super(message, cause);
         }
     }

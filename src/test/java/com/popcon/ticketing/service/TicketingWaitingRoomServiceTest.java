@@ -141,4 +141,74 @@ class TicketingWaitingRoomServiceTest {
 
         assertThat(service.status(TICKETING, MEMBER).pollAfterSeconds()).isEqualTo(20);
     }
+
+    /** 오픈 순간 입장 요청이 몰려도 방 설정·추첨 여부는 잠깐 캐시해 요청마다 DB를 읽지 않는다 */
+    @Test
+    @SuppressWarnings("unchecked")
+    void joinReadsTheRoomAndTheLotteryFlagOncePerCacheWindow() {
+        TicketingSaleHook hook = mock(TicketingSaleHook.class);
+        when(hook.allowsWaitingRoom(TICKETING)).thenReturn(true);
+        ObjectProvider<TicketingSaleHook> hooks = mock(ObjectProvider.class);
+        when(hooks.orderedStream()).thenAnswer(invocation -> Stream.of(hook));
+        service = new TicketingWaitingRoomService(mapper, repository, hooks, admissionRate);
+        joinReturns(new Snapshot(State.ADMITTED, 0, 0, 0));
+
+        for (long member = MEMBER; member < MEMBER + 20; member++) {
+            when(repository.status(eq(TICKETING), eq(member), anyLong(), eq(true), anyLong(), anyLong(), anyLong()))
+                    .thenReturn(new Snapshot(State.ADMITTED, 0, 0, 0));
+            assertThat(service.join(TICKETING, member).state()).isEqualTo(State.ADMITTED);
+        }
+
+        verify(mapper).findRoom(TICKETING);
+        verify(hook).allowsWaitingRoom(TICKETING);
+    }
+
+    @Test
+    void theOwnerIsStillRejectedFromTheCachedRoom() {
+        joinReturns(new Snapshot(State.ADMITTED, 0, 0, 0));
+        service.join(TICKETING, MEMBER);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.join(TICKETING, 99L))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    /** 판매 종료는 캐시한 종료 시각으로 요청마다 비교한다 (캐시가 살아 있어도 종료 뒤에는 CLOSED) */
+    @Test
+    void saleTimesAreCheckedPerRequestAgainstTheCachedRoom() {
+        LocalDateTime now = LocalDateTime.now(Policy.ZONE);
+        when(mapper.findRoom(TICKETING)).thenReturn(new Room(TICKETING, now.minusHours(2), now.minusHours(1), 99L));
+
+        assertThat(service.join(TICKETING, MEMBER).state()).isEqualTo(State.CLOSED);
+        assertThat(service.join(TICKETING, MEMBER).state()).isEqualTo(State.CLOSED);
+        verify(repository, never()).status(anyLong(), anyLong(), anyLong(), anyBoolean(), anyLong(), anyLong(), anyLong());
+
+        when(mapper.findRoom(12L)).thenReturn(new Room(12L, now.plusHours(1), now.plusHours(2), 99L));
+        assertThat(service.join(12L, MEMBER).state()).isEqualTo(State.NOT_OPEN);
+    }
+
+    @Test
+    void aMissingRoomIsCachedAsClosed() {
+        when(mapper.findRoom(13L)).thenReturn(null);
+
+        assertThat(service.join(13L, MEMBER).state()).isEqualTo(State.CLOSED);
+        assertThat(service.join(13L, MEMBER).state()).isEqualTo(State.CLOSED);
+        verify(mapper).findRoom(13L);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aLotteryRoundIsRejectedFromTheCachedFlag() {
+        TicketingSaleHook hook = mock(TicketingSaleHook.class);
+        when(hook.allowsWaitingRoom(TICKETING)).thenReturn(false);
+        ObjectProvider<TicketingSaleHook> hooks = mock(ObjectProvider.class);
+        when(hooks.orderedStream()).thenAnswer(invocation -> Stream.of(hook));
+        service = new TicketingWaitingRoomService(mapper, repository, hooks, admissionRate);
+
+        for (int i = 0; i < 2; i++) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.join(TICKETING, MEMBER))
+                    .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        }
+        verify(hook).allowsWaitingRoom(TICKETING);
+    }
 }

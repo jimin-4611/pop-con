@@ -14,8 +14,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 
 /**
- * [T-18] 예매 API(좌석 조회·선점·결제·예매 상태) 응답 시간을 잰다. 대기실 입장 속도 조절의 부하 신호다.
+ * [T-18] 예매 API(좌석 조회·선점·예매 상태) 응답 시간을 잰다. 대기실 입장 속도 조절의 부하 신호다.
  * 세션 조회·보안 검사까지 포함하려고 필터 중 가장 먼저 돈다. 대기실 조회는 가벼워서 신호를 흐리므로 뺀다.
+ * 결제 요청은 결제 서버·PG 응답을 기다리는 시간이 대부분이라 이 서버의 부하가 아니므로 뺀다.
  */
 public class BookingLoadFilter extends OncePerRequestFilter {
     private static final String BOOKING_PREFIX = "/api/ticketing/";
@@ -29,7 +30,7 @@ public class BookingLoadFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        return !path.startsWith(BOOKING_PREFIX) || path.contains("/waiting-room/");
+        return !path.startsWith(BOOKING_PREFIX) || path.contains("/waiting-room/") || path.contains("/payment");
     }
 
     @Override

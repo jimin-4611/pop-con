@@ -97,12 +97,14 @@ public class AdmissionRateService {
         boolean demand = rooms > 0;
         RateState previous = repository.rate();
         long lastDemandAt = demand ? now : previous == null ? 0 : previous.lastDemandAt();
+        int currentRate = effectiveRate(previous);
+        long lastDecreaseAt = previous == null ? 0 : previous.lastDecreaseAt();
         Decision decision = fixedRate > 0
                 ? new Decision(fixedRate, Verdict.FIXED, "부하 테스트 고정 속도")
-                : AdmissionRatePolicy.next(effectiveRate(previous), repository.recentLoads(now, REPORT_TTL),
-                        demand, now - lastDemandAt);
+                : AdmissionRatePolicy.next(currentRate, repository.recentLoads(now, REPORT_TTL),
+                        demand, now - lastDemandAt, now - lastDecreaseAt);
         RateState next = new RateState(decision.rate(), decision.verdict().name(), decision.reason(),
-                rooms, now, lastDemandAt);
+                rooms, now, lastDemandAt, decision.rate() < currentRate ? now : lastDecreaseAt);
         repository.saveRate(next);
         cache(next, now);
         if (previous == null || previous.rate() != next.rate()) {

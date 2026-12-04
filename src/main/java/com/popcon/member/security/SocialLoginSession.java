@@ -60,7 +60,8 @@ public class SocialLoginSession {
         if (mode == null) {
             session.removeAttribute(MODE);
         } else {
-            session.setAttribute(MODE, mode);
+            // 세션은 JSON으로 저장되어 enum은 글자로 돌아온다. 이름으로 두고 이름으로 읽는다
+            session.setAttribute(MODE, mode.name());
         }
         if (linkMemberId != null) {
             session.setAttribute(LINK_MEMBER, linkMemberId);
@@ -73,7 +74,12 @@ public class SocialLoginSession {
         if (session == null) return null;
         Object mode = session.getAttribute(MODE);
         session.removeAttribute(MODE);
-        return mode instanceof Mode m ? m : null;
+        if (!(mode instanceof String name)) return null;
+        try {
+            return Mode.valueOf(name);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /**
@@ -85,7 +91,9 @@ public class SocialLoginSession {
         if (session == null) return null;
         Object value = session.getAttribute(LINK_MEMBER);
         session.removeAttribute(LINK_MEMBER);
-        if (!(value instanceof Long memberId)) return null;
+        // JSON 세션에서는 작은 숫자가 Integer로 돌아온다
+        if (!(value instanceof Number number)) return null;
+        Long memberId = number.longValue();
         return memberId.equals(currentMemberId()) ? memberId : null;
     }
 

@@ -43,7 +43,7 @@ class SuspendedMemberInterceptorTest {
     void 정지_회원의_막힌_요청은_403() throws Exception {
         MemberMapper mapper = mock(MemberMapper.class);
         Member suspended = member("SUSPENDED");
-        when(mapper.findById(1L)).thenReturn(suspended);
+        when(mapper.findStatusById(1L)).thenReturn("SUSPENDED");
         LoginMember principal = new LoginMember(suspended, true);
         SecurityContextHolder.getContext().setAuthentication(
                 UsernamePasswordAuthenticationToken.authenticated(principal, null, principal.getAuthorities()));
@@ -62,7 +62,7 @@ class SuspendedMemberInterceptorTest {
     void 일반_회원은_막지_않는다() throws Exception {
         MemberMapper mapper = mock(MemberMapper.class);
         Member active = member("ACTIVE");
-        when(mapper.findById(1L)).thenReturn(active);
+        when(mapper.findStatusById(1L)).thenReturn("ACTIVE");
         LoginMember principal = new LoginMember(active, true);
         SecurityContextHolder.getContext().setAuthentication(
                 UsernamePasswordAuthenticationToken.authenticated(principal, null, principal.getAuthorities()));

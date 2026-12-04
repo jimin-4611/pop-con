@@ -1,8 +1,10 @@
 package com.popcon.common.config;
 
 import com.popcon.member.config.SocialLoginRegistrations;
+import com.popcon.member.security.ClientIpLimiter;
 import com.popcon.member.security.LoginFailureHandler;
 import com.popcon.member.security.LoginSuccessHandler;
+import com.popcon.member.security.SessionEpochService;
 import com.popcon.member.security.SocialLoginHandlers;
 import com.popcon.member.security.SocialLoginSession;
 import com.popcon.member.security.SocialOAuth2UserService;
@@ -125,6 +127,16 @@ class SecurityConfigTest {
         @Bean
         SocialLoginSession socialLoginSession() {
             return mock(SocialLoginSession.class);
+        }
+
+        @Bean
+        SessionEpochService sessionEpochService() {
+            return mock(SessionEpochService.class);
+        }
+
+        @Bean
+        ClientIpLimiter clientIpLimiter() {
+            return mock(ClientIpLimiter.class);
         }
 
         @Bean

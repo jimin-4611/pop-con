@@ -150,7 +150,7 @@ public class MyInfoService {
         }
         // 비밀번호를 바꿨으니 받아 둔 재설정 링크는 쓰지 못하게 한다
         verificationMapper.expireUnused(memberId, EmailVerification.RESET, now());
-        // TODO(확인 필요): 다른 기기의 로그인 세션을 끊을지 (세션 목록 저장소가 아직 없다)
+        // 다른 기기의 로그인 세션은 커밋 뒤 MyInfoApiController가 끊는다 (SessionEpochService, 바꾼 브라우저는 유지)
     }
 
     /**

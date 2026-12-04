@@ -28,38 +28,38 @@
     ]
   },
   "panels": [
-    { "type": "row", "title": "트래픽 (k6 → 사용자 쪽에서 본 값)", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 } },
+    { "id": 1, "type": "row", "title": "트래픽 (k6 → 사용자 쪽에서 본 값)", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 } },
     {
-      "type": "timeseries", "title": "동시 사용자 (VU)", "gridPos": { "h": 8, "w": 8, "x": 0, "y": 1 },
+      "id": 2, "type": "timeseries", "title": "동시 사용자 (VU)", "gridPos": { "h": 8, "w": 8, "x": 0, "y": 1 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "description": "아직 끝나지 않은 가상 사용자 수. 대기실에서 빠져나가 예매를 끝낼수록 줄어든다",
       "targets": [ { "refId": "A", "expr": "sum by (testid) (k6_vus{testid=~\"$testid\"})", "legendFormat": "{{testid}}" } ],
       "fieldConfig": { "defaults": { "unit": "none", "custom": { "fillOpacity": 15 } }, "overrides": [] }
     },
     {
-      "type": "timeseries", "title": "초당 요청 수 (API별)", "gridPos": { "h": 8, "w": 16, "x": 8, "y": 1 },
+      "id": 3, "type": "timeseries", "title": "초당 요청 수 (API별)", "gridPos": { "h": 8, "w": 16, "x": 8, "y": 1 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "description": "트래픽이 몰렸다 빠지는 모양. 로그인 → 대기실 조회 → 좌석·선점·결제 순서로 봉우리가 생긴다",
       "targets": [ { "refId": "A", "expr": "sum by (api) (rate(k6_http_reqs_total{testid=~\"$testid\"}[15s]))", "legendFormat": "{{api}}" } ],
       "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "fillOpacity": 10, "stacking": { "mode": "normal" } } }, "overrides": [] }
     },
     {
-      "type": "timeseries", "title": "응답 시간 p95 (API별)", "gridPos": { "h": 8, "w": 16, "x": 0, "y": 9 },
+      "id": 4, "type": "timeseries", "title": "응답 시간 p95 (API별)", "gridPos": { "h": 8, "w": 16, "x": 0, "y": 9 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "description": "15초 구간마다 계산한 p95. 몰리는 순간 튀어 오르는지 본다",
       "targets": [ { "refId": "A", "expr": "histogram_quantile(0.95, sum by (api) (rate(k6_http_req_duration_seconds{testid=~\"$testid\"}[15s])))", "legendFormat": "{{api}}" } ],
       "fieldConfig": { "defaults": { "unit": "s", "custom": { "fillOpacity": 0 } }, "overrides": [] }
     },
     {
-      "type": "timeseries", "title": "HTTP 상태 코드 (초당)", "gridPos": { "h": 8, "w": 8, "x": 16, "y": 9 },
+      "id": 5, "type": "timeseries", "title": "HTTP 상태 코드 (초당)", "gridPos": { "h": 8, "w": 8, "x": 16, "y": 9 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "description": "409 = 좌석 경쟁에서 짐(정상), 429 = 요청 제한, 5xx·0 = 오류",
       "targets": [ { "refId": "A", "expr": "sum by (status) (rate(k6_http_reqs_total{testid=~\"$testid\"}[15s]))", "legendFormat": "{{status}}" } ],
       "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "fillOpacity": 10 } }, "overrides": [] }
     },
-    { "type": "row", "title": "예매 흐름", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 17 } },
+    { "id": 6, "type": "row", "title": "예매 흐름", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 17 } },
     {
-      "type": "timeseries", "title": "예매 진행 (누적)", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 18 },
+      "id": 7, "type": "timeseries", "title": "예매 진행 (누적)", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 18 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "description": "선점 성공·경쟁 패배·예매 확정·매진으로 못 산 사용자의 누적 수",
       "targets": [
@@ -73,15 +73,15 @@
       "fieldConfig": { "defaults": { "unit": "none", "custom": { "fillOpacity": 0 } }, "overrides": [] }
     },
     {
-      "type": "timeseries", "title": "결제 클릭 → 예매 확정 시간 p95", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 18 },
+      "id": 8, "type": "timeseries", "title": "결제 클릭 → 예매 확정 시간 p95", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 18 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "description": "PG 승인 + 아웃박스 발행 + RabbitMQ + 예매 확정까지 걸린 시간",
       "targets": [ { "refId": "A", "expr": "histogram_quantile(0.95, sum(rate(k6_payment_to_confirm_seconds{testid=~\"$testid\"}[30s])))", "legendFormat": "p95" } ],
       "fieldConfig": { "defaults": { "unit": "s", "custom": { "fillOpacity": 10 } }, "overrides": [] }
     },
-    { "type": "row", "title": "서버 (NGINX · RabbitMQ · Redis)", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 26 } },
+    { "id": 9, "type": "row", "title": "서버 (NGINX · RabbitMQ · Redis)", "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 26 } },
     {
-      "type": "timeseries", "title": "NGINX 활성 연결 · 초당 요청", "gridPos": { "h": 8, "w": 8, "x": 0, "y": 27 },
+      "id": 10, "type": "timeseries", "title": "NGINX 활성 연결 · 초당 요청", "gridPos": { "h": 8, "w": 8, "x": 0, "y": 27 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "refId": "A", "expr": "nginx_connections_active", "legendFormat": "활성 연결" },
@@ -90,7 +90,7 @@
       "fieldConfig": { "defaults": { "unit": "short", "custom": { "fillOpacity": 10 } }, "overrides": [] }
     },
     {
-      "type": "timeseries", "title": "RabbitMQ 큐에 쌓인 메시지", "gridPos": { "h": 8, "w": 8, "x": 8, "y": 27 },
+      "id": 11, "type": "timeseries", "title": "RabbitMQ 큐에 쌓인 메시지", "gridPos": { "h": 8, "w": 8, "x": 8, "y": 27 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "description": "결제 결과 메시지가 확정되기를 기다리는 수. 결제가 몰릴 때 잠깐 올라갔다 0으로 돌아와야 정상",
       "targets": [
@@ -100,7 +100,7 @@
       "fieldConfig": { "defaults": { "unit": "none", "custom": { "fillOpacity": 15 } }, "overrides": [] }
     },
     {
-      "type": "timeseries", "title": "RabbitMQ 초당 발행 · 전달", "gridPos": { "h": 8, "w": 8, "x": 16, "y": 27 },
+      "id": 12, "type": "timeseries", "title": "RabbitMQ 초당 발행 · 전달", "gridPos": { "h": 8, "w": 8, "x": 16, "y": 27 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "refId": "A", "expr": "sum(rate(rabbitmq_global_messages_received_total[15s]))", "legendFormat": "발행(결제 서버 → 큐)" },
@@ -109,7 +109,7 @@
       "fieldConfig": { "defaults": { "unit": "short", "custom": { "fillOpacity": 10 } }, "overrides": [] }
     },
     {
-      "type": "timeseries", "title": "Redis 초당 명령 · 연결 수", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 35 },
+      "id": 13, "type": "timeseries", "title": "Redis 초당 명령 · 연결 수", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 35 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "description": "세션 조회, 대기실 순번, 선점 요청 제한이 모두 Redis를 쓴다",
       "targets": [
@@ -119,7 +119,7 @@
       "fieldConfig": { "defaults": { "unit": "short", "custom": { "fillOpacity": 10 } }, "overrides": [] }
     },
     {
-      "type": "timeseries", "title": "대기실 대기 시간 p95", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 35 },
+      "id": 14, "type": "timeseries", "title": "대기실 대기 시간 p95", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 35 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "description": "대기실에 들어가서 클라이언트가 입장 허가를 확인할 때까지 걸린 시간",
       "targets": [ { "refId": "A", "expr": "histogram_quantile(0.95, sum by (testid) (rate(k6_waiting_room_seconds{testid=~\"$testid\"}[30s])))", "legendFormat": "{{testid}}" } ],
@@ -178,6 +178,106 @@
         "defaults": { "unit": "s" },
         "overrides": [{ "matcher": { "id": "byRegexp", "options": "/^표본/" }, "properties": [{ "id": "unit", "value": "none" }, { "id": "custom.axisPlacement", "value": "right" }] }]
       }
+    },
+    {
+      "id": 15,
+
+      "type": "row",
+      "title": "Spring 서버별 (A · B · C) — 실행(testid)과 관계없이 시간 범위로 본다",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 68 },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 16,
+
+      "type": "timeseries",
+      "title": "Spring CPU (코어 기준 %)",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 69 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "JVM 프로세스가 쓴 CPU. 100% = 코어 1개 (docker stats와 같은 기준). 이 PC는 Docker에 18코어(1800%)",
+      "targets": [ { "refId": "A", "expr": "process_cpu_usage{job=\"spring\"} * system_cpu_count{job=\"spring\"} * 100", "legendFormat": "{{server}}" } ],
+      "fieldConfig": { "defaults": { "unit": "percent", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    },
+    {
+      "id": 17,
+
+      "type": "timeseries",
+      "title": "Spring 초당 요청 수 (서버별)",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 69 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "NGINX가 A·B·C에 고르게 나눠 보내는지 본다. 대기실 조회 포함 모든 요청",
+      "targets": [ { "refId": "A", "expr": "sum by (server) (rate(http_server_requests_seconds_count{job=\"spring\"}[15s]))", "legendFormat": "{{server}}" } ],
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    },
+    {
+      "id": 18,
+
+      "type": "timeseries",
+      "title": "Spring 예매 API 응답 시간 p95 (서버별)",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 69 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "/api/ticketing/** (대기실 조회 제외)를 서버 안에서 잰 값. 네트워크·NGINX 시간은 빠진다. 대기실 입장 속도 조절이 보는 신호와 같은 범위",
+      "targets": [ { "refId": "A", "expr": "histogram_quantile(0.95, sum by (server, le) (rate(http_server_requests_seconds_bucket{job=\"spring\", uri=~\"/api/ticketing/.+\", uri!~\".*/waiting-room/.*\"}[15s])))", "legendFormat": "{{server}}" } ],
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    },
+    {
+      "id": 19,
+
+      "type": "timeseries",
+      "title": "DB 커넥션 풀 (사용 중 · 대기)",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 77 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "서버마다 커넥션 10개(기본값). '대기'가 0보다 크면 커넥션이 모자라 요청이 기다리는 것 (5 이상이면 대기실이 입장 속도를 절반으로 줄인다)",
+      "targets": [
+        { "refId": "A", "expr": "hikaricp_connections_active{job=\"spring\"}", "legendFormat": "{{server}} 사용 중" },
+        { "refId": "B", "expr": "hikaricp_connections_pending{job=\"spring\"}", "legendFormat": "{{server}} 대기" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "none", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    },
+    {
+      "id": 20,
+
+      "type": "timeseries",
+      "title": "요청 처리 스레드 (사용 중)",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 77 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Tomcat 스레드 중 지금 요청을 처리하는 수 (서버당 최대 200)",
+      "targets": [ { "refId": "A", "expr": "tomcat_threads_busy_threads{job=\"spring\"}", "legendFormat": "{{server}}" } ],
+      "fieldConfig": { "defaults": { "unit": "none", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    },
+    {
+      "id": 21,
+
+      "type": "timeseries",
+      "title": "힙 메모리 사용량",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 77 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "서버당 최대 512MB (-Xmx512m). 최대치에 붙어 있으면 GC가 잦아져 느려진다",
+      "targets": [ { "refId": "A", "expr": "sum by (server) (jvm_memory_used_bytes{job=\"spring\", area=\"heap\"})", "legendFormat": "{{server}}" } ],
+      "fieldConfig": { "defaults": { "unit": "bytes", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    },
+    {
+      "id": 22,
+
+      "type": "timeseries",
+      "title": "GC로 멈춘 시간 비율",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 85 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "1초 중 GC로 멈춘 시간. 10%를 넘으면 메모리가 부족한 신호",
+      "targets": [ { "refId": "A", "expr": "sum by (server) (rate(jvm_gc_pause_seconds_sum{job=\"spring\"}[15s]))", "legendFormat": "{{server}}" } ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "custom": { "fillOpacity": 10 } }, "overrides": [] }
+    },
+    {
+      "id": 23,
+
+      "type": "timeseries",
+      "title": "Spring 서버 켜짐 (1 = 수집 중)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 85 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Prometheus가 지표를 읽어 갔는지. Spring 1대 측정(-SpringCount 1)에서는 B·C가 0",
+      "targets": [ { "refId": "A", "expr": "up{job=\"spring\"}", "legendFormat": "{{server}}" } ],
+      "fieldConfig": { "defaults": { "unit": "none", "min": 0, "max": 1, "custom": { "fillOpacity": 10 } }, "overrides": [] }
     }
   ]
 }

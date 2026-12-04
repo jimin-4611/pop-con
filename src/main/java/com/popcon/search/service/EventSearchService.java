@@ -12,6 +12,7 @@ import com.popcon.event.service.EventService;
 import com.popcon.search.mapper.SearchEventMapper;
 import com.popcon.search.repository.EventSearchEngine;
 import com.popcon.search.repository.EventSearchEngine.SearchEngineException;
+import com.popcon.search.repository.EventSearchEngine.SearchQueryRejectedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -71,6 +72,9 @@ public class EventSearchService {
         if (k != null && indexService.isReady() && clock.millis() >= engineDownUntil) {
             try {
                 return searchEngine(k, category, page);
+            } catch (SearchQueryRejectedException e) {
+                // 이 요청만 MySQL로 처리한다. 쿨다운을 걸면 요청 한 건으로 모든 사용자의 검색이 MySQL로 넘어간다
+                log.warn("[S] 검색 엔진이 요청을 거부해 이번만 MySQL로 찾습니다: {}", e.getMessage());
             } catch (SearchEngineException e) {
                 engineDownUntil = clock.millis() + Policy.SEARCH_ENGINE_COOLDOWN_SECONDS * 1000L;
                 log.warn("[S] 검색 엔진 오류, MySQL 검색으로 대신합니다: {}", e.getMessage());
@@ -81,8 +85,14 @@ public class EventSearchService {
 
     private Result searchEngine(String keyword, Category category, PageRequest page) {
         LocalDate today = LocalDate.now(clock);
+        String categoryCode = category == null ? null : category.name();
+        if ((long) page.getOffset() + page.getSize() > EventSearchEngine.MAX_RESULT_WINDOW) {
+            // 엔진이 거부하는 깊은 페이지는 빈 페이지로 답한다. 전체 건수만 받아 페이지 번호는 그대로 그린다
+            long total = engine.search(new EventSearchEngine.Query(keyword, categoryCode, today, 0, 0)).total();
+            return new Result(keyword, Engine.ELASTICSEARCH, new PageResponse<>(List.of(), total, page), Map.of());
+        }
         EventSearchEngine.Hits hits = engine.search(new EventSearchEngine.Query(keyword,
-                category == null ? null : category.name(), today, page.getOffset(), page.getSize()));
+                categoryCode, today, page.getOffset(), page.getSize()));
         Map<Long, String> highlights = new LinkedHashMap<>();
         List<Long> ids = new ArrayList<>(hits.hits().size());
         for (EventSearchEngine.Hit hit : hits.hits()) {
