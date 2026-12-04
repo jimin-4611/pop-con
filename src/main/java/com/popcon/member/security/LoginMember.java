@@ -1,10 +1,12 @@
 package com.popcon.member.security;
 
 import com.popcon.member.domain.Member;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -44,6 +46,18 @@ public class LoginMember extends User implements OAuth2User {
         this.nickname = member.getNickname();
         this.status = member.getStatus();
         this.emailVerified = member.isEmailVerified();
+        this.attributes = attributes;
+    }
+
+    /** Redis 세션(JSON)에서 다시 만들 때만 쓴다 (SessionJsonModule) */
+    LoginMember(String username, String password, boolean enabled, boolean accountNonLocked,
+                Collection<? extends GrantedAuthority> authorities, Long memberId, String nickname, String status,
+                boolean emailVerified, Map<String, Object> attributes) {
+        super(username, password, enabled, true, true, accountNonLocked, authorities);
+        this.memberId = memberId;
+        this.nickname = nickname;
+        this.status = status;
+        this.emailVerified = emailVerified;
         this.attributes = attributes;
     }
 

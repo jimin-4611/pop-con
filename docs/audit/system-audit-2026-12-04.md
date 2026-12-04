@@ -34,7 +34,7 @@
 | PAY-3 | 수정 | PG 거래 ID가 없는 결제(결제 건너뛰기)의 환불은 PG를 부르지 않고 끝냅니다 | 단위 테스트 1건 추가 |
 | PAY-1 | 수정 | `PaymentResultDeadLetterRedriver`가 1분마다 DLQ 메시지를 결과 큐로 다시 보냅니다. 발행과 DLQ ACK는 AMQP 트랜잭션 하나로 커밋하고, 5번 넘게 실패한 메시지는 오류 로그를 남깁니다 | 단위 테스트 6건. 실제 RabbitMQ로는 돌려 보지 않았습니다 |
 | INF-1 | 일부 (다른 세션) | scale 구성 LB가 기본 127.0.0.1로만 열립니다 (`POPCON_SCALE_BIND_ADDRESS`). Docker 소켓 마운트는 그대로입니다 | 실행 중인 스택은 다시 띄우기 전까지 예전 설정입니다 |
-| RDS-1 | 보류 | 다른 세션이 `requirepass`를 일부러 두지 않았습니다 (팀원 로컬 설정 호환). 세션 JSON 직렬화는 로그인 전체에 영향이 있어 따로 합니다 | |
+| RDS-1 | 일부 수정 | Redis 세션을 JDK 직렬화 대신 JSON으로 저장합니다 (`ClusterSessionConfig`, `SessionJsonModule`). Spring Security 허용 목록과 등록한 클래스만 다시 만들어, Redis에 쓴 값으로 역직렬화 코드 실행을 일으킬 수 없습니다. 키 공간을 `popcon:session:json`으로 바꿔 배포하면 모두 한 번 다시 로그인합니다. Redis에 쓸 수 있으면 관리자 세션 JSON을 써 넣는 위조는 여전히 됩니다. 이것은 `requirepass`로만 막을 수 있는데, 다른 세션이 팀원 로컬 설정 호환 때문에 두지 않았습니다 | 왕복 테스트 6건으로 확인했지만 요청에 따라 테스트 파일은 지웠습니다 (저장소에 회귀 테스트 없음). Docker가 꺼져 있어 실제 Redis 로그인은 확인하지 못했습니다 |
 | DB-1 | 보류 | DB 계정 생성은 DB 관리자 작업입니다 (코드 아님) | |
 
 ---
