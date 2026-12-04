@@ -9,7 +9,9 @@ import com.popcon.ticketing.dto.BookingDtos.SeatStatus;
 import com.popcon.ticketing.mapper.TicketingBookingMapper;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.BookingTicketing;
 import com.popcon.ticketing.repository.BookingGuardRepository;
+import com.popcon.ticketing.repository.SeatHoldLock;
 import com.popcon.ticketing.repository.TicketingWaitingRoomRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -37,6 +39,7 @@ public class SeatHoldService {
     private final TicketingWaitingRoomRepository waitingRoom;
     private final BookingGuardRepository guard;
     private final SeatHoldWriter writer;
+    private final SeatHoldLock seatHoldLock;
 
     /** 좌석 현황 조회 전용 회차 정보. 선점(hold)은 쓰지 않는다 (판매 시간·매수 제한은 매번 DB에서 읽는다) */
     private final TtlCache<Long, BookingTicketing> ticketingForSeatMap = new TtlCache<>(
@@ -47,10 +50,17 @@ public class SeatHoldService {
 
     public SeatHoldService(TicketingBookingMapper mapper, TicketingWaitingRoomRepository waitingRoom,
                            BookingGuardRepository guard, SeatHoldWriter writer) {
+        this(mapper, waitingRoom, guard, writer, SeatHoldLock.noop());
+    }
+
+    @Autowired
+    public SeatHoldService(TicketingBookingMapper mapper, TicketingWaitingRoomRepository waitingRoom,
+                           BookingGuardRepository guard, SeatHoldWriter writer, SeatHoldLock seatHoldLock) {
         this.mapper = mapper;
         this.waitingRoom = waitingRoom;
         this.guard = guard;
         this.writer = writer;
+        this.seatHoldLock = seatHoldLock;
     }
 
     public List<SeatStatus> seatStatuses(long ticketingId, long memberId) {
@@ -83,11 +93,19 @@ public class SeatHoldService {
             throw new BookingException(HttpStatus.BAD_REQUEST,
                     "한 번에 최대 " + ticketing.maxPerMember() + "매까지 선택할 수 있어요.");
         }
+        // [T-06] 1차 문지기: Redis 분산 락으로 인기 좌석 동시 경합 요청을 DB 트랜잭션 전에 빠르게 409 컷한다
+        String lockToken = seatHoldLock.tryAcquire(ticketing.layoutId(), seatIds);
+        if (lockToken == null) {
+            throw new SeatTakenException("다른 분이 지금 이 좌석을 고르고 있어요.", seatIds)
+                    .withSuggestions(suggest(ticketing.layoutId(), seatIds, seatIds));
+        }
         try {
             return writer.hold(ticketing, memberId, seatIds, now);
         } catch (SeatTakenException e) {
             // 선점 트랜잭션이 롤백된 뒤라 잠금 없이 고른다. 실패한 회원이 전체 좌석을 다시 받지 않게 대안을 같이 준다
             throw e.withSuggestions(suggest(ticketing.layoutId(), seatIds, e.takenSeatIds()));
+        } finally {
+            seatHoldLock.release(ticketing.layoutId(), seatIds, lockToken);
         }
     }
 
