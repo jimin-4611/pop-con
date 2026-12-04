@@ -16,6 +16,8 @@ limit_req_log_level warn;
 # 캐시 폴더는 Docker 볼륨(nginx-cache)이라 컨테이너를 끄거나 다시 만들어도 남는다
 proxy_cache_path /var/cache/nginx/popcon_static levels=1:2 keys_zone=popcon_static:10m
                  max_size=256m inactive=7d use_temp_path=off;
+proxy_cache_path /var/cache/nginx/popcon_uploads levels=1:2 keys_zone=popcon_uploads:10m
+                 max_size=512m inactive=7d use_temp_path=off;
 
 # 압축: Spring이 한 번 압축한 응답을 그대로 캐시·전달한다 (아래 Accept-Encoding: gzip).
 # NGINX의 gzip은 Spring이 압축하지 않은 응답에만 쓰이고, gzip을 못 받는 클라이언트에는 gunzip으로 풀어 준다
@@ -99,6 +101,21 @@ server {
     location ~ ^/api/ticketing/[0-9]+/holds$ {
         limit_req zone=per_ip_hold burst=${NGINX_HOLD_BURST} nodelay;
         proxy_pass http://popcon_app;
+    }
+
+    # [공통] 업로드 이미지(불변 URL): NGINX 캐시로 서빙해 Spring 스레드·DB BLOB 읽기 부하를 차단한다
+    location ^~ /uploads/images/ {
+        proxy_pass http://popcon_app;
+        proxy_cache popcon_uploads;
+        proxy_cache_key $uri;
+        proxy_cache_valid 200 30d;
+        proxy_cache_valid 404 1m;
+        proxy_cache_lock on;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_ignore_headers Set-Cookie;
+        proxy_hide_header Set-Cookie;
+        add_header X-Cache-Status $upstream_cache_status always;
+        add_header X-Upstream $upstream_addr always;
     }
 
     # [T-18] Vite가 생성한 해시 파일은 NGINX가 직접 제공한다.

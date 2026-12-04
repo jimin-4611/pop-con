@@ -17,6 +17,15 @@ spring:
     scheduling:
       pool:
         size: 4
+  # [공통] 외부 I/O 타임아웃. 뒷단(Redis·ES) 지연 시 요청 스레드(Tomcat)가 기본 30~60초씩 묶여
+  # 연쇄 장애로 이어지지 않게 안전벨트를 둔다 (로컬 부하 스파이크를 고려해 여유 있게 설정)
+  data:
+    redis:
+      timeout: 3s
+      connect-timeout: 1s
+  elasticsearch:
+    connection-timeout: 1s
+    socket-timeout: 5s
   jpa:
     open-in-view: false
     hibernate:
@@ -51,6 +60,8 @@ mybatis:
   mapper-locations: classpath*:mapper/**/*.xml
   configuration:
     map-underscore-to-camel-case: true
+    # [공통] 단일 SQL 실행 상한(초). 무한 대기·좀비 쿼리로 커넥션이 영구 점유되는 것을 막는다
+    default-statement-timeout: 10
 
 popcon:
   # [공통] 이미지 업로드 파일을 두는 폴더. Docker는 이름 있는 볼륨을 /app/uploads에 붙인다
