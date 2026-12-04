@@ -11,6 +11,7 @@
         SELECT outbox_id, order_id, CAST(payload AS CHAR) AS payload
           FROM payment_outbox
          WHERE status = 'PENDING'
+           AND event_type != 'PAYMENT_REQUEST'
          ORDER BY outbox_id
          LIMIT #{limit}
            FOR UPDATE SKIP LOCKED

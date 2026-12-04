@@ -1,9 +1,12 @@
 package com.popcon.ticketing.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.popcon.common.constant.Policy;
 import com.popcon.ticketing.dto.BookingDtos.PayRequest;
 import com.popcon.ticketing.dto.BookingDtos.PaymentCheckout;
 import com.popcon.ticketing.dto.BookingDtos.ReservationStatus;
+import com.popcon.ticketing.mapper.PaymentRequestOutboxMapper;
 import com.popcon.ticketing.mapper.TicketingBookingMapper;
 import com.popcon.ticketing.mapper.TicketingBookingMapper.ReservationView;
 import org.slf4j.Logger;
@@ -22,7 +25,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * [T-07] 결제 준비와 결제 요청. 선점 연장을 커밋한 뒤 결제 서버(내부망)에 승인을 맡긴다.
+ * [T-07] 결제 준비와 결제 요청. 선점 연장을 커밋한 뒤 결제 요청을 MySQL Outbox(PAYMENT_REQUEST)에 기록하고,
+ * RabbitMQ를 통해 결제 서버에 비동기 전달한다. Payment·RabbitMQ 일시 장애에도 요청이 유실되지 않는다.
  * 토스: 결제 준비(checkout) → 화면이 토스 결제창을 연다 → 인증 결과(paymentKey)로 결제 요청.
  * 모의 PG: 결제 준비 직후 화면이 paymentKey 없이 바로 결제 요청.
  * 결제 서버가 orderId로 금액을 다시 계산하므로 화면에서 온 금액은 쓰지 않는다.
@@ -37,16 +41,21 @@ public class PaymentRequestService {
     private final TicketingBookingMapper mapper;
     private final RestClient paymentRestClient;
     private final PaymentServerClient paymentServer;
+    private final PaymentRequestOutboxMapper requestOutboxMapper;
+    private final ObjectMapper objectMapper;
 
     @Value("${popcon.payment.allow-skip:false}")
     private boolean paymentSkipAllowed;
 
     public PaymentRequestService(ReservationStateService stateService, TicketingBookingMapper mapper,
-                                 RestClient paymentRestClient, PaymentServerClient paymentServer) {
+                                 RestClient paymentRestClient, PaymentServerClient paymentServer,
+                                 PaymentRequestOutboxMapper requestOutboxMapper, ObjectMapper objectMapper) {
         this.stateService = stateService;
         this.mapper = mapper;
         this.paymentRestClient = paymentRestClient;
         this.paymentServer = paymentServer;
+        this.requestOutboxMapper = requestOutboxMapper;
+        this.objectMapper = objectMapper;
     }
 
     /** 결제창을 열기 전. 선점을 결제 제한 시간만큼 연장하고 결제 서버에서 주문 키·금액을 받는다 */
@@ -56,11 +65,26 @@ public class PaymentRequestService {
     }
 
     public ReservationStatus requestPayment(long reservationId, long memberId, PayRequest request) {
-        // 이미 결제가 시작된 주문(버튼 연타, 결제창 결과 페이지 새로고침)이면 결제 서버를 다시 부르지 않는다
+        // 이미 결제가 시작된 주문(버튼 연타, 결제창 결과 페이지 새로고침)이면 중복 등록하지 않는다
         if (stateService.preparePayment(reservationId, memberId, request.agreeNoCancel(), LocalDateTime.now(Policy.ZONE)) == null) {
-            callPaymentServer("/internal/payments", reservationId, memberId, request);
+            enqueuePaymentRequest(reservationId, memberId, request);
         }
         return status(reservationId, memberId);
+    }
+
+    private void enqueuePaymentRequest(long reservationId, long memberId, PayRequest request) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("orderType", "RESERVATION");
+        body.put("orderId", reservationId);
+        body.put("memberId", memberId);
+        body.put("paymentKey", request.paymentKey());
+        body.put("orderKey", request.orderKey());
+        body.put("amount", request.amount());
+        try {
+            requestOutboxMapper.insertRequest(reservationId, objectMapper.writeValueAsString(body));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("결제 요청 직렬화 실패", e);
+        }
     }
 
     /**
@@ -80,7 +104,9 @@ public class PaymentRequestService {
     public ReservationStatus status(long reservationId, long memberId) {
         ReservationView view = mapper.findReservationView(reservationId, memberId);
         if (view == null) throw new BookingException(HttpStatus.NOT_FOUND, "예매를 찾을 수 없어요.");
-        return new ReservationStatus(view.reservationId(), displayStatus(view), view.status(), view.paymentStatus(),
+        boolean requestQueued = view.paymentStatus() == null && "PENDING".equals(view.status())
+                && requestOutboxMapper.existsRequest(reservationId) > 0;
+        return new ReservationStatus(view.reservationId(), displayStatus(view, requestQueued), view.status(), view.paymentStatus(),
                 view.totalAmount(), view.holdExpiresAt(), LocalDateTime.now(Policy.ZONE));
     }
 
@@ -120,13 +146,17 @@ public class PaymentRequestService {
         }
     }
 
-    private static String displayStatus(ReservationView view) {
+    private static String displayStatus(ReservationView view, boolean requestQueued) {
         return switch (view.status()) {
             case "CONFIRMED" -> "CONFIRMED";
             case "EXPIRED" -> "EXPIRED";
             case "CANCELLED" -> "FAILED".equals(view.paymentStatus()) ? "FAILED" : "CANCELLED";
-            default -> view.paymentStatus() == null ? "HOLDING"
-                    : "FAILED".equals(view.paymentStatus()) ? "FAILED" : "CONFIRMING";
+            default -> {
+                if (view.paymentStatus() != null) {
+                    yield "FAILED".equals(view.paymentStatus()) ? "FAILED" : "CONFIRMING";
+                }
+                yield requestQueued ? "CONFIRMING" : "HOLDING";
+            }
         };
     }
 }

@@ -29,22 +29,37 @@ public class PaymentMessagingConfig {
     public static final String EXCHANGE = "popcon.payment";
     public static final String ROUTING_KEY = "payment.result";
     public static final String RESULT_QUEUE = "popcon.ticketing.payment-result";
+    public static final String REQUEST_ROUTING_KEY = "payment.request";
+    public static final String REQUEST_QUEUE = "popcon.payment.request";
     public static final String DEAD_LETTER_EXCHANGE = "popcon.payment.dlx";
     public static final String DEAD_LETTER_QUEUE = "popcon.ticketing.payment-result.dlq";
+    public static final String REQUEST_DEAD_LETTER_QUEUE = "popcon.payment.request.dlq";
 
-    /** 지속성 교환기·큐. 메시지는 결제 서버가 영속(persistent)으로 보낸다 */
+    /** 지속성 교환기·큐. 결제 요청(Spring → Payment)과 결과(Payment → Spring) 모두 영속(persistent)으로 보낸다 */
     @Bean
     public Declarables paymentResultTopology() {
         DirectExchange exchange = ExchangeBuilder.directExchange(EXCHANGE).durable(true).build();
         DirectExchange deadLetterExchange = ExchangeBuilder.directExchange(DEAD_LETTER_EXCHANGE).durable(true).build();
-        Queue queue = QueueBuilder.durable(RESULT_QUEUE)
+        Queue resultQueue = QueueBuilder.durable(RESULT_QUEUE)
                 .deadLetterExchange(DEAD_LETTER_EXCHANGE)
                 .deadLetterRoutingKey(ROUTING_KEY)
                 .build();
-        Queue deadLetterQueue = QueueBuilder.durable(DEAD_LETTER_QUEUE).build();
-        Binding binding = BindingBuilder.bind(queue).to(exchange).with(ROUTING_KEY);
-        Binding deadLetterBinding = BindingBuilder.bind(deadLetterQueue).to(deadLetterExchange).with(ROUTING_KEY);
-        return new Declarables(exchange, deadLetterExchange, queue, deadLetterQueue, binding, deadLetterBinding);
+        Queue resultDeadLetterQueue = QueueBuilder.durable(DEAD_LETTER_QUEUE).build();
+        Binding resultBinding = BindingBuilder.bind(resultQueue).to(exchange).with(ROUTING_KEY);
+        Binding resultDeadLetterBinding = BindingBuilder.bind(resultDeadLetterQueue).to(deadLetterExchange).with(ROUTING_KEY);
+
+        Queue requestQueue = QueueBuilder.durable(REQUEST_QUEUE)
+                .deadLetterExchange(DEAD_LETTER_EXCHANGE)
+                .deadLetterRoutingKey(REQUEST_ROUTING_KEY)
+                .build();
+        Queue requestDeadLetterQueue = QueueBuilder.durable(REQUEST_DEAD_LETTER_QUEUE).build();
+        Binding requestBinding = BindingBuilder.bind(requestQueue).to(exchange).with(REQUEST_ROUTING_KEY);
+        Binding requestDeadLetterBinding = BindingBuilder.bind(requestDeadLetterQueue).to(deadLetterExchange).with(REQUEST_ROUTING_KEY);
+
+        return new Declarables(
+                exchange, deadLetterExchange,
+                resultQueue, resultDeadLetterQueue, resultBinding, resultDeadLetterBinding,
+                requestQueue, requestDeadLetterQueue, requestBinding, requestDeadLetterBinding);
     }
 
     /** JSON 본문을 리스너 메서드 파라미터 타입으로 바로 읽는다 */

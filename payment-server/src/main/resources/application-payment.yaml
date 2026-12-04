@@ -28,6 +28,19 @@ spring:
     publisher-returns: true
     template:
       mandatory: true
+    listener:
+      simple:
+        acknowledge-mode: auto
+        concurrency: 4
+        max-concurrency: 12
+        prefetch: 10
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
+          max-interval: 4s
 
 mybatis:
   mapper-locations: classpath*:mapper/**/*.xml

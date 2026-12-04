@@ -17,6 +17,11 @@ spring:
       connection-timeout: ${POPCON_DB_POOL_TIMEOUT_MS:3000}
   rabbitmq:
     connection-timeout: 3s
+    # [T-07] 결제 요청 아웃박스 발행 시 브로커 확인(publisher confirm)을 받은 뒤에만 PUBLISHED로 표시한다
+    publisher-confirm-type: simple
+    publisher-returns: true
+    template:
+      mandatory: true
     listener:
       simple:
         # 리스너 메서드가 끝나야(= 서비스 트랜잭션 커밋 뒤) ACK한다

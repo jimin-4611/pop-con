@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.popcon.ticketing.mapper.PaymentRequestOutboxMapper">
+
+    <insert id="insertRequest">
+        INSERT IGNORE INTO payment_outbox (order_id, event_type, payload)
+        VALUES (#{orderId}, 'PAYMENT_REQUEST', #{payload})
+    </insert>
+
+    <select id="existsRequest" resultType="int">
+        SELECT COUNT(*)
+          FROM payment_outbox
+         WHERE order_id = #{orderId}
+           AND event_type = 'PAYMENT_REQUEST'
+    </select>
+
+    <select id="lockPendingRequests" resultType="com.popcon.ticketing.mapper.PaymentRequestOutboxMapper$RequestOutboxRow">
+        SELECT outbox_id, order_id, CAST(payload AS CHAR) AS payload
+          FROM payment_outbox
+         WHERE status = 'PENDING'
+           AND event_type = 'PAYMENT_REQUEST'
+         ORDER BY outbox_id
+         LIMIT #{limit}
+           FOR UPDATE SKIP LOCKED
+    </select>
+
+    <update id="markPublished">
+        UPDATE payment_outbox
+           SET status = 'PUBLISHED', published_at = CURRENT_TIMESTAMP(3)
+         WHERE outbox_id IN
+         <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <update id="markFailed">
+        UPDATE payment_outbox
+           SET attempt_count = attempt_count + 1, last_error = LEFT(#{error}, 300)
+         WHERE outbox_id IN
+         <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+</mapper>
