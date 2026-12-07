@@ -20,9 +20,14 @@
            AND status = 'ACTIVE'
     </select>
 
+    <!-- [A-02] 정지된 회원인지 (관계자 확인에 실패했을 때 이유를 알려 주려고) -->
+    <select id="isSuspended" resultType="boolean">
+        SELECT COUNT(*) &gt; 0 FROM member WHERE member_id = #{memberId} AND status = 'SUSPENDED'
+    </select>
+
     <insert id="insertVenue" useGeneratedKeys="true" keyProperty="venueId" keyColumn="venue_id">
-        INSERT INTO venue (name, address, created_by)
-        VALUES (#{name}, #{address}, #{createdBy})
+        INSERT INTO venue (name, address, created_by, sido_code, sigungu_code)
+        VALUES (#{name}, #{address}, #{createdBy}, #{sidoCode}, #{sigunguCode})
     </insert>
 
     <insert id="insertEvent" useGeneratedKeys="true" keyProperty="eventId" keyColumn="event_id">
@@ -44,14 +49,25 @@
         VALUES (#{eventId}, #{scheduleId}, #{name}, #{price}, #{totalQty}, #{maxPerMember}, #{sortOrder})
     </insert>
 
-    <!-- 컬럼 순서 = PartnerEventRow 생성자 순서. [P][T] 회차 행사는 대표(1회차)만 보이고 schedule_count가 회차 수다 -->
+    <!-- 컬럼 순서 = PartnerEventRow(@AutomapConstructor) 생성자 순서. [P][T] 회차 행사는 대표(1회차)만 보이고 schedule_count가 회차 수다.
+         [P] 지정석은 대표와 회차 행사(parent_event_id)의 배치도 좌석을 모두 센다. 판매 = 예매 확정(BOOKED) 좌석 -->
     <select id="findPartnerEvents" resultType="com.popcon.entry.dto.EntryRows$PartnerEventRow">
         SELECT e.event_id, e.title, e.category, e.sale_type, e.status, e.start_date, e.end_date,
                e.poster_url, e.reject_reason, e.created_at, e.approved_at,
                (SELECT t.ticketing_id FROM ticketing t WHERE t.event_id = e.event_id LIMIT 1) AS ticketing_id,
                (SELECT COUNT(*) FROM event_schedule s WHERE s.event_id = e.event_id) AS schedule_count,
-               (SELECT CAST(SUM(tt.total_qty) AS SIGNED) FROM entry_ticket_type tt WHERE tt.event_id = e.event_id) AS total_qty,
-               (SELECT CAST(SUM(tt.sold_qty) AS SIGNED) FROM entry_ticket_type tt WHERE tt.event_id = e.event_id) AS sold_qty
+               CASE WHEN e.sale_type = 'SEAT' THEN
+                    (SELECT COUNT(*) FROM event re JOIN ticketing t ON t.event_id = re.event_id
+                       JOIN layout_seat ls ON ls.layout_id = t.seat_layout_id
+                      WHERE re.event_id = e.event_id OR re.parent_event_id = e.event_id)
+                    ELSE (SELECT CAST(SUM(tt.total_qty) AS SIGNED) FROM entry_ticket_type tt WHERE tt.event_id = e.event_id)
+               END AS total_qty,
+               CASE WHEN e.sale_type = 'SEAT' THEN
+                    (SELECT COUNT(*) FROM event re JOIN ticketing t ON t.event_id = re.event_id
+                       JOIN layout_seat ls ON ls.layout_id = t.seat_layout_id
+                      WHERE (re.event_id = e.event_id OR re.parent_event_id = e.event_id) AND ls.status = 'BOOKED')
+                    ELSE (SELECT CAST(SUM(tt.sold_qty) AS SIGNED) FROM entry_ticket_type tt WHERE tt.event_id = e.event_id)
+               END AS sold_qty
           FROM event e
          WHERE e.owner_member_id = #{ownerId}
            AND e.parent_event_id IS NULL

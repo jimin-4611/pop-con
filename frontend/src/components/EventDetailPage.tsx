@@ -102,6 +102,8 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
   const isMovie = event.category === 'movie';
   const isPopup = event.category === 'popup';
   const isOwnSale = event.bookingType === 'seat' || event.bookingType === 'slot';
+  // 그룹 예매·취소표 대기는 지정석(SEAT) 행사에만 있다 (AGENTS.md 5-6, 5-3). 입장권·정보 안내 행사에는 보이지 않는다
+  const isSeat = event.bookingType === 'seat';
   // [P] 회차·입장권: 입장권 행사는 아래 회차 패널에서 바로 예매한다
   const isEntry = event.bookingType === 'slot';
   const scheduleData = useEventScheduleData(event.id, isEntry);
@@ -131,7 +133,9 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
   const poster = detail?.posterUrl ?? event.imageUrl;
   const badge = detail?.badge ?? event.dDay;
   const badgeColor = badgeColors(badge);
-  const categoryText = [detail?.categoryLabel ?? event.categoryName, detail?.genreName ?? event.genreName]
+  const categoryLabel = detail?.categoryLabel ?? event.categoryName;
+  const genreName = detail?.genreName ?? event.genreName;
+  const categoryText = [categoryLabel, genreName !== categoryLabel ? genreName : null]
     .filter(Boolean)
     .join(' · ');
   const period = detail?.periodLabel ?? event.date;
@@ -213,7 +217,8 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
         {poster ? (
           <img src={poster} alt={title} className="w-full h-auto object-cover object-top block select-none pointer-events-none" />
         ) : (
-          <div className="w-full h-56 flex items-center justify-center text-stone-500 font-black">{event.categoryName}</div>
+          // 포스터가 없을 때의 자리 그림. 카테고리는 위 배지에 있으므로 보조기기에는 읽히지 않게 한다
+          <div aria-hidden="true" className="w-full h-56 flex items-center justify-center text-stone-500 font-black">{event.categoryName}</div>
         )}
 
         <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/75 to-transparent pointer-events-none" />
@@ -425,7 +430,10 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                   </ul>
                 </div>
               )}
-              {/* 회차·캐스팅 표: 회차 데이터가 없어 비워 둠 */}
+              {/* 회차·캐스팅 표: 팝콘에서 파는 행사(지정석·입장권)만. 정보 안내 행사의 회차는 예매처에서 본다 */}
+              {!isOwnSale ? (
+                hours.length === 0 && <EmptyBox text="외부 예매처 행사예요. 회차와 일정은 예매처에서 확인해 주세요." />
+              ) : (
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse border border-stone-200 text-left text-xs">
                   <thead>
@@ -441,6 +449,7 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
                   </tbody>
                 </table>
               </div>
+              )}
             </div>
           )}
 
@@ -576,11 +585,13 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
           </h2>
         </div>
 
-        {/* A. 관람 날짜 선택 / B. 회차 선택 ([P] event_schedule, 입장권은 여기서 바로 예매) */}
-        <ScheduleBookingPanel data={scheduleData} isEntry={isEntry} scheduleId={scheduleId}
-          onScheduleChange={(id) => onScheduleChange?.(id)}
-          onBookSeat={(ticketingId, id, enter) => onBookTickets(event, ticketingId, { scheduleId: id, enter })}
-          signedIn={signedIn} onLogin={onLogin} />
+        {/* A. 관람 날짜 선택 / B. 회차 선택 ([P] event_schedule, 입장권은 여기서 바로 예매). 정보 안내 행사는 예매처 링크만 */}
+        {isOwnSale && (
+          <ScheduleBookingPanel data={scheduleData} isEntry={isEntry} scheduleId={scheduleId}
+            onScheduleChange={(id) => onScheduleChange?.(id)}
+            onBookSeat={(ticketingId, id, enter) => onBookTickets(event, ticketingId, { scheduleId: id, enter })}
+            signedIn={signedIn} onLogin={onLogin} />
+        )}
 
         {/* D. Action Buttons */}
         <div className="space-y-2 pt-1">
@@ -622,27 +633,35 @@ export const EventDetailPage: React.FC<EventDetailPageProps> = ({
             </button>
           )}
 
-          {/* 그룹 예매(지정석만, AGENTS.md 5-6) / 취소표 대기(매진 회차만, 5-3): 해당하지 않으면 비활성 */}
-          <div className="grid grid-cols-2 gap-2">
+          {/* 그룹 예매(지정석만, AGENTS.md 5-6) / 취소표 대기(매진 회차만, 5-3): 지정석 행사에만 보인다. 좁은 화면에서도 글자가 잘리지 않게 줄을 바꾼다 */}
+          {isSeat && (
+          <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-2">
             <button
+              type="button"
               onClick={() => onGroupBooking(event)}
-              disabled={!FEATURES.groupBooking || event.bookingType !== 'seat'}
-              className="py-2.5 px-3 rounded-xl bg-stone-100 hover:bg-stone-200 disabled:hover:bg-stone-100 disabled:text-stone-400 disabled:cursor-not-allowed text-stone-800 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              disabled={!FEATURES.groupBooking}
+              className="min-w-0 py-2.5 px-3 rounded-xl bg-stone-100 hover:bg-stone-200 disabled:hover:bg-stone-100 disabled:text-stone-400 disabled:cursor-not-allowed text-stone-800 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
               title={FEATURES.groupBooking ? '선착순 지정석 회차에서만 쓸 수 있어요' : `그룹 예매는 ${COMING_SOON}이에요`}
             >
-              <Users className="w-3.5 h-3.5 flex-shrink-0" />
-              <span className="truncate">그룹 예매 (같이 고르기){FEATURES.groupBooking ? '' : ` · ${COMING_SOON}`}</span>
+              <Users className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+              <span className="min-w-0 text-center leading-snug break-keep">
+                그룹 예매 (같이 고르기){FEATURES.groupBooking ? '' : <>{' '}<span className="block text-[11px]">{COMING_SOON}</span></>}
+              </span>
             </button>
             <button
+              type="button"
               onClick={() => onWaitlistApply(event)}
               disabled
-              className="py-2.5 px-3 rounded-xl bg-stone-100 text-stone-400 text-xs font-bold flex items-center justify-center gap-1.5 cursor-not-allowed"
+              className="min-w-0 py-2.5 px-3 rounded-xl bg-stone-100 text-stone-400 text-xs font-bold flex items-center justify-center gap-1.5 cursor-not-allowed"
               title={FEATURES.waitlist ? '매진된 회차에서만 신청할 수 있어요' : `취소표 대기는 ${COMING_SOON}이에요`}
             >
-              <Bell className="w-3.5 h-3.5 flex-shrink-0" />
-              <span className="truncate">취소표 대기 신청{FEATURES.waitlist ? '' : ` · ${COMING_SOON}`}</span>
+              <Bell className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+              <span className="min-w-0 text-center leading-snug break-keep">
+                취소표 대기 신청{FEATURES.waitlist ? '' : <>{' '}<span className="block text-[11px]">{COMING_SOON}</span></>}
+              </span>
             </button>
           </div>
+          )}
         </div>
       </div>
 

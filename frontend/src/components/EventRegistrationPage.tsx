@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, Check, RefreshCw, Ticket } from 'lucide-react';
 import {
   ReservationSlotsEditor, isValidReservationSlot, sortSlots, type ReservationSlot, type TimeSlot,
 } from './ReservationSlotsEditor';
-import { deriveSeats, parseDraft, toTicketingPayload, type SeatMapDraft } from './seatmap/model';
+import { SEAT_PRICE_MAX, deriveSeats, parseDraft, toTicketingPayload, type SeatMapDraft } from './seatmap/model';
 import { useSeatMapEditorWindow } from './seatmap/editorWindow';
 import {
   SEAT_MAX_ROUNDS, fetchTicketingForEdit, isVersionConflict, registerTicketing, updateTicketing,
@@ -22,6 +22,7 @@ import { newId } from '../utils/newId';
 import {
   REGISTRATION_MODES, followStartDate, lastRoundStart, nextFullHourInSeoul, nextRound, type RegistrationMode,
 } from './registrationModel';
+import { useLeaveGuard } from '../utils/leaveGuard';
 
 // 편집기는 열 때만 받는다 (지정석 편집기는 새 창에서 열린다: seatmap/editorWindow)
 /** [P] 일반예매 예약 접수 최소 기간 (하루). 이보다 짧으면 티켓팅으로 등록하게 안내한다 */
@@ -178,6 +179,25 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
   // [P-03] 예전 배치도는 새 배치를 적용하기 전까지 지금 좌석을 그대로 다시 보낸다
   const savedLayout = edit && !layout ? edit.view.layout : undefined;
   const seatEditor = useSeatMapEditorWindow(layout, applyLayout);
+  // [P-03] 판매 흔적 등으로 고칠 수 없는 티켓팅은 같은 화면을 읽기 전용으로 보여 준다
+  const readOnly = edit !== null && !edit.view.editable;
+  // [P] 저장하지 않고 나가려 하면 묻는다. 불러온(또는 처음) 상태와 지금 입력을 비교한다
+  const snapshot = useMemo(() => JSON.stringify({
+    mode, unit, title, category, description, notice, tags, poster, venue, address, startDate, endDate, price,
+    opensAt, closesAt, maxPerMember, slots, rounds: rounds.map(({ id: _id, ...round }) => round), layout,
+  }), [mode, unit, title, category, description, notice, tags, poster, venue, address, startDate, endDate, price,
+    opensAt, closesAt, maxPerMember, slots, rounds, layout]);
+  const [baseline, setBaseline] = useState<string | null>(null);
+  useEffect(() => { if (baseline === null) setBaseline(snapshot); }, [baseline, snapshot]);
+  const dirty = mode !== null && !readOnly && registeredId === undefined && baseline !== null && snapshot !== baseline;
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+  // 상단 메뉴 탭·알림 링크·로그아웃으로 나갈 때도 묻는다 (App의 이동 함수가 확인한다)
+  useLeaveGuard(dirty, '저장하지 않은 입력 내용이 있어요. 이 화면을 나갈까요?');
 
   useEffect(() => {
     if (!editTicketingId) return;
@@ -216,6 +236,7 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
         : [newRound()]);
       setLayout(draft ?? undefined);
       setEdit({ view, version: view.version });
+      setBaseline(null);
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : '티켓팅을 불러오지 못했어요.');
     });
@@ -233,10 +254,17 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
     if (value !== 'ticketing') seatEditor.close();
     setRegisteredId(undefined);
     setMessage('');
+    setBaseline(null);
   }
 
   function next() {
     setMessage('');
+    if (readOnly) {
+      // 읽기 전용은 저장하지 않으니 단계만 넘긴다 (지난 회차 같은 검사로 막히지 않게)
+      setStep(value => value + 1);
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
     if (!form.current?.reportValidity()) return;
     if (step === 0 && (!title.trim() || !venue.trim() || !address.trim() || !description.trim())) {
       setMessage('행사명·장소·주소·설명을 입력하세요.');
@@ -263,6 +291,18 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
       if (unit === 'quantity' && slots.some(slot => slot.date < startDate || slot.date > endDate)) {
         setMessage('방문 날짜는 행사 기간 안에서 선택하세요.');
         return;
+      }
+      if (unit === 'quantity') {
+        // [P] 서버 EntryRegistrationService.requireSellable과 같은 검사
+        const starts = slots.map(slot => `${slot.date}T${slot.startsAt}`).sort();
+        if (opensAt >= starts[0]) {
+          setMessage('예약 접수 시작은 모든 방문 시간대 시작보다 빨라야 해요.');
+          return;
+        }
+        if (closesAt > starts[starts.length - 1]) {
+          setMessage('예약 접수 종료는 마지막 방문 시간대 시작보다 늦을 수 없어요.');
+          return;
+        }
       }
       if (usesSeatMap) {
         const sorted = sortSlots(rounds);
@@ -443,12 +483,14 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-5 py-8 sm:px-8">
+    // 아래 여백은 화면 오른쪽 아래 AI 도우미 버튼이 '다음' 버튼을 가리지 않게 둔다
+    <div className="mx-auto max-w-5xl space-y-6 px-5 pt-8 pb-28 sm:px-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-black tracking-tight">
-          {editTicketingId ? '티켓팅 수정' : mode ? (isTicketing ? '티켓팅 행사등록' : '일반예매 행사등록') : '행사등록'}
+          {editTicketingId ? (readOnly ? '티켓팅 보기' : '티켓팅 수정') : mode ? (isTicketing ? '티켓팅 행사등록' : '일반예매 행사등록') : '행사등록'}
         </h1>
-        {editTicketingId && onBack && <button type="button" disabled={submitting} onClick={onBack}
+        {editTicketingId && onBack && <button type="button" disabled={submitting}
+          onClick={() => { if (!dirty || window.confirm('저장하지 않은 수정 내용이 있어요. 내 행사로 나갈까요?')) onBack(); }}
           className="cursor-pointer text-sm text-stone-500 underline underline-offset-4">내 행사로</button>}
         {mode && !editTicketingId && <button type="button" disabled={submitting}
           onClick={() => {
@@ -507,6 +549,8 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
             else void submitGeneral();
           }}
             className="space-y-6">
+            {/* [P-03] 읽기 전용이면 입력·버튼을 모두 막는다. 단계 이동 버튼은 이 밖에 있다 */}
+            <fieldset disabled={readOnly} className="min-w-0 space-y-6">
             {step === 0 && (
               <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
               <section className="space-y-5 rounded-2xl border border-stone-200 bg-white p-5 sm:p-6" aria-label="행사 기본정보">
@@ -516,7 +560,7 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
                   <Field label="카테고리"><select value={category} onChange={e => setCategory(e.target.value as Category)} className={inputClass}>
                     {(Object.entries(categories) as [Category, string][]).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select></Field>
-                  {!isTicketing && <Field label="가격 (원)"><input type="number" required min="0" step="1" value={price} onChange={e => setPrice(e.target.value)}
+                  {!isTicketing && <Field label="가격 (원)"><input type="number" required min="0" max={SEAT_PRICE_MAX} step="1" value={price} onChange={e => setPrice(e.target.value)}
                     placeholder="무료 행사는 0" className={inputClass} /></Field>}
                   <Field label="행사 시작일"><input type="date" required value={startDate} onChange={e => {
                     if (!edit) setRounds(followStartDate(rounds, startDate, e.target.value));
@@ -652,6 +696,7 @@ export function EventRegistrationPage({ editTicketingId, onBack, initialMode, on
                 </div>}
               </section>
             )}
+            </fieldset>
             {message && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-stone-700">{message}</p>}
             {registeredId !== undefined && !edit && (onOpenMyEvents || onRestart) && <div className="flex flex-wrap gap-2">
               {onOpenMyEvents && <button type="button" onClick={onOpenMyEvents}
@@ -716,8 +761,10 @@ function EditNotice({ edit }: { edit: EditSession }) {
       <p role="note" className="rounded-xl border border-stone-200 bg-white px-4 py-3 text-sm leading-6 text-stone-700">
         <span className="mr-2 rounded-full border border-stone-300 bg-stone-100 px-2 py-0.5 text-xs font-black">
           {EDIT_STATUS[view.status] ?? view.status}
-        </span>
-        저장하면 다시 심사 대기가 돼요. 관리자가 승인할 때까지 예매 목록에 보이지 않아요.
+        </span>{' '}
+        {view.editable
+          ? '저장하면 다시 심사 대기가 돼요. 관리자가 승인할 때까지 예매 목록에 보이지 않아요.'
+          : '등록한 내용을 읽기 전용으로 보여 드려요.'}
       </p>
       {view.status === 'REJECTED' && view.rejectReason && (
         <p className="break-words rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">반려 사유: {view.rejectReason}</p>

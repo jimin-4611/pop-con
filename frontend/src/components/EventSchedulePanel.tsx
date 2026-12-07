@@ -8,6 +8,7 @@ import {
 import { fetchOrderPayment, type OrderPaymentStatus } from '../api/orderPayment';
 import { fetchTicketingDetail, type TicketingRound } from '../api/ticketing';
 import { OrderPaymentPanel } from './OrderPaymentPanel';
+import { secondsLeft as serverSecondsLeft } from '../utils/serverTime';
 
 /**
  * [P][C-05] 행사 상세의 회차 표시와 입장권(ENTRY) 예매.
@@ -98,11 +99,28 @@ export function LoginToBook({ onLogin }: { onLogin: () => void }) {
   );
 }
 
+/** [P] 입장권 회차에서 결제 진행 중인(선점된) 수량. 권종별 holding을 더한다 */
+function entryHolding(entry: EntryTickets | null, scheduleId: number): number {
+  return (entry?.types ?? []).filter((t) => t.scheduleId === scheduleId).reduce((sum, t) => sum + (t.holding ?? 0), 0);
+}
+
+/** [BBB-4] 이미 끝난 회차: 끝나는 시각(없으면 시작 시각)이 지났다. 서버 상태는 SCHEDULED 그대로라 화면에서만 구분한다 */
+function scheduleEnded(s: { startsAt: string; endsAt?: string | null }, now: number): boolean {
+  const end = s.endsAt || s.startsAt;
+  return Boolean(end) && seoulTime(end) < now;
+}
+
 function statusLabel(s: { status: string; bookable: boolean; bookingClosesAt: string | null; remaining: number | null;
-  ticketingId: number | null }, now: number = Date.now()): string {
+  ticketingId: number | null; bookingOpensAt?: string | null; startsAt: string; endsAt?: string | null },
+  now: number = Date.now(), holding = 0): string {
   if (s.status === 'CANCELLED') return '회차 취소';
+  if (scheduleEnded(s, now)) return '종료';
   if (s.bookable && bookingClosed(s, now)) return '예매 종료';
   if (s.bookable) return s.remaining !== null ? `잔여 ${s.remaining}` : '예매 가능';
+  // [P] 오픈 전 회차는 서버가 bookable=false로 준다. 마감과 헷갈리지 않게 따로 표시한다
+  if (s.bookingOpensAt && now < seoulTime(s.bookingOpensAt)) return '오픈 예정';
+  // 공통 규칙 3: 남은 수량이 없어도 선점 중인 수량이 있으면 매진이 아니다
+  if (s.remaining === 0 && holding > 0 && !bookingClosed(s, now)) return `결제 진행 중 ${holding}매`;
   if (s.remaining === 0) return '매진';
   return '예매 마감';
 }
@@ -135,7 +153,7 @@ export const ScheduleTableRows: React.FC<{ data: EventScheduleData }> = ({ data 
           </td>
           <td className={`p-1.5 break-words ${s.cast ? 'text-stone-800' : 'text-stone-500'}`}>{s.cast || '-'}</td>
           <td className={`p-1.5 font-bold whitespace-nowrap ${s.bookable ? 'text-emerald-700' : 'text-stone-400'}`}>
-            {statusLabel(s)}
+            {statusLabel(s, Date.now(), entryHolding(data.entry, s.scheduleId))}
           </td>
         </tr>
       ))}
@@ -220,7 +238,8 @@ function SeatRoundList({ data, scheduleId, onScheduleChange, onBookSeat, signedI
                 const round = s.ticketingId !== null ? rounds.get(s.ticketingId) : undefined;
                 // [P][T] 이 회차의 예매 마감이 지났으면 남은 좌석과 상관없이 막는다
                 const closed = !scheduleOpen(s, now);
-                const label = closed && s.bookable ? '예매 종료' : seatRoundLabel(round, statusLabel(s, now));
+                const label = scheduleEnded(s, now) ? '종료'
+                  : closed && s.bookable ? '예매 종료' : seatRoundLabel(round, statusLabel(s, now));
                 const soldOut = !closed && round !== undefined && round.open && round.available === 0;
                 const ticketingId = s.ticketingId;
                 const disabled = closed || ticketingId === null || !signedIn;
@@ -365,7 +384,7 @@ function EntryScheduleSelect({ data, scheduleId, onScheduleChange, signedIn }: B
                     <span className="font-black block">
                       {s.roundNo}회 {s.startsAt.slice(11, 16)}
                     </span>
-                    <span className="text-[10.5px] opacity-80">{statusLabel(s, now)}</span>
+                    <span className="text-[10.5px] opacity-80">{statusLabel(s, now, entryHolding(data.entry, s.scheduleId))}</span>
                   </button>
                 );
               })}
@@ -386,16 +405,16 @@ function EntryScheduleSelect({ data, scheduleId, onScheduleChange, signedIn }: B
   );
 }
 
-/** 서버 만료 시각까지 남은 초 (공통 규칙 1: 서버가 준 만료 시각 기준) */
-function useSecondsLeft(expiresAt: string | null): number {
-  const [now, setNow] = useState(() => Date.now());
+/** 서버 만료 시각까지 남은 초 (공통 규칙 1: 서버가 준 만료 시각·서버 시각 기준. 브라우저 시계로는 받은 뒤 흐른 시간만 잰다) */
+function useSecondsLeft(expiresAt: string | null, serverNow: string, receivedAt: number): number {
+  const [, setTick] = useState(0);
   useEffect(() => {
     if (!expiresAt) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setTick(tick => tick + 1), 1000);
     return () => clearInterval(timer);
   }, [expiresAt]);
   if (!expiresAt) return 0;
-  return Math.max(0, Math.floor((new Date(expiresAt).getTime() - now) / 1000));
+  return serverSecondsLeft(expiresAt, serverNow, receivedAt);
 }
 
 /** 결제 결과(OrderPaymentStatus.displayStatus)별 안내. 확정은 확정 화면으로 바뀐다 */
@@ -416,9 +435,14 @@ function EntryPurchase({ types, needsSchedule, closed, signedIn, onChanged }: {
   const [typeId, setTypeId] = useState<number | null>(types[0]?.ticketTypeId ?? null);
   const [qty, setQty] = useState(1);
   const [hold, setHold] = useState<EntryHold | null>(null);
+  const [holdReceivedAt, setHoldReceivedAt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const secondsLeft = useSecondsLeft(hold?.status === 'HOLD' ? hold.expiresAt : null);
+  const secondsLeft = useSecondsLeft(hold?.status === 'HOLD' ? hold.expiresAt : null, hold?.serverNow ?? '', holdReceivedAt);
+  const receiveHold = (next: EntryHold) => {
+    setHoldReceivedAt(Date.now());
+    setHold(next);
+  };
   const type = types.find((t) => t.ticketTypeId === typeId) ?? types[0] ?? null;
   const max = type ? Math.max(1, Math.min(type.maxPerMember, type.remaining)) : 1;
 
@@ -510,7 +534,7 @@ function EntryPurchase({ types, needsSchedule, closed, signedIn, onChanged }: {
                 type="button"
                 disabled={busy || !hold.confirmable}
                 onClick={() => void run(async () => {
-                  setHold(await confirmEntryHold(hold.holdId));
+                  receiveHold(await confirmEntryHold(hold.holdId));
                   onChanged();
                 })}
                 className="py-2 rounded-lg bg-stone-900 text-white text-xs font-black cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
@@ -554,7 +578,7 @@ function EntryPurchase({ types, needsSchedule, closed, signedIn, onChanged }: {
           </div>
           <div className="text-stone-500 flex items-center gap-1">
             <Clock className="w-3 h-3" />
-            남은 수량 {type.remaining}매 · 1인 최대 {type.maxPerMember}매
+            남은 수량 {type.remaining}매{type.holding > 0 && type.remaining === 0 ? ` · 결제 진행 중 ${type.holding}매` : ''} · 1인 최대 {type.maxPerMember}매
           </div>
         </div>
         <div className="flex items-center gap-1.5" role="group" aria-label="매수">
@@ -572,12 +596,17 @@ function EntryPurchase({ types, needsSchedule, closed, signedIn, onChanged }: {
       <button
         type="button"
         disabled={busy || closed || !signedIn || type.state !== 'ON_SALE'}
-        onClick={() => void run(async () => setHold(await holdEntryTicket(type.ticketTypeId, qty)))}
+        onClick={() => void run(async () => {
+          receiveHold(await holdEntryTicket(type.ticketTypeId, qty));
+          onChanged(); // 회차의 잔여 수량을 다시 읽는다 (선점한 만큼 줄어든다)
+        })}
         className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 border-2 border-stone-900 text-stone-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:bg-stone-200 disabled:border-stone-300 disabled:text-stone-400 disabled:cursor-not-allowed"
       >
         {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Ticket className="w-3.5 h-3.5" />}
         {closed ? '예매 종료'
-          : type.state === 'SOLD_OUT' ? '매진' : type.state === 'NOT_OPEN' ? '판매 예정'
+          : type.state === 'SOLD_OUT' ? '매진'
+          : type.state === 'PAYMENT_PENDING' ? `결제 진행 중 ${type.holding}매`
+          : type.state === 'NOT_OPEN' ? '판매 예정'
           : type.state !== 'ON_SALE' ? '판매 종료'
           : !signedIn ? '로그인 후 예매할 수 있어요'
           : `${qty}매 예매하기 · ${won(type.price * qty)}`}

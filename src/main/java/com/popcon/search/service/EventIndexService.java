@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 /**
  * [S] MySQL event → Elasticsearch events 색인 동기화.
@@ -44,6 +45,8 @@ public class EventIndexService {
     static final int RETRY_BATCH_SIZE = 50;
     /** 변경분 조회를 이만큼 겹쳐서 한다 (늦게 커밋된 트랜잭션·서버 시계 차이 대비). 다시 넣어도 결과는 같다 */
     static final int DELTA_OVERLAP_SECONDS = 60;
+    /** 다른 서버가 남긴 전체 색인 완료 표시를 이 간격으로만 엔진에 다시 묻는다 (검색마다 묻지 않게) */
+    static final long SHARED_READY_CHECK_MILLIS = 30_000;
     static final String ACTION_UPSERT = "UPSERT";
     static final String ACTION_DELETE = "DELETE";
     private static final int ERROR_MAX_LENGTH = 500;
@@ -54,8 +57,12 @@ public class EventIndexService {
     private final boolean enabled;
     private final Clock clock;
 
-    private final AtomicBoolean ready = new AtomicBoolean(false);
-    /** 다음 변경분 색인의 시작점 (event.updated_at 기준). 전체 색인 전에는 null */
+    /** 이 서버가 전체 색인을 끝냈고 그 뒤 엔진 오류가 없었으면 true. false면 락을 잡았을 때 전체 색인부터 한다 */
+    private final AtomicBoolean syncedHere = new AtomicBoolean(false);
+    /** 마지막으로 확인한 공유 표시 (색인을 어느 서버가 했든) */
+    private volatile boolean sharedReady;
+    private volatile long nextSharedCheckAt;
+    /** 다음 변경분 색인의 시작점 (event.updated_at 기준). 이 서버가 전체 색인을 하기 전에는 null */
     private volatile LocalDateTime watermark;
 
     @Autowired
@@ -78,18 +85,57 @@ public class EventIndexService {
         return enabled;
     }
 
-    /** 전체 색인이 한 번이라도 끝났으면 true. 그 전에는 검색을 MySQL로 한다 */
+    /**
+     * 검색을 엔진으로 해도 되면 true. 색인 락을 잡지 못하는 서버도 다른 서버가 끝낸 전체 색인을 쓰도록
+     * 색인에 남은 완료 표시를 본다. 그 전이거나 엔진이 응답하지 않으면 검색을 MySQL로 한다
+     */
     public boolean isReady() {
-        return enabled && ready.get();
+        if (!enabled) return false;
+        if (syncedHere.get()) return true;
+        long now = clock.millis();
+        if (now >= nextSharedCheckAt) {
+            // 엔진이 느릴 때 동시에 들어온 검색이 모두 엔진을 부르지 않게 먼저 다음 확인 시각을 옮긴다
+            nextSharedCheckAt = now + SHARED_READY_CHECK_MILLIS;
+            try {
+                sharedReady = engine.isFullSynced();
+            } catch (SearchEngineException e) {
+                sharedReady = false;
+                log.debug("[S] 전체 색인 완료 표시를 확인하지 못했습니다: {}", e.getMessage());
+            }
+        }
+        return sharedReady;
     }
 
-    /** 엔진이 응답하지 않으면 검색 쪽에서 알려 준다. 다음 전체 색인이 성공하면 다시 켜진다 */
+    /** 이 서버가 변경분 색인을 이어 갈 시작점이 없으면 true. 스케줄러는 이때 전체 색인부터 한다 */
+    public boolean needsFullSync() {
+        return !syncedHere.get();
+    }
+
+    /**
+     * 엔진이 응답하지 않으면 스케줄러가 알려 준다. 이 서버는 다음에 락을 잡으면 전체 색인부터 하고,
+     * 그 전에는 공유 표시를 다시 확인해 엔진이 응답하면 바로 검색에 쓴다
+     */
     public void markNotReady() {
-        ready.set(false);
+        syncedHere.set(false);
+        sharedReady = false;
+        nextSharedCheckAt = 0;
     }
 
-    /** @return 색인한 행사 수 */
-    public synchronized int fullSync() {
+    /** 락 없이 전체 색인 (테스트·단일 서버용). @return 색인한 행사 수 */
+    public int fullSync() {
+        return fullSync(() -> true);
+    }
+
+    /**
+     * 전체 색인. 서버 여러 대의 전체 색인이 겹치면 늦게 시작한 쪽의 정리(deleteNotSyncedSince)가
+     * 먼저 시작한 쪽이 옛 stamp로 덮어쓴 문서를 지운다. 그래서 묶음을 쓰기 전과 정리 전마다 keepLock으로 락을 늘리고,
+     * 락을 잃었으면(false) 더 쓰지도 지우지도 않고 멈춘다. 이 서버는 다음 차례에 전체 색인을 처음부터 다시 한다.
+     *
+     * @param keepLock 락을 늘리고 아직 이 서버 것인지 돌려준다 (SchedulerLock.Lease#renew)
+     * @return 색인한 행사 수
+     * @throws FullSyncAbortedException 도중에 락을 잃었을 때
+     */
+    public synchronized int fullSync(BooleanSupplier keepLock) {
         if (!enabled) return 0;
         LocalDateTime startedAt = LocalDateTime.now(clock);
         long stamp = clock.millis();
@@ -99,18 +145,22 @@ public class EventIndexService {
         while (true) {
             List<EventIndexRow> rows = eventMapper.findVisibleIndexRows(afterId, BATCH_SIZE);
             if (rows.isEmpty()) break;
-            engine.upsert(toDocuments(rows, stamp));
+            List<EventSearchDocument> documents = toDocuments(rows, stamp);
+            requireLock(keepLock);
+            engine.upsert(documents);
             count += rows.size();
             afterId = rows.get(rows.size() - 1).eventId();
             if (rows.size() < BATCH_SIZE) break;
         }
+        requireLock(keepLock);
         engine.deleteNotSyncedSince(stamp);
+        engine.markFullSynced(stamp);
         watermark = startedAt.minusSeconds(DELTA_OVERLAP_SECONDS);
-        ready.set(true);
+        syncedHere.set(true);
         return count;
     }
 
-    /** @return 반영한 행사 수. 전체 색인 전이면 0 (스케줄러가 전체 색인부터 한다) */
+    /** @return 반영한 행사 수. 이 서버가 전체 색인을 하기 전이면 0 (스케줄러가 전체 색인부터 한다) */
     public synchronized int deltaSync() {
         LocalDateTime since = watermark;
         if (!enabled || since == null) return 0;
@@ -180,6 +230,19 @@ public class EventIndexService {
             }
         }
         return done;
+    }
+
+    private static void requireLock(BooleanSupplier keepLock) {
+        if (!keepLock.getAsBoolean()) {
+            throw new FullSyncAbortedException();
+        }
+    }
+
+    /** 전체 색인 도중 색인 락을 잃었다. 겹친 다른 서버의 문서를 지우지 않으려고 멈춘다 */
+    public static class FullSyncAbortedException extends RuntimeException {
+        FullSyncAbortedException() {
+            super("색인 락을 잃어 전체 색인을 멈췄습니다");
+        }
     }
 
     private void apply(List<EventIndexRow> rows, long stamp) {

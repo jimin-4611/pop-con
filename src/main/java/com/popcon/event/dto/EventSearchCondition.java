@@ -24,6 +24,8 @@ public class EventSearchCondition extends PageRequest {
     private Integer maxPrice;
     /** 지역 코드가 없는 지역: 장소 주소에 들어 있는 지역 이름 */
     private String addressKeyword;
+    /** 소개 태그(event_tag)에 들어 있는 말. 앞의 #은 뗀다 */
+    private String tag;
 
     /** 서버 날짜. 종료된 행사 제외용 */
     private LocalDate today;
@@ -53,6 +55,11 @@ public class EventSearchCondition extends PageRequest {
     public String getAddressKeyword() { return addressKeyword; }
     public void setAddressKeyword(String addressKeyword) {
         this.addressKeyword = (addressKeyword == null || addressKeyword.isBlank()) ? null : addressKeyword.trim();
+    }
+    public String getTag() { return tag; }
+    public void setTag(String tag) {
+        String value = tag == null ? "" : tag.strip().replaceFirst("^#+", "").strip();
+        this.tag = value.isEmpty() ? null : value;
     }
     public LocalDate getToday() { return today; }
     public void setToday(LocalDate today) { this.today = today; }

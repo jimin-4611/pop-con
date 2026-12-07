@@ -29,14 +29,31 @@
           AND <include refid="com.popcon.event.mapper.EventMapper.visibleOrEndedCondition"/>
     </select>
 
+    <!-- 새로 찜했을 때만 1. ON DUPLICATE KEY UPDATE는 드라이버 설정(CLIENT_FOUND_ROWS)에 따라 이미 있을 때도 1을 돌려줘
+         찜 수를 올릴지 가를 수 없다. 동시에 두 번 넣으면 한쪽은 DuplicateKeyException (WishlistService가 0으로 본다) -->
     <insert id="insert">
         INSERT INTO wishlist (member_id, event_id)
-        VALUES (#{memberId}, #{eventId})
-        ON DUPLICATE KEY UPDATE created_at = wishlist.created_at
+        SELECT #{memberId}, #{eventId}
+          FROM DUAL
+         WHERE NOT EXISTS (SELECT 1 FROM wishlist WHERE member_id = #{memberId} AND event_id = #{eventId})
     </insert>
 
     <delete id="deleteById">
         DELETE FROM wishlist WHERE member_id = #{memberId} AND event_id = #{eventId}
     </delete>
+
+    <!-- updated_at = updated_at: 찜 수만 바뀐 것은 내용 변경이 아니다 (검색 색인 변경분이 updated_at 기준. EventMapper.addViewCount 참고) -->
+    <update id="increaseWishCount">
+        UPDATE event
+           SET wish_count = wish_count + 1, updated_at = updated_at
+         WHERE event_id = #{eventId}
+    </update>
+
+    <update id="decreaseWishCount">
+        UPDATE event
+           SET wish_count = wish_count - 1, updated_at = updated_at
+         WHERE event_id = #{eventId}
+           AND wish_count &gt; 0
+    </update>
 
 </mapper>

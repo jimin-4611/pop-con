@@ -37,7 +37,7 @@ import static org.mockito.Mockito.when;
 class AssistantServiceTest {
 
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
-    private static final SearchIntent NO_SEARCH = new SearchIntent("", "", "", "", "", "", "", -1, "POPULAR", "");
+    private static final SearchIntent NO_SEARCH = new SearchIntent("", "", "", "", "", "", "", "", -1, "POPULAR", "");
 
     private AssistantModel model;
     private EventAiSearchService searchService;
@@ -96,7 +96,7 @@ class AssistantServiceTest {
 
     @Test
     void 행사_찾기_질문은_모델이_푼_조건으로_찾는다() {
-        SearchIntent intent = new SearchIntent("POPUP", "", "", "", "부산", "", "", -1, "POPULAR", "부산 팝업");
+        SearchIntent intent = new SearchIntent("POPUP", "", "", "", "", "부산", "", "", -1, "POPULAR", "부산 팝업");
         modelReplies(new AssistantReply("SEARCH", "", List.of(), intent));
 
         AssistantService.Answer answer = service.ask(null, "ip", "부산 팝업", List.of(), 1, 12);

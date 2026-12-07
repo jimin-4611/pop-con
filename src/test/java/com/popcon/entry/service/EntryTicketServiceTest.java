@@ -261,6 +261,38 @@ class EntryTicketServiceTest {
         assertThat(service.expire(902L, TYPE, 2)).isTrue();
     }
 
+    /** 공통 규칙 3: 남은 수량이 0이어도 선점 중인 수량이 있으면 매진이 아니라 결제 진행 중 */
+    @Test
+    void 선점만_남은_권종은_매진이_아니라_결제_진행_중이다() {
+        assertThat(EntryTicketService.state("ON_SALE", 0, 3, null, null, null, NOW))
+                .isEqualTo(EntryTicketService.SaleState.PAYMENT_PENDING);
+        assertThat(EntryTicketService.state("ON_SALE", 0, 0, null, null, null, NOW))
+                .isEqualTo(EntryTicketService.SaleState.SOLD_OUT);
+        assertThat(EntryTicketService.state("ON_SALE", 2, 3, null, null, null, NOW))
+                .isEqualTo(EntryTicketService.SaleState.ON_SALE);
+        // 판매가 끝났으면 선점이 남아 있어도 판매 종료
+        assertThat(EntryTicketService.state("ON_SALE", 0, 3, null, NOW, null, NOW))
+                .isEqualTo(EntryTicketService.SaleState.CLOSED);
+    }
+
+    /** 확정·취소된 구매는 선점 해제(DELETE)로 풀 수 없다. 이미 풀린 선점은 같은 요청을 다시 보내도 그대로 성공 */
+    @Test
+    void 확정되거나_취소된_구매는_선택_취소하면_409이고_풀린_선점은_그대로_성공한다() {
+        when(mapper.findHold(900L)).thenReturn(hold("CONFIRMED", 15000));
+        when(mapper.lockHold(900L)).thenReturn(hold("CONFIRMED", 15000));
+        assertThatThrownBy(() -> service.release(MEMBER, 900L))
+                .isInstanceOfSatisfying(EntryException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+
+        when(mapper.lockHold(900L)).thenReturn(hold("CANCELLED", 15000));
+        assertThatThrownBy(() -> service.release(MEMBER, 900L))
+                .isInstanceOfSatisfying(EntryException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+
+        when(mapper.lockHold(900L)).thenReturn(hold("RELEASED", 15000));
+        service.release(MEMBER, 900L); // releaseHold가 0건이면 수량을 건드리지 않는다
+
+        verify(mapper, never()).decreaseHeld(anyLong(), anyInt());
+    }
+
     @Test
     void 판매_상태_판정() {
         assertThat(EntryTicketService.state("ON_SALE", 3, NOW.minusDays(1), NOW.plusDays(1), "SCHEDULED", NOW))

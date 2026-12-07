@@ -2,8 +2,12 @@ package com.popcon.event.service;
 
 import com.popcon.common.constant.Policy;
 import com.popcon.event.mapper.EventExtrasMapper;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.bind.annotation.ResponseStatus;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -36,7 +40,10 @@ public class EventExtrasWriter {
         return trimmed;
     }
 
-    /** 태그: 앞의 #과 공백을 지우고, 빈 값·중복(대소문자 무시)을 빼고, 개수·길이를 검사한다. 입력 순서를 지킨다 */
+    /**
+     * 태그: 앞의 #과 공백을 지우고, 빈 값·중복을 빼고, 개수·길이를 검사한다. 입력 순서를 지키고 먼저 나온 표기를 남긴다.
+     * 중복은 {@link #tagKey}로 판단한다
+     */
     public static List<String> validTags(List<String> tags) {
         if (tags == null) return List.of();
         Set<String> seen = new LinkedHashSet<>();
@@ -48,12 +55,23 @@ public class EventExtrasWriter {
             if (tag.length() > Policy.EVENT_TAG_MAX_LENGTH) {
                 throw new IllegalArgumentException("태그는 " + Policy.EVENT_TAG_MAX_LENGTH + "자까지 쓸 수 있어요: " + tag);
             }
-            if (seen.add(tag.toLowerCase(Locale.ROOT))) result.add(tag);
+            if (seen.add(tagKey(tag))) result.add(tag);
         }
         if (result.size() > Policy.EVENT_MAX_TAGS) {
             throw new IllegalArgumentException("태그는 " + Policy.EVENT_MAX_TAGS + "개까지 넣을 수 있어요.");
         }
         return List.copyOf(result);
+    }
+
+    /**
+     * 태그 중복 판단용 키. event_tag PK 정렬 규칙(utf8mb4_0900_ai_ci)은 대소문자뿐 아니라 악센트(cafe/café)와
+     * 전각·반각(ＡＢＣ/ABC)도 같은 값으로 보므로, NFKC로 전각·호환 문자를 펴고 결합 부호를 지운 뒤 소문자로 맞춘다.
+     * 한글 음절은 NFD로 풀어도 자모(결합 부호 아님)만 남아 지워지지 않는다
+     */
+    static String tagKey(String tag) {
+        String compatible = Normalizer.normalize(tag, Normalizer.Form.NFKC);
+        String withoutMarks = Normalizer.normalize(compatible, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+        return withoutMarks.toLowerCase(Locale.ROOT);
     }
 
     /** 회차 출연진: 앞뒤 공백을 지우고 비면 null */
@@ -70,7 +88,24 @@ public class EventExtrasWriter {
     public void saveEventExtras(long eventId, String notice, List<String> tags) {
         mapper.updateNotice(eventId, notice);
         mapper.deleteTags(eventId);
-        if (!tags.isEmpty()) mapper.insertTags(eventId, tags);
+        if (tags.isEmpty()) return;
+        try {
+            mapper.insertTags(eventId, tags);
+        } catch (DuplicateKeyException e) {
+            // tagKey가 정렬 규칙의 모든 동치(예: ß/ss)를 따라가지는 못한다. 남은 경우도 서버 오류가 아니라 입력 오류로 돌려준다
+            throw new DuplicateTagException();
+        }
+    }
+
+    /**
+     * 같은 태그로 취급되는 값이 둘 이상이다. IllegalArgumentException 처리기가 있는 컨트롤러는 그 처리기로,
+     * 없는 컨트롤러는 @ResponseStatus로 400이 된다
+     */
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public static class DuplicateTagException extends IllegalArgumentException {
+        DuplicateTagException() {
+            super("같은 태그로 취급되는 값이 있어요. 겹치는 태그를 하나만 남겨 주세요.");
+        }
     }
 
     /** 회차 번호별 출연진을 넣는다. 회차 행(event_schedule)을 넣은 뒤에 부른다 */

@@ -12,6 +12,7 @@ import com.popcon.search.repository.EventSearchEngine.SearchEngineException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -30,6 +31,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -76,8 +78,111 @@ class EventIndexServiceTest {
         EventSearchDocument last = docs.getAllValues().get(1).get(0);
         assertThat(last.tags()).containsExactly("뮤지컬");
         assertThat(last.categoryLabel()).isEqualTo("공연");
-        verify(engine).deleteNotSyncedSince(CLOCK.millis());
+        InOrder order = inOrder(engine);
+        order.verify(engine).deleteNotSyncedSince(CLOCK.millis());
+        order.verify(engine).markFullSynced(CLOCK.millis());
         assertThat(service.isReady()).isTrue();
+        assertThat(service.needsFullSync()).isFalse();
+    }
+
+    @Test
+    void 전체_색인_도중_락을_잃으면_더_쓰지도_지우지도_않고_멈춘다() {
+        // ES-7: 락이 풀려 다른 서버가 전체 색인을 시작했으면, 옛 stamp로 덮어쓰거나 그 서버의 문서를 지우면 안 된다
+        List<EventIndexRow> firstBatch = LongStream.rangeClosed(1, EventIndexService.BATCH_SIZE)
+                .mapToObj(id -> row(id, true)).toList();
+        when(eventMapper.findVisibleIndexRows(0L, EventIndexService.BATCH_SIZE)).thenReturn(firstBatch);
+        when(eventMapper.findVisibleIndexRows(EventIndexService.BATCH_SIZE, EventIndexService.BATCH_SIZE))
+                .thenReturn(List.of(row(9999L, true)));
+        java.util.Iterator<Boolean> lease = List.of(true, false).iterator();
+
+        assertThatThrownBy(() -> service.fullSync(lease::next))
+                .isInstanceOf(EventIndexService.FullSyncAbortedException.class);
+
+        verify(engine, times(1)).upsert(anyList());
+        verify(engine, never()).deleteNotSyncedSince(anyLong());
+        verify(engine, never()).markFullSynced(anyLong());
+        assertThat(service.needsFullSync()).isTrue();
+    }
+
+    @Test
+    void 정리_직전에_락을_잃어도_문서를_지우지_않는다() {
+        when(eventMapper.findVisibleIndexRows(0L, EventIndexService.BATCH_SIZE)).thenReturn(List.of(row(1L, true)));
+        java.util.Iterator<Boolean> lease = List.of(true, false).iterator();
+
+        assertThatThrownBy(() -> service.fullSync(lease::next))
+                .isInstanceOf(EventIndexService.FullSyncAbortedException.class);
+
+        verify(engine).upsert(anyList());
+        verify(engine, never()).deleteNotSyncedSince(anyLong());
+        assertThat(service.isReady()).isFalse();
+    }
+
+    @Test
+    void 다른_서버가_전체_색인을_끝냈으면_색인하지_않은_서버도_검색에_엔진을_쓴다() {
+        when(engine.isFullSynced()).thenReturn(true);
+
+        assertThat(service.isReady()).isTrue();
+
+        // 변경분 시작점은 없으므로 락을 잡으면 전체 색인부터 하고, 그 전에 변경분 색인은 하지 않는다
+        assertThat(service.needsFullSync()).isTrue();
+        assertThat(service.deltaSync()).isZero();
+        verify(eventMapper, never()).findChangedIndexRows(any(), anyLong(), anyInt());
+        verify(engine, never()).ensureIndex();
+    }
+
+    @Test
+    void 공유_표시가_없으면_검색은_MySQL이고_정해진_간격마다만_다시_확인한다() {
+        EventSearchServiceTest.MutableClock clock = new EventSearchServiceTest.MutableClock(CLOCK.instant());
+        EventIndexService node = new EventIndexService(eventMapper, retryMapper, engine, true, clock);
+        when(engine.isFullSynced()).thenReturn(false);
+
+        assertThat(node.isReady()).isFalse();
+        assertThat(node.isReady()).isFalse();
+        verify(engine, times(1)).isFullSynced();
+
+        // 다른 서버가 전체 색인을 끝냈다. 다음 확인 시각이 되어야 알아챈다
+        when(engine.isFullSynced()).thenReturn(true);
+        clock.advanceSeconds(EventIndexService.SHARED_READY_CHECK_MILLIS / 1000 - 1);
+        assertThat(node.isReady()).isFalse();
+        clock.advanceSeconds(1);
+        assertThat(node.isReady()).isTrue();
+        verify(engine, times(2)).isFullSynced();
+    }
+
+    @Test
+    void 공유_표시를_확인하다_엔진이_실패하면_MySQL로_하고_엔진이_응답하면_돌아온다() {
+        EventSearchServiceTest.MutableClock clock = new EventSearchServiceTest.MutableClock(CLOCK.instant());
+        EventIndexService node = new EventIndexService(eventMapper, retryMapper, engine, true, clock);
+        when(engine.isFullSynced()).thenThrow(new SearchEngineException("connection refused", null))
+                .thenReturn(true);
+
+        assertThat(node.isReady()).isFalse();
+        clock.advanceSeconds(EventIndexService.SHARED_READY_CHECK_MILLIS / 1000);
+        assertThat(node.isReady()).isTrue();
+    }
+
+    @Test
+    void 엔진이_멈췄다고_알려지면_전체_색인을_다시_하고_그_전에는_공유_표시를_바로_다시_본다() {
+        when(eventMapper.findVisibleIndexRows(anyLong(), anyInt())).thenReturn(List.of());
+        service.fullSync();
+        verify(engine, never()).isFullSynced();
+
+        service.markNotReady();
+        when(engine.isFullSynced()).thenThrow(new SearchEngineException("down", null));
+
+        assertThat(service.needsFullSync()).isTrue();
+        assertThat(service.isReady()).isFalse();
+        verify(engine).isFullSynced();
+    }
+
+    @Test
+    void 완료_표시를_남기지_못하면_전체_색인은_실패다() {
+        when(eventMapper.findVisibleIndexRows(anyLong(), anyInt())).thenReturn(List.of());
+        doThrow(new SearchEngineException("down", null)).when(engine).markFullSynced(anyLong());
+
+        assertThatThrownBy(service::fullSync).isInstanceOf(SearchEngineException.class);
+        assertThat(service.needsFullSync()).isTrue();
+        assertThat(service.deltaSync()).isZero();
     }
 
     @Test

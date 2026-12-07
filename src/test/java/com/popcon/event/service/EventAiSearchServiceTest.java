@@ -59,7 +59,7 @@ class EventAiSearchServiceTest {
         when(regionMapper.findSigunguCodeByName("11", "성동구")).thenReturn("11200");
 
         EventAiSearchService.Result result = service.search(new SearchIntent(
-                "EXHIBITION", "", "11", "성동구", "", "2026-11-28", "2026-11-29", 0, "POPULAR", "이번 주말 성동구 무료 전시"),
+                "EXHIBITION", "", "", "11", "성동구", "", "2026-11-28", "2026-11-29", 0, "POPULAR", "이번 주말 성동구 무료 전시"),
                 "이번 주말 성수 무료 전시", 1, 12);
 
         EventSearchCondition c = result.condition();
@@ -78,7 +78,7 @@ class EventAiSearchServiceTest {
     @Test
     void 목록에_없거나_형식이_틀린_값은_버린다() {
         EventSearchCondition c = service.search(new SearchIntent(
-                "DROP TABLE", "지브리", "99", "성동구", "", "내일", "2020-01-01", -1, "RANDOM", "요약"),
+                "DROP TABLE", "지브리", "", "99", "성동구", "", "내일", "2020-01-01", -1, "RANDOM", "요약"),
                 "지브리", 1, 12).condition();
 
         assertThat(c.getCategory()).isNull();
@@ -94,7 +94,7 @@ class EventAiSearchServiceTest {
 
     @Test
     void 시도_조건이_없으면_시도_목록을_읽지_않는다() {
-        service.search(new SearchIntent("POPUP", "", "", "", "", "", "", -1, "POPULAR", "팝업"), "팝업", 1, 12);
+        service.search(new SearchIntent("POPUP", "", "", "", "", "", "", "", -1, "POPULAR", "팝업"), "팝업", 1, 12);
 
         verify(regionMapper, never()).findSidoWithEventCount(any());
     }
@@ -107,7 +107,7 @@ class EventAiSearchServiceTest {
         }).when(eventService).search(any());
 
         EventAiSearchService.Result result = service.search(new SearchIntent(
-                "POPUP", "", "", "", "", "", "", 0, "POPULAR", "무료 팝업"), "무료 팝업", 1, 12);
+                "POPUP", "", "", "", "", "", "", "", 0, "POPULAR", "무료 팝업"), "무료 팝업", 1, 12);
 
         assertThat(result.page().getTotalCount()).isEqualTo(5);
         assertThat(result.notice()).isNotNull();
@@ -117,7 +117,7 @@ class EventAiSearchServiceTest {
     @Test
     void 지역_코드가_없는_지역은_장소_주소로_찾는다() {
         EventAiSearchService.Result result = service.search(new SearchIntent(
-                "POPUP", "", "", "", "부산", "", "", -1, "POPULAR", "부산 팝업"), "부산 팝업", 1, 12);
+                "POPUP", "", "", "", "", "부산", "", "", -1, "POPULAR", "부산 팝업"), "부산 팝업", 1, 12);
 
         assertThat(result.condition().getSidoCode()).isNull();
         assertThat(result.condition().getAddressKeyword()).isEqualTo("부산");
@@ -131,10 +131,49 @@ class EventAiSearchServiceTest {
         when(regionMapper.findSigunguCodeByName("11", "도봉구")).thenReturn(null);
 
         EventSearchCondition c = service.search(new SearchIntent(
-                "", "", "11", "도봉구", "", "", "", -1, "POPULAR", "도봉구 행사"), "도봉구 행사", 1, 12).condition();
+                "", "", "", "11", "도봉구", "", "", "", -1, "POPULAR", "도봉구 행사"), "도봉구 행사", 1, 12).condition();
 
         assertThat(c.getSidoCode()).isEqualTo("11");
         assertThat(c.getSigunguCode()).isNull();
         assertThat(c.getAddressKeyword()).isEqualTo("도봉구");
+    }
+
+    @Test
+    void 태그_조건은_샵을_떼고_검색_조건과_화면_조건에_들어간다() {
+        EventAiSearchService.Result result = service.search(new SearchIntent(
+                "POPUP", "", "#데이트", "", "", "", "", "", -1, "POPULAR", "데이트 팝업"), "데이트하기 좋은 팝업", 1, 12);
+
+        assertThat(result.condition().getTag()).isEqualTo("데이트");
+        assertThat(result.condition().getKeyword()).isNull();
+        assertThat(result.filters().tag()).isEqualTo("데이트");
+        assertThat(result.notice()).isNull();
+    }
+
+    @Test
+    void 태그_때문에_0건이면_태그를_빼고_다시_찾고_알린다() {
+        doAnswer(call -> {
+            EventSearchCondition c = call.getArgument(0, EventSearchCondition.class);
+            return new PageResponse<>(List.of(), c.getTag() == null ? 7 : 0, c);
+        }).when(eventService).search(any());
+
+        EventAiSearchService.Result result = service.search(new SearchIntent(
+                "POPUP", "", "데이트", "", "", "", "", "", -1, "POPULAR", "데이트 팝업"), "데이트 팝업", 1, 12);
+
+        assertThat(result.page().getTotalCount()).isEqualTo(7);
+        assertThat(result.notice()).contains("#데이트");
+        assertThat(result.filters().tag()).isNull();
+    }
+
+    @Test
+    void 태그를_빼도_0건이면_태그_조건을_그대로_둔다() {
+        doAnswer(call -> new PageResponse<>(List.of(), 0, call.getArgument(0, EventSearchCondition.class)))
+                .when(eventService).search(any());
+
+        EventAiSearchService.Result result = service.search(new SearchIntent(
+                "POPUP", "", "데이트", "", "", "", "", "", -1, "POPULAR", "데이트 팝업"), "데이트 팝업", 1, 12);
+
+        assertThat(result.condition().getTag()).isEqualTo("데이트");
+        assertThat(result.filters().tag()).isEqualTo("데이트");
+        assertThat(result.notice()).isNull();
     }
 }

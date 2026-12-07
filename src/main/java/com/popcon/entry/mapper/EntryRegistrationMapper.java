@@ -21,6 +21,9 @@ public interface EntryRegistrationMapper {
     /** 정상 관계자 계정인지 (유형 무관) */
     boolean isActivePartner(@Param("memberId") long memberId);
 
+    /** [A-02] 정지된 회원인지 (막힌 이유를 알려 주려고) */
+    boolean isSuspended(@Param("memberId") long memberId);
+
     int insertVenue(NewVenue venue);
 
     int insertEvent(NewEntryEvent event);

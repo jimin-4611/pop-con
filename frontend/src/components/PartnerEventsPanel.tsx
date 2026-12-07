@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, Pencil, Plus, RefreshCw } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, Eye, Pencil, Plus, RefreshCw } from 'lucide-react';
 import type { Page } from '../api/admin';
 import { EventStatus, PartnerEvent, fetchPartnerEvents } from '../api/entryTickets';
 
@@ -98,8 +98,8 @@ export function PartnerEventsPanel({ onOpenRegistration, onOpenEvent, onEditTick
                 <div className="text-sm font-black text-stone-900 break-words">{ev.title}</div>
                 <div className="text-[11px] text-stone-500 font-mono">
                   {ev.startDate.replaceAll('-', '.')} ~ {ev.endDate.replaceAll('-', '.')}
-                  {ev.saleType === 'ENTRY' && ev.totalQty !== null && (
-                    <span className="font-sans"> · 회차 {ev.scheduleCount}개 · 판매 {ev.soldQty ?? 0}/{ev.totalQty}매</span>
+                  {(ev.saleType === 'ENTRY' || ev.saleType === 'SEAT') && ev.totalQty !== null && (
+                    <span className="font-sans"> · 회차 {ev.scheduleCount}개 · 판매 {ev.soldQty ?? 0}/{ev.totalQty}{ev.saleType === 'SEAT' ? '석' : '매'}</span>
                   )}
                 </div>
                 {ev.status === 'REJECTED' && ev.rejectReason && (
@@ -113,12 +113,18 @@ export function PartnerEventsPanel({ onOpenRegistration, onOpenEvent, onEditTick
                       <ExternalLink className="w-3 h-3" /> 상세 보기
                     </button>
                   )}
-                  {editId !== null && onEditTicketing && (
+                  {editId !== null && onEditTicketing && (ev.editable === false ? (
+                    // [P-03] 판매 흔적이 있어 고칠 수 없으면 같은 화면을 읽기 전용으로 연다
+                    <button type="button" onClick={() => onEditTicketing(editId)} aria-label={`${ev.title} 보기`}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-md border border-stone-300 text-[11px] font-bold hover:bg-stone-100 cursor-pointer">
+                      <Eye className="w-3 h-3" /> 보기
+                    </button>
+                  ) : (
                     <button type="button" onClick={() => onEditTicketing(editId)} aria-label={`${ev.title} 수정`}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-md border-2 border-stone-900 bg-amber-300 hover:bg-amber-200 text-[11px] font-black cursor-pointer">
                       <Pencil className="w-3 h-3" /> 수정
                     </button>
-                  )}
+                  ))}
                   {ev.status === 'REJECTED' && editId === null && (
                     <button type="button" onClick={onOpenRegistration}
                       className="px-2.5 py-1 rounded-md border border-stone-300 text-[11px] font-bold hover:bg-stone-100 cursor-pointer">

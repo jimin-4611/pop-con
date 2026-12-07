@@ -6,6 +6,7 @@ import com.popcon.entry.dto.EntryRows.EntryReviewRow;
 import com.popcon.entry.service.EntryReviewService;
 import com.popcon.member.security.LoginMember;
 import com.popcon.member.service.AdminActionException;
+import com.popcon.ticketing.controller.TicketingReviewController;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.Map;
 
@@ -59,6 +61,12 @@ public class AdminEntryReviewController {
     @ExceptionHandler(AdminActionException.class)
     public ResponseEntity<Map<String, String>> handle(AdminActionException error) {
         return ResponseEntity.status(error.getStatus()).body(Map.of("message", error.getMessage()));
+    }
+
+    /** [A] 목록 필터에 없는 심사 상태 (?status=FOO). 지정석 심사 목록과 같은 응답 */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, String>> invalidFilter() {
+        return ResponseEntity.badRequest().body(Map.of("message", TicketingReviewController.INVALID_STATUS_MESSAGE));
     }
 
     private static Long adminId(LoginMember admin) {

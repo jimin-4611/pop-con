@@ -53,18 +53,38 @@
          LIMIT 1
     </select>
 
-    <select id="countConfirmedBookings" resultType="long">
+    <!-- [C] 확정 예매 중 그 회차(공연)가 이미 끝난 것. "관람한 뒤 또는 행사가 끝난 뒤" 규칙의 관람 쪽.
+         지정석은 회차 종료(event_schedule) → 티켓팅 공연 종료(show_ends_at), 입장권은 권종 회차 종료 시각.
+         시각이 없으면 행사 종료일 다음 날 0시로 본다 (티켓북 showEndsAt과 같은 기준) -->
+    <select id="countEndedBookings" resultType="long">
         SELECT (SELECT COUNT(*)
-                  FROM ticket
-                 WHERE member_id = #{memberId}
-                   AND event_id IN <include refid="eventAndRounds"/>
-                   AND status IN ('ISSUED', 'TRANSFERRING', 'USED'))
+                  FROM ticket tk
+                  JOIN event e ON e.event_id = tk.event_id
+                  LEFT JOIN ticketing tg ON tg.event_id = tk.event_id
+                  LEFT JOIN event_schedule s ON s.ticketing_id = tg.ticketing_id
+                 WHERE tk.member_id = #{memberId}
+                   AND tk.event_id IN <include refid="eventAndRounds"/>
+                   AND tk.status IN ('ISSUED', 'TRANSFERRING', 'USED')
+                   AND COALESCE(s.ends_at, tg.show_ends_at, TIMESTAMP(DATE_ADD(e.end_date, INTERVAL 1 DAY)))
+                       &lt;= #{now})
              + (SELECT COUNT(*)
                   FROM entry_hold h
                   JOIN entry_ticket_type t ON t.ticket_type_id = h.ticket_type_id
+                  JOIN event e ON e.event_id = t.event_id
+                  LEFT JOIN event_schedule s ON s.schedule_id = t.schedule_id
                  WHERE h.member_id = #{memberId}
                    AND t.event_id = #{eventId}
-                   AND h.status = 'CONFIRMED')
+                   AND h.status = 'CONFIRMED'
+                   AND COALESCE(s.ends_at, TIMESTAMP(DATE_ADD(e.end_date, INTERVAL 1 DAY))) &lt;= #{now})
+    </select>
+
+    <!-- 응답용 한 줄 (작성자 닉네임·관람 인증·작성 시각은 DB 값). 컬럼 순서 = ReviewRow 생성자 순서 -->
+    <select id="findRowById" resultType="com.popcon.review.dto.ReviewRow">
+        SELECT r.review_id, r.member_id, m.nickname, r.rating, r.content,
+               (r.ticket_id IS NOT NULL) AS verified, r.created_at, r.updated_at
+          FROM review r
+          JOIN member m ON m.member_id = r.member_id
+         WHERE r.review_id = #{reviewId}
     </select>
 
     <insert id="insert">
@@ -103,10 +123,12 @@
          WHERE review_id = #{reviewId}
     </update>
 
+    <!-- 신고된 뒤 작성자가 지운(DELETED) 리뷰도 숨김으로 바꾼다. 지운 리뷰를 다시 쓰면(revive) 같은 리뷰가
+         다시 공개돼 신고 처리(ACCEPTED)를 피할 수 있었다. 숨김(HIDDEN)이면 새로 쓸 수 없다 -->
     <update id="hide">
         UPDATE review
            SET status = 'HIDDEN'
          WHERE review_id = #{reviewId}
-           AND status = 'VISIBLE'
+           AND status IN ('VISIBLE', 'DELETED')
     </update>
 </mapper>

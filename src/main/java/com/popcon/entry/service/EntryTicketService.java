@@ -50,11 +50,16 @@ public class EntryTicketService implements PayableOrder {
     /** [P] 내 입장권 구매 목록 (내 티켓 화면) */
     static final String MY_PURCHASES_LINK = "/popspot/?tab=my-tickets";
 
-    public enum SaleState { ON_SALE, SOLD_OUT, NOT_OPEN, CLOSED, STOPPED }
+    /**
+     * PAYMENT_PENDING: 남은 수량은 0이지만 선점·구매권으로 잡힌 수량이 있어 결제 결과에 따라 다시 풀릴 수 있다.
+     * 공통 규칙 3: 남은 수량도, 잡힌 수량도 0일 때만 SOLD_OUT
+     */
+    public enum SaleState { ON_SALE, PAYMENT_PENDING, SOLD_OUT, NOT_OPEN, CLOSED, STOPPED }
 
+    /** holding: 결제 진행 중인 수량 (선점 + 구매권) */
     public record TicketType(long ticketTypeId, Long scheduleId, Integer roundNo, LocalDateTime scheduleStartsAt,
                              LocalDateTime scheduleEndsAt, String name, int price, int totalQty, int remaining,
-                             int maxPerMember, SaleState state) {
+                             int holding, int maxPerMember, SaleState state) {
     }
 
     public record EntryTickets(OffsetDateTime serverNow, List<TicketType> types) {
@@ -64,12 +69,14 @@ public class EntryTicketService implements PayableOrder {
      * confirmable: 결제 없이 바로 확정할 수 있는지 (무료 입장권의 선점).
      * cancellable: 지금 취소할 수 있는지 (확정 구매, 취소 기한 전), cancelDeadline: 취소 기한 (확정 구매가 아니면 null).
      * refundAmount: 취소하면(했으면) 돌려받는 금액 = 승인된 결제 금액 (무료·결제 없이 확정이면 0).
-     * refundStatus: 환불 요청 상태 REQUESTED / DONE (없으면 null)
+     * refundStatus: 환불 요청 상태 REQUESTED / DONE (없으면 null).
+     * serverNow: 응답을 만든 서버 시각. 화면은 expiresAt과의 차이로 남은 시간을 센다 (공통 규칙 1)
      */
     public record HoldView(long holdId, long eventId, String eventTitle, String typeName,
                            LocalDateTime scheduleStartsAt, int qty, int unitPrice, int amount, String status,
                            OffsetDateTime expiresAt, boolean confirmable, boolean cancellable,
-                           OffsetDateTime cancelDeadline, int refundAmount, String refundStatus) {
+                           OffsetDateTime cancelDeadline, int refundAmount, String refundStatus,
+                           OffsetDateTime serverNow) {
     }
 
     private final EntryTicketMapper mapper;
@@ -119,8 +126,8 @@ public class EntryTicketService implements PayableOrder {
         SaleTarget eventWindow = rows.isEmpty() ? null : mapper.findSaleTarget(rows.get(0).ticketTypeId());
         List<TicketType> types = rows.stream().map(row -> new TicketType(row.ticketTypeId(), row.scheduleId(),
                 row.roundNo(), row.scheduleStartsAt(), row.scheduleEndsAt(), row.name(), row.price(),
-                row.totalQty(), Math.max(0, row.remaining()), row.maxPerMember(),
-                state(row.status(), row.remaining(),
+                row.totalQty(), Math.max(0, row.remaining()), holding(row), row.maxPerMember(),
+                state(row.status(), row.remaining(), holding(row),
                         coalesce(row.saleStartsAt(), eventWindow == null ? null : eventWindow.bookingOpensAt()),
                         closesAt(row.saleEndsAt(), eventWindow == null ? null : eventWindow.bookingClosesAt(),
                                 row.scheduleStartsAt()),
@@ -183,7 +190,8 @@ public class EntryTicketService implements PayableOrder {
         int amount = qty * target.price();
         return new HoldView(hold.getHoldId(), target.eventId(), target.eventTitle(), target.typeName(),
                 target.scheduleStartsAt(), qty, target.price(), amount, "HOLD",
-                expiresAt.atZone(Policy.ZONE).toOffsetDateTime(), confirmable(amount), false, null, 0, null);
+                expiresAt.atZone(Policy.ZONE).toOffsetDateTime(), confirmable(amount), false, null, 0, null,
+                now.atZone(Policy.ZONE).toOffsetDateTime());
     }
 
     /** 무료 입장권 확정. 유료는 결제(OrderPaymentController)로만 확정한다 */
@@ -281,11 +289,20 @@ public class EntryTicketService implements PayableOrder {
                 "/popspot/index.html?event=" + hold.eventId());
     }
 
-    /** 본인 포기. 이미 끝난 선점이면 아무것도 하지 않는다. 결제가 진행 중이면 포기할 수 없다 */
+    /**
+     * 본인 포기. 이미 풀린 선점(RELEASED·EXPIRED)이면 아무것도 하지 않는다 (같은 요청을 다시 보내도 204).
+     * 확정·취소된 구매는 선점이 아니므로 409 (확정 구매는 취소 API로). 결제가 진행 중이면 포기할 수 없다
+     */
     @Transactional
     public void release(long memberId, long holdId) {
         Hold hold = requireOwnHold(memberId, holdId);
         Hold locked = mapper.lockHold(holdId);
+        if ("CONFIRMED".equals(locked.status())) {
+            throw new EntryException(HttpStatus.CONFLICT, "구매가 확정된 입장권은 선택 취소할 수 없어요. 내 티켓에서 예매를 취소해 주세요.");
+        }
+        if ("CANCELLED".equals(locked.status())) {
+            throw new EntryException(HttpStatus.CONFLICT, "이미 취소한 구매예요.");
+        }
         if ("HOLD".equals(locked.status()) && payments.isPaymentActive(OrderPaymentType.ENTRY, holdId)) {
             throw new EntryException(HttpStatus.CONFLICT, "결제를 처리하고 있어요. 잠시 뒤 다시 확인해 주세요.");
         }
@@ -384,7 +401,8 @@ public class EntryTicketService implements PayableOrder {
                 h.unitPrice(), amount, h.status(), h.expiresAt().atZone(Policy.ZONE).toOffsetDateTime(),
                 "HOLD".equals(h.status()) && confirmable(amount), cancellable(h, now),
                 deadline == null ? null : deadline.atZone(Policy.ZONE).toOffsetDateTime(),
-                h.paidAmount() == null ? 0 : h.paidAmount(), h.refundStatus());
+                h.paidAmount() == null ? 0 : h.paidAmount(), h.refundStatus(),
+                now.atZone(Policy.ZONE).toOffsetDateTime());
     }
 
     /**
@@ -409,7 +427,16 @@ public class EntryTicketService implements PayableOrder {
         return closes;
     }
 
+    private static int holding(TicketTypeRow row) {
+        return row.holding() == null ? 0 : Math.max(0, row.holding());
+    }
+
     static SaleState state(String typeStatus, int remaining, LocalDateTime opens, LocalDateTime closes,
+                           String scheduleStatus, LocalDateTime now) {
+        return state(typeStatus, remaining, 0, opens, closes, scheduleStatus, now);
+    }
+
+    static SaleState state(String typeStatus, int remaining, int holding, LocalDateTime opens, LocalDateTime closes,
                            String scheduleStatus, LocalDateTime now) {
         if (!"ON_SALE".equals(typeStatus) || "CANCELLED".equals(scheduleStatus)) {
             return SaleState.STOPPED;
@@ -420,7 +447,10 @@ public class EntryTicketService implements PayableOrder {
         if (closes != null && !now.isBefore(closes)) {
             return SaleState.CLOSED;
         }
-        return remaining <= 0 ? SaleState.SOLD_OUT : SaleState.ON_SALE;
+        if (remaining > 0) {
+            return SaleState.ON_SALE;
+        }
+        return holding > 0 ? SaleState.PAYMENT_PENDING : SaleState.SOLD_OUT;
     }
 
     private static <T> T coalesce(T a, T b) {

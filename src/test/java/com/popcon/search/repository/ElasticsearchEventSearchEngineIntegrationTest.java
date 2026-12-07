@@ -80,6 +80,21 @@ class ElasticsearchEventSearchEngineIntegrationTest {
         assertThat(engine.search(new EventSearchEngine.Query("팝업", null, TODAY, 0, 10)).total()).isZero();
     }
 
+    @Test
+    void 전체_색인_완료_표시는_색인과_함께_생기고_사라진다() throws Exception {
+        assertThat(engine.isFullSynced()).isFalse();
+        engine.ensureIndex();
+        assertThat(engine.isFullSynced()).isFalse();
+
+        engine.markFullSynced(100);
+        assertThat(engine.isFullSynced()).isTrue();
+
+        // 색인을 다시 만들면 다음 전체 색인 전까지는 표시가 없다
+        client.indices().delete(d -> d.index(INDEX));
+        engine.ensureIndex();
+        assertThat(engine.isFullSynced()).isFalse();
+    }
+
     private static EventSearchDocument doc(long id, String title, String venue, String address, String category,
                                            String label, LocalDate end, long syncedAt) {
         return new EventSearchDocument(id, title, venue, address, null, List.of(), category, label, null,

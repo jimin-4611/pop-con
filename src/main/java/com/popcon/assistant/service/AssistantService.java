@@ -35,7 +35,7 @@ public class AssistantService {
 
     private static final Logger log = LoggerFactory.getLogger(AssistantService.class);
     /** 응답 스키마나 안내서가 바뀌면 버전을 올려 이전 캐시를 버린다 */
-    private static final String CACHE_PREFIX = "assistant:reply:v1:";
+    private static final String CACHE_PREFIX = "assistant:reply:v2:";
     private static final String RATE_PREFIX = "assistant:rate:";
     private static final String GUEST_DAY_PREFIX = "assistant:guest-day:";
     private static final int ANSWER_MAX_LENGTH = 600;

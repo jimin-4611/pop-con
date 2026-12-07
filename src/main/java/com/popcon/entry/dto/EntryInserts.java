@@ -18,11 +18,16 @@ public final class EntryInserts {
         private final String name;
         private final String address;
         private final long createdBy;
+        /** [P] 주소에서 찾은 시·도/시·군·구 코드 (못 찾으면 null) */
+        private final String sidoCode;
+        private final String sigunguCode;
 
-        public NewVenue(String name, String address, long createdBy) {
+        public NewVenue(String name, String address, long createdBy, String sidoCode, String sigunguCode) {
             this.name = name;
             this.address = address;
             this.createdBy = createdBy;
+            this.sidoCode = sidoCode;
+            this.sigunguCode = sigunguCode;
         }
 
         public Long getVenueId() { return venueId; }
@@ -30,6 +35,8 @@ public final class EntryInserts {
         public String getName() { return name; }
         public String getAddress() { return address; }
         public long getCreatedBy() { return createdBy; }
+        public String getSidoCode() { return sidoCode; }
+        public String getSigunguCode() { return sigunguCode; }
     }
 
     public static class NewEntryEvent {

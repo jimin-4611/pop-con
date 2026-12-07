@@ -26,13 +26,15 @@ class SqlLikeTest {
         EventSearchCondition condition = new EventSearchCondition();
         condition.setKeyword("100%");
         condition.setAddressKeyword("대구_");
+        condition.setTag("#5_0%");
 
         BoundSql bound = MapperXml.load("mapper/event/EventMapper.xml")
                 .bound("com.popcon.event.mapper.EventMapper.countAll", condition);
 
         assertThat(bound.getAdditionalParameter("keywordLike")).isEqualTo("100!%");
         assertThat(bound.getAdditionalParameter("addressLike")).isEqualTo("대구!_");
-        assertThat(bound.getSql()).contains("ESCAPE '!'").doesNotContain("#{keyword}");
+        assertThat(bound.getAdditionalParameter("tagLike")).as("앞의 #은 떼고 찾는다").isEqualTo("5!_0!%");
+        assertThat(bound.getSql()).contains("ESCAPE '!'").contains("event_tag").doesNotContain("#{keyword}");
     }
 
     @Test

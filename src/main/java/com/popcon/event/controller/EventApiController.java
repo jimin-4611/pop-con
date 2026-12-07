@@ -1,7 +1,7 @@
 package com.popcon.event.controller;
 
+import com.popcon.common.constant.Policy;
 import com.popcon.common.dto.PageResponse;
-import com.popcon.event.domain.Category;
 import com.popcon.event.dto.EventCard;
 import com.popcon.event.dto.EventDetailResponse;
 import com.popcon.event.dto.EventDetailView;
@@ -19,7 +19,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.format.DateTimeParseException;
 import java.util.List;
 
 /**
@@ -48,19 +47,24 @@ public class EventApiController {
             @RequestParam(name = "dateTo", required = false) LocalDate dateTo,
             @RequestParam(name = "maxPrice", required = false) Integer maxPrice,
             @RequestParam(name = "region", required = false) String region,
+            @RequestParam(name = "tag", required = false) String tag,
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "12") int size) {
+        EventQueryParams.date(dateFrom, "dateFrom");
+        EventQueryParams.date(dateTo, "dateTo");
+        EventQueryParams.range(dateFrom, dateTo);
         EventSearchCondition condition = new EventSearchCondition();
-        condition.setCategory(Category.fromParam(category));
+        condition.setCategory(EventQueryParams.category(category));
         condition.setKeyword(keyword);
         condition.setSidoCode(sido);
         condition.setSigunguCode(sigungu);
-        condition.setSort(parseSort(sort));
+        condition.setSort(EventQueryParams.sort(sort));
         // [S] AI 어시스턴트 화면에서 조건 칩을 뺄 때 쓰는 선택 조건
         condition.setDateFrom(dateFrom);
         condition.setDateTo(dateTo);
         condition.setMaxPrice(maxPrice == null || maxPrice < 0 ? null : maxPrice);
         condition.setAddressKeyword(region == null || region.length() > 20 ? null : region);
+        condition.setTag(tag == null || tag.length() > Policy.EVENT_TAG_MAX_LENGTH ? null : tag);
         condition.setPage(page);
         condition.setSize(size);
 
@@ -79,13 +83,8 @@ public class EventApiController {
     public List<EventSummaryResponse> calendar(
             @RequestParam(name = "month", required = false) String month,
             @RequestParam(name = "category", required = false) String category) {
-        YearMonth ym;
-        try {
-            ym = month == null ? YearMonth.from(eventService.today()) : YearMonth.parse(month);
-        } catch (DateTimeParseException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "month는 yyyy-MM 형식입니다.");
-        }
-        return toSummaries(eventService.findInMonth(ym, Category.fromParam(category)));
+        YearMonth ym = month == null ? YearMonth.from(eventService.today()) : EventQueryParams.month(month, "month");
+        return toSummaries(eventService.findInMonth(ym, EventQueryParams.category(category)));
     }
 
     /** 상세. 조회수 +1. 공개 행사가 아니면 404 */
@@ -112,16 +111,5 @@ public class EventApiController {
 
     private static List<EventSummaryResponse> toSummaries(List<EventCard> cards) {
         return cards.stream().map(EventSummaryResponse::from).toList();
-    }
-
-    private static EventSearchCondition.Sort parseSort(String sort) {
-        if (sort == null || sort.isBlank()) {
-            return EventSearchCondition.Sort.LATEST;
-        }
-        try {
-            return EventSearchCondition.Sort.valueOf(sort.trim().toUpperCase());
-        } catch (IllegalArgumentException e) {
-            return EventSearchCondition.Sort.LATEST;
-        }
     }
 }

@@ -18,6 +18,8 @@ export interface EventScheduleItem {
   bookable: boolean;
   /** 이 회차의 예매 마감 (서버 시각, 오프셋 없음). 지나면 예매 버튼을 막는다. 없으면 null */
   bookingClosesAt: string | null;
+  /** [P][T] 이 회차의 예매 오픈 (서버 시각, 오프셋 없음). 오픈 전이면 '오픈 예정'으로 보인다. 없으면 null */
+  bookingOpensAt: string | null;
   /** [P] 이 회차 출연진 (없으면 null) */
   cast: string | null;
 }
@@ -47,7 +49,8 @@ export function fetchBookableOn(date: string, signal?: AbortSignal): Promise<Boo
   return apiFetch<BookableOnDate[]>(`/api/events/calendar/bookable?date=${encodeURIComponent(date)}`, { signal });
 }
 
-export type SaleState = 'ON_SALE' | 'SOLD_OUT' | 'NOT_OPEN' | 'CLOSED' | 'STOPPED';
+/** PAYMENT_PENDING: 남은 수량은 0이지만 선점 중인 수량이 있다 (공통 규칙 3: 매진이 아니라 결제 진행 중) */
+export type SaleState = 'ON_SALE' | 'PAYMENT_PENDING' | 'SOLD_OUT' | 'NOT_OPEN' | 'CLOSED' | 'STOPPED';
 
 export interface EntryTicketType {
   ticketTypeId: number;
@@ -59,6 +62,8 @@ export interface EntryTicketType {
   price: number;
   totalQty: number;
   remaining: number;
+  /** 결제 진행 중인 수량 (선점 + 구매권) */
+  holding: number;
   maxPerMember: number;
   state: SaleState;
 }
@@ -90,6 +95,8 @@ export interface EntryHold {
   refundAmount: number;
   /** 환불 요청 상태. 환불이 없으면 null */
   refundStatus: 'REQUESTED' | 'DONE' | null;
+  /** 응답을 만든 서버 시각. expiresAt과의 차이로 남은 시간을 센다 */
+  serverNow: string;
 }
 
 export function fetchEntryTickets(eventId: number, signal?: AbortSignal): Promise<EntryTickets> {
@@ -166,6 +173,8 @@ export interface PartnerEvent {
   scheduleCount: number;
   totalQty: number | null;
   soldQty: number | null;
+  /** [P-03] 지정석 티켓팅을 지금 고칠 수 있는지 (서버 PartnerEventRow.editable, 판매 흔적까지 본 값). 일반예매는 수정 화면이 없어 null */
+  editable?: boolean | null;
 }
 
 export function fetchPartnerEvents(page: number, signal?: AbortSignal): Promise<Page<PartnerEvent>> {

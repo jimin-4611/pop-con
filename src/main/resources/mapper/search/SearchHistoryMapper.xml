@@ -2,6 +2,12 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.popcon.search.mapper.SearchHistoryMapper">
 
+    <!-- [S] 같은 회원의 저장을 한 줄로 세운다. 동시에 여러 검색어를 저장하면 INSERT와 아래 DELETE의 범위 잠금이
+         엇갈려 교착 상태가 났다 (회원 행 잠금은 TasteTournamentMapper.lockMember와 같은 방식) -->
+    <select id="lockMemberStatus" resultType="string">
+        SELECT status FROM member WHERE member_id = #{memberId} FOR UPDATE
+    </select>
+
     <insert id="upsert">
         INSERT INTO member_search_history (member_id, keyword, searched_at)
         VALUES (#{memberId}, #{keyword}, #{searchedAt})

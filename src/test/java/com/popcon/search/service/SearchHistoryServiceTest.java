@@ -3,6 +3,7 @@ package com.popcon.search.service;
 import com.popcon.common.constant.Policy;
 import com.popcon.search.mapper.SearchHistoryMapper;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -11,8 +12,10 @@ import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -26,11 +29,26 @@ class SearchHistoryServiceTest {
             Clock.fixed(Instant.parse("2026-11-29T03:00:00.123Z"), ZoneId.of("Asia/Seoul")));
 
     @Test
-    void 검색어를_정리해_저장하고_최근_N개만_남긴다() {
+    void 회원_행을_먼저_잠그고_검색어를_정리해_저장한_뒤_최근_N개만_남긴다() {
+        when(mapper.lockMemberStatus(5L)).thenReturn("ACTIVE");
+
         service.record(5L, "  잔망   루피  ");
 
-        verify(mapper).upsert(5L, "잔망 루피", LocalDateTime.of(2026, 11, 29, 12, 0, 0));
-        verify(mapper).deleteOlderThanRecent(5L, Policy.SEARCH_HISTORY_SIZE);
+        InOrder order = inOrder(mapper);
+        order.verify(mapper).lockMemberStatus(5L);
+        order.verify(mapper).upsert(5L, "잔망 루피", LocalDateTime.of(2026, 11, 29, 12, 0, 0));
+        order.verify(mapper).deleteOlderThanRecent(5L, Policy.SEARCH_HISTORY_SIZE);
+    }
+
+    @Test
+    void 정지_회원이나_없는_회원은_검색_기록을_남기지_않는다() {
+        when(mapper.lockMemberStatus(5L)).thenReturn("SUSPENDED");
+        service.record(5L, "잔망 루피");
+        when(mapper.lockMemberStatus(6L)).thenReturn(null);
+        service.record(6L, "잔망 루피");
+
+        verify(mapper, never()).upsert(anyLong(), anyString(), any());
+        verify(mapper, never()).deleteOlderThanRecent(anyLong(), anyInt());
     }
 
     @Test

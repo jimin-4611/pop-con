@@ -15,7 +15,15 @@ public interface WishlistMapper {
 
     EventCard findById(@Param("eventId") long eventId);
 
-    void insert(@Param("memberId") long memberId, @Param("eventId") long eventId);
+    /** @return 새로 찜했으면 1, 이미 찜했으면 0 */
+    int insert(@Param("memberId") long memberId, @Param("eventId") long eventId);
 
-    void deleteById(@Param("memberId") long memberId, @Param("eventId") long eventId);
+    /** @return 지웠으면 1, 찜이 없었으면 0 */
+    int deleteById(@Param("memberId") long memberId, @Param("eventId") long eventId);
+
+    /** event.wish_count + 1 (DB에서 더한다) */
+    int increaseWishCount(@Param("eventId") long eventId);
+
+    /** event.wish_count - 1. 0 밑으로는 내리지 않는다 */
+    int decreaseWishCount(@Param("eventId") long eventId);
 }

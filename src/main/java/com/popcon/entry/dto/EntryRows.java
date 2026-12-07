@@ -1,5 +1,7 @@
 package com.popcon.entry.dto;
 
+import org.apache.ibatis.annotations.AutomapConstructor;
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -14,7 +16,7 @@ public final class EntryRows {
                                 Integer remaining, Integer maxPerMember, LocalDateTime saleStartsAt,
                                 LocalDateTime saleEndsAt, String status, Integer roundNo,
                                 LocalDateTime scheduleStartsAt, LocalDateTime scheduleEndsAt,
-                                String scheduleStatus) {
+                                String scheduleStatus, Integer holding) {
     }
 
     /** 선점 직전 판정에 필요한 권종·행사·회차 값 */
@@ -40,11 +42,29 @@ public final class EntryRows {
     public record ExpiredHold(Long holdId, Long ticketTypeId, Integer qty) {
     }
 
-    /** [P] 관계자 "내 행사" 한 줄 */
+    /**
+     * [P] 관계자 "내 행사" 한 줄. totalQty·soldQty: 일반예매는 입장권 수량, 지정석은 모든 회차의 좌석 수·예매 확정 좌석 수.
+     * editable: [P-03] 지정석 티켓팅을 지금 고칠 수 있는지 (서비스가 채운다. 수정 화면이 없는 일반예매는 null)
+     */
     public record PartnerEventRow(Long eventId, String title, String category, String saleType, String status,
                                   LocalDate startDate, LocalDate endDate, String posterUrl, String rejectReason,
                                   LocalDateTime createdAt, LocalDateTime approvedAt, Long ticketingId,
-                                  Integer scheduleCount, Integer totalQty, Integer soldQty) {
+                                  Integer scheduleCount, Integer totalQty, Integer soldQty, Boolean editable) {
+
+        /** SQL 결과 (editable 없이) */
+        @AutomapConstructor
+        public PartnerEventRow(Long eventId, String title, String category, String saleType, String status,
+                               LocalDate startDate, LocalDate endDate, String posterUrl, String rejectReason,
+                               LocalDateTime createdAt, LocalDateTime approvedAt, Long ticketingId,
+                               Integer scheduleCount, Integer totalQty, Integer soldQty) {
+            this(eventId, title, category, saleType, status, startDate, endDate, posterUrl, rejectReason,
+                    createdAt, approvedAt, ticketingId, scheduleCount, totalQty, soldQty, null);
+        }
+
+        public PartnerEventRow withEditable(Boolean value) {
+            return new PartnerEventRow(eventId, title, category, saleType, status, startDate, endDate, posterUrl,
+                    rejectReason, createdAt, approvedAt, ticketingId, scheduleCount, totalQty, soldQty, value);
+        }
     }
 
     /** [P] 관리자 일반예매 행사 심사 목록 한 줄 */

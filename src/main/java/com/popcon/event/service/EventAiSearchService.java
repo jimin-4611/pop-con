@@ -1,5 +1,6 @@
 package com.popcon.event.service;
 
+import com.popcon.common.constant.Policy;
 import com.popcon.common.dto.PageResponse;
 import com.popcon.event.ai.SearchIntent;
 import com.popcon.event.domain.Category;
@@ -36,14 +37,14 @@ public class EventAiSearchService {
      * 화면에 보여 줄 해석 결과. 코드 값(sidoCode, sigunguCode, region)은 화면이 조건 칩을 뺄 때
      * /api/events 로 다시 검색하는 데 쓴다. region은 지역 코드가 없는 지역의 주소 검색어다
      */
-    public record Filters(String category, String categoryLabel, String keyword,
+    public record Filters(String category, String categoryLabel, String keyword, String tag,
                           String sidoCode, String sidoName, String sigunguCode, String sigunguName, String region,
                           LocalDate dateFrom, LocalDate dateTo, Integer maxPrice, String sort) {
 
         static Filters of(EventSearchCondition c, String sidoName, String sigunguName) {
             Category category = c.getCategory();
             return new Filters(category == null ? null : category.name(), category == null ? null : category.getLabel(),
-                    c.getKeyword(), c.getSidoCode(), sidoName, c.getSigunguCode(), sigunguName, c.getAddressKeyword(),
+                    c.getKeyword(), c.getTag(), c.getSidoCode(), sidoName, c.getSigunguCode(), sigunguName, c.getAddressKeyword(),
                     c.getDateFrom(), c.getDateTo(), c.getMaxPrice(), c.getSort().name());
         }
     }
@@ -88,6 +89,19 @@ public class EventAiSearchService {
         Filters filters = apply(intent, condition, eventService.today());
         PageResponse<EventCard> found = eventService.search(condition);
         String notice = null;
+        if (found.getTotalCount() == 0 && condition.getTag() != null) {
+            // 태그는 모델이 짐작한 말이라 관계자가 붙인 태그와 어긋날 수 있다. 태그 때문에 0건이면 빼고 다시 찾는다
+            String tag = condition.getTag();
+            condition.setTag(null);
+            PageResponse<EventCard> withoutTag = eventService.search(condition);
+            if (withoutTag.getTotalCount() > 0) {
+                found = withoutTag;
+                notice = "'#" + tag + "' 태그가 붙은 행사가 없어 태그 조건은 빼고 찾았어요.";
+                filters = Filters.of(condition, filters.sidoName(), filters.sigunguName());
+            } else {
+                condition.setTag(tag);
+            }
+        }
         if (found.getTotalCount() == 0 && condition.getMaxPrice() != null) {
             // 수집 행사는 가격 정보(min_price)가 비어 있는 경우가 많다. 가격 조건 때문에 0건이면 빼고 다시 찾는다
             condition.setMaxPrice(null);
@@ -105,6 +119,7 @@ public class EventAiSearchService {
         Category category = Category.fromParam(intent.category());
         condition.setCategory(category);
         condition.setKeyword(truncate(intent.keyword(), KEYWORD_MAX_LENGTH));
+        condition.setTag(truncate(intent.tag(), Policy.EVENT_TAG_MAX_LENGTH));
 
         String sidoCode = intent.sidoCode() == null ? "" : intent.sidoCode().trim();
         Region sido = sidoCode.isEmpty() ? null : sidoChoices(today).stream()

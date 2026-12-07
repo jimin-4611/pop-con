@@ -3,7 +3,7 @@ package com.popcon.search.controller;
 import com.popcon.common.constant.Policy;
 import com.popcon.common.dto.PageRequest;
 import com.popcon.common.dto.PageResponse;
-import com.popcon.event.domain.Category;
+import com.popcon.event.controller.EventQueryParams;
 import com.popcon.event.dto.EventSummaryResponse;
 import com.popcon.member.security.LoginMember;
 import com.popcon.search.dto.SearchHistoryRow;
@@ -66,7 +66,7 @@ public class SearchApiController {
                     "검색어는 " + Policy.SEARCH_MAX_KEYWORD_LENGTH + "자까지 입력할 수 있어요.");
         }
         PageRequest request = new PageRequest(page, size);
-        EventSearchService.Result found = searchService.search(q, Category.fromParam(category), request);
+        EventSearchService.Result found = searchService.search(q, EventQueryParams.category(category), request);
 
         // 첫 페이지 검색만 기록한다 (페이지 넘김은 같은 검색). 기록 실패는 검색 결과에 영향을 주지 않는다
         if (save && member != null && found.query() != null && request.getPage() == 1) {

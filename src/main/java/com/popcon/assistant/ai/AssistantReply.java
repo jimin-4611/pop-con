@@ -41,6 +41,6 @@ public record AssistantReply(
     /** 모델이 처리를 거절한 경우 */
     public static AssistantReply refused() {
         return new AssistantReply(Kind.OFF_TOPIC.name(), "", List.of(),
-                new SearchIntent("", "", "", "", "", "", "", -1, "POPULAR", ""));
+                new SearchIntent("", "", "", "", "", "", "", "", -1, "POPULAR", ""));
     }
 }

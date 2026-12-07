@@ -77,7 +77,7 @@ class PartTwoSqlIntegrationTest {
         // [P] 등록 → 내 행사 → 심사 → 승인
         var registered = registrationService.register(organizer, new EntryRegistrationRequest(
                 "SQL 확인용 겨울 팝업", "POPUP", "설명", null, "성수 테스트홀", "서울 성동구 테스트로 1",
-                today, today.plusDays(10), now.minusHours(1), now.plusDays(9), 4, 0,
+                today, today.plusDays(10), now.minusHours(1), today.plusDays(2).atTime(9, 0), 4, 0,
                 List.of(new Slot(today.plusDays(2), LocalTime.of(10, 0), LocalTime.of(11, 0), 5),
                         new Slot(today.plusDays(3), LocalTime.of(14, 0), LocalTime.of(15, 0), 3))));
         long eventId = registered.eventId();
@@ -156,9 +156,14 @@ class PartTwoSqlIntegrationTest {
         historyService.clear(buyer);
         assertThat(historyService.recent(buyer)).isEmpty();
 
-        // [C] 리뷰: 확정 예매 + 행사 시작(오늘) → 관람 인증 예매자 리뷰
+        // [C] 리뷰: 확정 예매가 있어도 산 회차가 끝나기 전에는 못 쓰고, 회차가 끝나면 예매자 리뷰
         assertThat(reviewMapper.findUsedTicketId(buyer, eventId)).isNull();
-        assertThat(reviewMapper.countConfirmedBookings(buyer, eventId)).isEqualTo(1);
+        assertThat(reviewMapper.countEndedBookings(buyer, eventId, now)).isZero();
+        assertThat(reviewService.eligibility(eventId, buyer).canWrite()).isFalse();
+        jdbc.update("UPDATE event_schedule s JOIN entry_ticket_type t ON t.schedule_id = s.schedule_id"
+                + " SET s.starts_at = ?, s.ends_at = ? WHERE t.ticket_type_id = ?",
+                now.minusHours(2), now.minusHours(1), firstType);
+        assertThat(reviewMapper.countEndedBookings(buyer, eventId, now)).isEqualTo(1);
         assertThat(reviewService.eligibility(eventId, buyer).canWrite()).isTrue();
         var review = reviewService.write(eventId, buyer, 5, "재미있어요");
         reviewService.update(eventId, review.reviewId(), buyer, 4, "재미있어요!");

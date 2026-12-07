@@ -65,18 +65,64 @@ export interface RegionCountDto {
 
 export const PAGE_SIZE = 60; // 서버 PageRequest.MAX_SIZE
 
+/** 둘러보기 목록 정렬: 인기순(조회수) / 마감임박순 / 최신순(시작일 늦은 순). 서버 EventSearchCondition.Sort와 같다 */
+export type EventSort = 'popular' | 'ending' | 'latest';
+
+export interface EventPageQuery {
+  /** 화면 카테고리 id ('all'이면 전체) */
+  category?: string;
+  /** 제목·주최·장소 이름 검색어 (서버 keyword) */
+  keyword?: string;
+  sort?: EventSort;
+  page: number;
+  size: number;
+}
+
+export interface EventPage {
+  events: CultureEvent[];
+  totalCount: number;
+  page: number;
+  totalPages: number;
+}
+
+/** 행사 목록 한 페이지 (서버 페이징 GET /api/events). 둘러보기·검색 화면은 보이는 페이지만 받는다 */
+export async function fetchEventPage(query: EventPageQuery, signal?: AbortSignal): Promise<EventPage> {
+  const params = new URLSearchParams({
+    sort: query.sort ?? 'popular',
+    page: String(query.page),
+    size: String(Math.min(query.size, PAGE_SIZE)),
+  });
+  if (query.category && query.category !== 'all') params.set('category', query.category.toUpperCase());
+  const keyword = query.keyword?.trim();
+  if (keyword) params.set('keyword', keyword);
+  const page = await apiFetch<PageDto<EventSummaryDto>>(`/api/events?${params}`, { signal });
+  return {
+    events: page.content.map((dto) => toCultureEvent(dto)),
+    totalCount: page.totalCount,
+    page: page.page,
+    totalPages: Math.max(1, page.totalPages),
+  };
+}
+
 /**
- * 진행 중·예정 행사 전체. 화면들이 목록을 브라우저에서 거르므로 한 번에 모두 받는다.
+ * 진행 중·예정 행사 전체 (인기순). 지도 탐색 화면만 쓴다: 반경 안의 행사를 브라우저에서 고르는데 서버에 위치 검색이 없어서다.
+ * 첫 화면에서는 받지 않고 지도 탭을 열 때 한 번 받는다.
  * 나머지 페이지는 동시에 몇 개씩만 받고, 끝내 못 받은 페이지는 빼고 보여 준다 (첫 페이지가 실패하면 오류).
- * TODO(확인 필요): 행사가 수천 건으로 늘면 둘러보기 목록·검색·지역 필터를 서버 페이징(page, size)으로 옮긴다.
+ * [BBF-7] 페이지는 최신순(시작일·ID, 조회수와 무관한 순서)으로 받는다. 인기순(조회수)으로 받으면 받는 사이
+ * 조회수가 바뀌어 행사가 페이지 사이를 옮겨 다니며 겹치거나 빠졌다. 인기순 정렬은 다 받은 뒤 여기서 한다.
+ * TODO(확인 필요): 행사가 더 늘면 서버에 위치(범위) 검색 API를 두고 지도도 필요한 범위만 받는다.
  */
 export async function fetchAllEvents(signal?: AbortSignal): Promise<CultureEvent[]> {
-  const pageUrl = (page: number) => `/api/events?sort=popular&size=${PAGE_SIZE}&page=${page}`;
+  const pageUrl = (page: number) => `/api/events?sort=latest&size=${PAGE_SIZE}&page=${page}`;
   const first = await apiFetch<PageDto<EventSummaryDto>>(pageUrl(1), { signal });
   const rest = await fetchPages(2, first.totalPages,
     async page => (await apiFetch<PageDto<EventSummaryDto>>(pageUrl(page), { signal })).content, { signal });
   if (rest.failedPages.length > 0) console.warn('행사 목록 일부 페이지를 받지 못했어요.', rest.failedPages);
-  const all = [...first.content, ...rest.items];
+  // 받는 사이 새 행사가 등록되면 한 줄씩 밀려 같은 행사가 두 페이지에 걸칠 수 있다. 먼저 나온 것만 남긴다
+  const seen = new Set<number>();
+  const all = [...first.content, ...rest.items].filter(dto => !seen.has(dto.id) && seen.add(dto.id));
+  // 서버 인기순과 같은 순서 (조회수 내림차순, 같으면 ID 내림차순)
+  all.sort((a, b) => b.viewCount - a.viewCount || b.id - a.id);
   return all.map((dto, index) => toCultureEvent(dto, index < 10 ? index + 1 : undefined));
 }
 
@@ -105,6 +151,8 @@ export interface AiSearchFilters {
   category: string | null;
   categoryLabel: string | null;
   keyword: string | null;
+  /** 소개 태그 검색어 (# 없이) */
+  tag: string | null;
   sidoCode: string | null;
   sidoName: string | null;
   sigunguCode: string | null;
@@ -128,6 +176,7 @@ export async function searchEventsByFilters(
   const optional: [string, string | number | null][] = [
     ['category', f.category],
     ['keyword', f.keyword],
+    ['tag', f.tag],
     ['sido', f.sidoCode],
     ['sigungu', f.sigunguCode],
     ['region', f.region],
@@ -142,8 +191,41 @@ export async function searchEventsByFilters(
   return { totalCount: page.totalCount, events: page.content.map((dto) => toCultureEvent(dto)) };
 }
 
+/**
+ * 앱이 주소(event=)나 다른 화면의 링크로 먼저 받아 둔 상세. 상세 화면이 같은 상세를 한 번 더 받지 않게
+ * (서버는 상세를 받을 때마다 조회수를 올린다) 다음 fetchEventDetail 한 번에만 넘겨준다.
+ */
+const handedOverDetails = new Map<number, EventDetailDto>();
+
 export function fetchEventDetail(id: number, signal?: AbortSignal): Promise<EventDetailDto> {
+  const handed = handedOverDetails.get(id);
+  if (handed) {
+    handedOverDetails.delete(id);
+    return Promise.resolve(handed);
+  }
   return apiFetch<EventDetailDto>(`/api/events/${id}`, { signal });
+}
+
+/**
+ * 목록에 없는 행사를 id로 열 때: 상세를 받아 카드 모양으로 바꾼다. 받은 상세는 상세 화면에 넘긴다.
+ * 없거나 공개되지 않은 행사면 서버 404(ApiError)를 그대로 던진다.
+ */
+export async function fetchEventForOpen(id: number, signal?: AbortSignal): Promise<CultureEvent> {
+  const detail = await apiFetch<EventDetailDto>(`/api/events/${id}`, { signal });
+  handedOverDetails.set(id, detail);
+  return detailToCultureEvent(detail);
+}
+
+export function detailToCultureEvent(dto: EventDetailDto): CultureEvent {
+  return toCultureEvent({
+    ...dto,
+    venueName: dto.venue?.name ?? null,
+    venueAddress: dto.venue?.address ?? null,
+    lat: dto.venue?.lat ?? null,
+    lng: dto.venue?.lng ?? null,
+    sidoName: null,
+    sigunguName: null,
+  });
 }
 
 export function fetchSidoRegions(signal?: AbortSignal): Promise<RegionCountDto[]> {
@@ -214,17 +296,26 @@ export function toCultureEvent(dto: EventSummaryDto, ranking?: number): CultureE
   };
 }
 
-/** 예매 시작·종료를 '12.01(월) 10:00 ~ 12.04(목) 15:50'처럼. 없으면 null */
-export function formatBookingPeriod(opensAt?: string | null, closesAt?: string | null): string | null {
+/**
+ * 예매 시작·종료를 '12.01(월) 10:00 ~ 12.04(목) 15:50'처럼. 없으면 null.
+ * 시작·종료 연도가 다르거나 올해가 아니면 연도를 붙인다 ('2025.01.01(수) 10:00 ~ 2027.01.19(화) 10:00').
+ * now: 올해를 정하는 기준 (기본 지금)
+ */
+export function formatBookingPeriod(opensAt?: string | null, closesAt?: string | null, now: Date = new Date()): string | null {
   if (!opensAt || !closesAt) return null;
-  const fmt = (value: string) => {
-    const d = new Date(value.length === 16 ? `${value}:00` : value);
-    if (Number.isNaN(d.getTime())) return value.replace('T', ' ').slice(0, 16);
+  const parse = (value: string) => new Date(value.length === 16 ? `${value}:00` : value);
+  const opens = parse(opensAt);
+  const closes = parse(closesAt);
+  const valid = !Number.isNaN(opens.getTime()) && !Number.isNaN(closes.getTime());
+  const withYear = valid && (opens.getFullYear() !== closes.getFullYear() || opens.getFullYear() !== now.getFullYear());
+  const fmt = (d: Date, raw: string) => {
+    if (Number.isNaN(d.getTime())) return raw.replace('T', ' ').slice(0, 16);
     const day = '일월화수목금토'[d.getDay()];
     const two = (n: number) => String(n).padStart(2, '0');
-    return `${two(d.getMonth() + 1)}.${two(d.getDate())}(${day}) ${two(d.getHours())}:${two(d.getMinutes())}`;
+    const year = withYear ? `${d.getFullYear()}.` : '';
+    return `${year}${two(d.getMonth() + 1)}.${two(d.getDate())}(${day}) ${two(d.getHours())}:${two(d.getMinutes())}`;
   };
-  return `${fmt(opensAt)} ~ ${fmt(closesAt)}`;
+  return `${fmt(opens, opensAt)} ~ ${fmt(closes, closesAt)}`;
 }
 
 export function toHeroBanner(ev: CultureEvent): HeroBannerItem {

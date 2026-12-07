@@ -127,7 +127,7 @@ const SORT_OPTIONS: { value: string; label: string }[] = [
   { value: 'LATEST', label: '최신순' },
 ];
 
-type ChipKey = 'category' | 'region' | 'date' | 'price' | 'keyword';
+type ChipKey = 'category' | 'region' | 'date' | 'price' | 'keyword' | 'tag';
 
 interface Turn {
   id: number;
@@ -163,6 +163,7 @@ function chipsOf(f: AiSearchFilters): { key: ChipKey; label: string }[] {
   }
   if (f.maxPrice !== null) chips.push({ key: 'price', label: f.maxPrice === 0 ? '무료' : `${f.maxPrice.toLocaleString()}원 이하` });
   if (f.keyword) chips.push({ key: 'keyword', label: `"${f.keyword}"` });
+  if (f.tag) chips.push({ key: 'tag', label: `#${f.tag}` });
   return chips;
 }
 
@@ -178,6 +179,8 @@ function withoutChip(f: AiSearchFilters, key: ChipKey): AiSearchFilters {
       return { ...f, maxPrice: null };
     case 'keyword':
       return { ...f, keyword: null };
+    case 'tag':
+      return { ...f, tag: null };
   }
 }
 

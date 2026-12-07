@@ -8,12 +8,18 @@ import com.popcon.entry.dto.EntryRegistrationRequest;
 import com.popcon.entry.dto.EntryRegistrationRequest.Slot;
 import com.popcon.entry.mapper.EntryRegistrationMapper;
 import com.popcon.event.domain.Category;
+import com.popcon.event.service.AddressRegionResolver;
+import com.popcon.event.service.AddressRegionResolver.RegionCodes;
 import com.popcon.event.service.EventExtrasWriter;
+import com.popcon.event.service.RegistrationDates;
 import com.popcon.upload.domain.ImageUrls;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -42,25 +48,45 @@ public class EntryRegistrationService {
 
     /** [P][C-05][C-10] 행사 공지·태그·회차 출연진 */
     private final EventExtrasWriter extras;
+    /** [P][C] 주소 → 장소 시·도/시·군·구 코드 (지역 필터) */
+    private final AddressRegionResolver regions;
+    private final Clock clock;
 
-    public EntryRegistrationService(EntryRegistrationMapper mapper, EventExtrasWriter extras) {
+    @Autowired
+    public EntryRegistrationService(EntryRegistrationMapper mapper, EventExtrasWriter extras,
+                                    AddressRegionResolver regions) {
+        this(mapper, extras, regions, Clock.system(Policy.ZONE));
+    }
+
+    EntryRegistrationService(EntryRegistrationMapper mapper, EventExtrasWriter extras,
+                             AddressRegionResolver regions, Clock clock) {
         this.mapper = mapper;
         this.extras = extras;
+        this.regions = regions;
+        this.clock = clock;
     }
 
     @Transactional
     public Result register(long memberId, EntryRegistrationRequest request) {
         if (!mapper.isActiveOrganizer(memberId)) {
-            throw new EntryException(HttpStatus.FORBIDDEN, "승인된 행사 주최사만 행사를 등록할 수 있어요.");
+            throw new EntryException(HttpStatus.FORBIDDEN, mapper.isSuspended(memberId)
+                    ? PartnerEventService.SUSPENDED_MESSAGE : "승인된 행사 주최사만 행사를 등록할 수 있어요.");
         }
+        // 지정석 등록(TicketingRegistrationRequest.Category)과 같이 대문자 코드만 받는다
         Category category = Category.fromParam(request.category());
-        if (category == null) {
+        if (category == null || !category.name().equals(request.category())) {
             throw new EntryException(HttpStatus.BAD_REQUEST, "카테고리를 골라 주세요.");
         }
         String title = request.title().trim();
         String normalized = title.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
         if (normalized.isEmpty() || normalized.length() > 200) {
             throw new EntryException(HttpStatus.BAD_REQUEST, "행사명에 글자나 숫자를 입력해 주세요.");
+        }
+        try {
+            RegistrationDates.requireInRange(LocalDate.now(clock), request.startDate(), request.endDate(),
+                    request.bookingOpensAt().toLocalDate(), request.bookingClosesAt().toLocalDate());
+        } catch (IllegalArgumentException e) {
+            throw new EntryException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
         if (request.endDate().isBefore(request.startDate())) {
             throw new EntryException(HttpStatus.BAD_REQUEST, "행사 종료일은 시작일보다 빠를 수 없어요.");
@@ -69,6 +95,7 @@ public class EntryRegistrationService {
             throw new EntryException(HttpStatus.BAD_REQUEST, "예약 접수 종료는 시작보다 늦어야 해요.");
         }
         List<Slot> slots = validSlots(request);
+        requireSellable(request, slots);
         String poster = validPoster(request.posterUrl());
         String notice;
         List<String> tags;
@@ -81,7 +108,10 @@ public class EntryRegistrationService {
             throw new EntryException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
 
-        NewVenue venue = new NewVenue(request.venue().trim(), request.address().trim(), memberId);
+        String address = request.address().trim();
+        RegionCodes region = regions.resolve(address);
+        NewVenue venue = new NewVenue(request.venue().trim(), address, memberId, region.sidoCode(),
+                region.sigunguCode());
         mapper.insertVenue(venue);
         NewEntryEvent event = new NewEntryEvent(title, normalized, category.name(), request.description().trim(),
                 poster, request.startDate(), request.endDate(), request.price(), venue.getVenueId(), memberId,
@@ -130,6 +160,35 @@ public class EntryRegistrationService {
         return request.slots().stream()
                 .sorted(Comparator.comparing(Slot::date).thenComparing(Slot::startsAt))
                 .toList();
+    }
+
+    /**
+     * [P] 처음부터 팔 수 없는 행사를 받지 않는다. 방문 시간대마다 판매는 그 시간대 시작에 끝나므로(EntryTicketService)
+     * 접수는 첫 시간대 시작 전에 열리고, 마지막 시간대 시작 뒤로 넘기지 않으며, 이미 지난 시간대와 지난 마감은 받지 않는다.
+     */
+    private void requireSellable(EntryRegistrationRequest request, List<Slot> slots) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (request.endDate().isBefore(now.toLocalDate())) {
+            throw new EntryException(HttpStatus.BAD_REQUEST, "행사 종료일이 이미 지났어요. 행사 기간을 확인해 주세요.");
+        }
+        if (!request.bookingClosesAt().isAfter(now)) {
+            throw new EntryException(HttpStatus.BAD_REQUEST, "예약 접수 종료 시각이 이미 지났어요.");
+        }
+        LocalDateTime firstStart = startOf(slots.get(0));
+        LocalDateTime lastStart = startOf(slots.get(slots.size() - 1));
+        if (!firstStart.isAfter(now)) {
+            throw new EntryException(HttpStatus.BAD_REQUEST, "이미 지난 방문 시간대는 등록할 수 없어요. 방문 날짜와 시각을 확인해 주세요.");
+        }
+        if (!request.bookingOpensAt().isBefore(firstStart)) {
+            throw new EntryException(HttpStatus.BAD_REQUEST, "예약 접수 시작은 모든 방문 시간대 시작보다 빨라야 해요.");
+        }
+        if (request.bookingClosesAt().isAfter(lastStart)) {
+            throw new EntryException(HttpStatus.BAD_REQUEST, "예약 접수 종료는 마지막 방문 시간대 시작보다 늦을 수 없어요.");
+        }
+    }
+
+    private static LocalDateTime startOf(Slot slot) {
+        return LocalDateTime.of(slot.date(), slot.startsAt().withSecond(0).withNano(0));
     }
 
     static String validPoster(String posterUrl) {

@@ -44,7 +44,8 @@ export const EventCard: React.FC<EventCardProps> = ({
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ease-out"
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center text-stone-400 font-black text-sm">
+            // 포스터가 없을 때의 자리 그림. 카테고리는 아래 칩에도 있으므로 보조기기에는 읽히지 않게 한다
+            <div aria-hidden="true" className="w-full h-full flex items-center justify-center text-stone-400 font-black text-sm">
               {event.categoryName}
             </div>
           )}
@@ -76,6 +77,8 @@ export const EventCard: React.FC<EventCardProps> = ({
               onToggleLike?.(e);
             }}
             title={isLiked ? '찜 목록에서 해제' : '찜 목록에 추가'}
+            aria-label={`${event.title} ${isLiked ? '찜 해제' : '찜하기'}`}
+            aria-pressed={isLiked}
             className="absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full bg-white text-stone-700 border border-stone-900 flex items-center justify-center transition-all hover:scale-110 active:scale-90"
           >
             <Heart

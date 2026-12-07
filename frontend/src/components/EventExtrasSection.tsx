@@ -125,7 +125,9 @@ export function EventExtrasSection({ eventId }: { eventId: number }) {
                       {stay.ratingAvg != null ? Number(stay.ratingAvg).toFixed(1) : '-'}
                       <span className="text-stone-400 font-medium">({stay.reviewCount})</span>
                     </span>
-                    <span className="font-black text-stone-900">{stay.minPrice != null ? `${won(stay.minPrice)}~` : ''}</span>
+                    {stay.minPrice != null && (
+                      <span className="font-black text-stone-900">1박 최저 {won(stay.minPrice)}~</span>
+                    )}
                   </div>
                 </div>
               </button>

@@ -63,9 +63,11 @@ export const CategoryRemote: React.FC<CategoryRemoteProps> = ({
 
   return (
     <>
-      {/* ================= 1. DESKTOP FLOATING REMOTE (lg 이상) ================= */}
+      {/* ================= 1. DESKTOP FLOATING REMOTE ================= */}
+      {/* 본문(max-w-5xl)과 리모콘(약 150px)이 옆으로 나란히 들어가는 폭(1360px 이상)에서만 왼쪽에 붙인다.
+          그보다 좁으면 본문 카드·필터·제목을 덮으므로 아래 작은 버튼으로 연다 */}
       <aside
-        className={`hidden lg:flex fixed left-3 xl:left-5 2xl:left-8 top-28 xl:top-32 z-40 flex-col transition-all duration-300 ease-out select-none ${
+        className={`hidden min-[1360px]:flex fixed left-3 xl:left-5 2xl:left-8 top-28 xl:top-32 z-40 flex-col transition-all duration-300 ease-out select-none ${
           isVisible
             ? 'opacity-100 translate-x-0 pointer-events-auto'
             : 'opacity-0 -translate-x-8 pointer-events-none'
@@ -171,9 +173,9 @@ export const CategoryRemote: React.FC<CategoryRemoteProps> = ({
         )}
       </aside>
 
-      {/* ================= 2. MOBILE / TABLET FLOATING REMOTE BUTTON (lg 미만) ================= */}
+      {/* ================= 2. 좁은 화면의 리모콘 버튼 (1360px 미만) ================= */}
       <div
-        className={`lg:hidden fixed left-4 bottom-5 z-40 transition-all duration-300 ${
+        className={`min-[1360px]:hidden fixed left-4 bottom-5 z-40 transition-all duration-300 ${
           isVisible ? 'opacity-100 scale-100 pointer-events-auto' : 'opacity-0 scale-90 pointer-events-none'
         }`}
       >
@@ -181,6 +183,8 @@ export const CategoryRemote: React.FC<CategoryRemoteProps> = ({
           onClick={() => setIsMobileOpen(true)}
           className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-stone-900 text-white border-2 border-stone-900 font-black text-xs cursor-pointer hover:bg-stone-800 active:scale-95"
           title="카테고리 리모콘 열기"
+          aria-haspopup="dialog"
+          aria-expanded={isMobileOpen}
         >
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
           <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300" />
@@ -190,15 +194,21 @@ export const CategoryRemote: React.FC<CategoryRemoteProps> = ({
 
       {/* Mobile Modal Drawer */}
       {isMobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 animate-in fade-in duration-200">
-          <div className="w-full max-w-sm bg-[#fffdf9] border-2 border-stone-900 rounded-3xl p-4 space-y-3">
+        <div className="min-[1360px]:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 animate-in fade-in duration-200"
+          onClick={(e) => { if (e.target === e.currentTarget) setIsMobileOpen(false); }}
+          onKeyDown={(e) => { if (e.key === 'Escape') setIsMobileOpen(false); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="category-remote-title"
+            className="w-full max-w-sm bg-[#fffdf9] border-2 border-stone-900 rounded-3xl p-4 space-y-3">
             <div className="flex items-center justify-between pb-2 border-b-2 border-stone-900">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 border border-stone-900" />
-                <h3 className="font-black text-sm text-stone-900">카테고리 리모콘</h3>
+                <h3 id="category-remote-title" className="font-black text-sm text-stone-900">카테고리 리모콘</h3>
               </div>
               <button
+                type="button"
+                autoFocus
                 onClick={() => setIsMobileOpen(false)}
+                aria-label="리모콘 닫기"
                 className="p-1 rounded-lg hover:bg-stone-200 cursor-pointer"
               >
                 <X className="w-4 h-4 text-stone-700" />

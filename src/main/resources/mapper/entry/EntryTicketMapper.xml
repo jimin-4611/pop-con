@@ -7,7 +7,8 @@
                (t.total_qty - t.sold_qty - t.held_qty - t.offered_qty) AS remaining,
                t.max_per_member, t.sale_starts_at, t.sale_ends_at, t.status,
                s.round_no, s.starts_at AS schedule_starts_at, s.ends_at AS schedule_ends_at,
-               s.status AS schedule_status
+               s.status AS schedule_status,
+               (t.held_qty + t.offered_qty) AS holding
           FROM entry_ticket_type t
           LEFT JOIN event_schedule s ON s.schedule_id = t.schedule_id
          WHERE t.event_id = #{eventId}

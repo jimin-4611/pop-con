@@ -69,7 +69,8 @@ public class EventSearchService {
      */
     public Result search(String keyword, Category category, PageRequest page) {
         String k = SearchHistoryService.normalize(keyword);
-        if (k != null && indexService.isReady() && clock.millis() >= engineDownUntil) {
+        // 쿨다운을 먼저 본다. isReady()는 공유 색인 완료 표시를 엔진에 물을 수 있다
+        if (k != null && clock.millis() >= engineDownUntil && indexService.isReady()) {
             try {
                 return searchEngine(k, category, page);
             } catch (SearchQueryRejectedException e) {

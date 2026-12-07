@@ -29,4 +29,19 @@ class SiteGuideTest {
 
         assertThat(text).isNotBlank().doesNotContain("{{");
     }
+
+    /**
+     * [T-10] 취소 수수료 안내가 지금 정책과 맞아야 한다. "당일 취소는 무료"라고만 쓰면 다른 날은 수수료가 있는 것처럼 읽힌다.
+     * 수수료율이 바뀌면 이 테스트가 깨지므로 안내서 문장도 함께 고친다.
+     */
+    @Test
+    void 취소_수수료_안내가_정책과_맞다() {
+        String text = new SiteGuide().text();
+
+        assertThat(Policy.CANCEL_FEE_PERCENT_AFTER_BOOKING_DAY).isZero();
+        assertThat(text)
+                .contains("지금은 취소 수수료가 없다")
+                .contains("수수료율 0%")
+                .doesNotContain("예매 당일 취소는 수수료가 없다");
+    }
 }

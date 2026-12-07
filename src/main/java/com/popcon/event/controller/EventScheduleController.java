@@ -8,8 +8,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.List;
 
 /** [P][C-05] 회차 조회, [C-04] 날짜별 바로 예매. 비회원 공개 (SecurityConfig의 GET /api/events/** 규칙) */
@@ -34,10 +32,6 @@ public class EventScheduleController {
     /** date = yyyy-MM-dd */
     @GetMapping("/api/events/calendar/bookable")
     public List<EventScheduleService.Bookable> bookable(@RequestParam(name = "date") String date) {
-        try {
-            return scheduleService.findBookableOn(LocalDate.parse(date));
-        } catch (DateTimeParseException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "date는 yyyy-MM-dd 형식입니다.");
-        }
+        return scheduleService.findBookableOn(EventQueryParams.date(date, "date"));
     }
 }

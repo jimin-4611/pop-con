@@ -69,7 +69,17 @@
                 <bind name="keywordLike" value="@com.popcon.common.util.SqlLike@escape(keyword)"/>
                 AND (e.title LIKE CONCAT('%', #{keywordLike}, '%') ESCAPE '!'
                      OR e.organizer_name LIKE CONCAT('%', #{keywordLike}, '%') ESCAPE '!'
-                     OR v.name LIKE CONCAT('%', #{keywordLike}, '%') ESCAPE '!')
+                     OR v.name LIKE CONCAT('%', #{keywordLike}, '%') ESCAPE '!'
+                     OR EXISTS (SELECT 1 FROM event_tag kt
+                                 WHERE kt.event_id = e.event_id
+                                   AND kt.tag LIKE CONCAT('%', #{keywordLike}, '%') ESCAPE '!'))
+            </if>
+            <if test="tag != null">
+                <!-- [S][C-05] 소개 태그 일부만 맞아도 찾는다 ('아이'가 '아이와함께'에 걸리게) -->
+                <bind name="tagLike" value="@com.popcon.common.util.SqlLike@escape(tag)"/>
+                AND EXISTS (SELECT 1 FROM event_tag t
+                             WHERE t.event_id = e.event_id
+                               AND t.tag LIKE CONCAT('%', #{tagLike}, '%') ESCAPE '!')
             </if>
             <!-- [S] 자연어 검색: 기간이 겹치는 행사, 최저가가 상한 이하인 행사 (가격 정보가 없으면 제외) -->
             <if test="dateFrom != null">

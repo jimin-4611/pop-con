@@ -11,6 +11,9 @@ import java.util.List;
 @Mapper
 public interface SearchHistoryMapper {
 
+    /** 회원 행을 잠그고 회원 상태를 돌려준다. 회원이 없으면 null */
+    String lockMemberStatus(@Param("memberId") long memberId);
+
     /** 같은 검색어가 있으면 시각만 갱신 (uk_member_search_keyword) */
     int upsert(@Param("memberId") long memberId, @Param("keyword") String keyword,
                @Param("searchedAt") LocalDateTime searchedAt);

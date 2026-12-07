@@ -7,6 +7,7 @@ import com.popcon.event.dto.EventCard;
 import com.popcon.event.dto.EventSearchCondition;
 import com.popcon.event.service.EventService;
 import com.popcon.search.mapper.SearchEventMapper;
+import com.popcon.search.mapper.SearchIndexRetryMapper;
 import com.popcon.search.repository.EventSearchEngine;
 import com.popcon.search.repository.EventSearchEngine.SearchEngineException;
 import org.junit.jupiter.api.BeforeEach;
@@ -145,6 +146,60 @@ class EventSearchServiceTest {
         assertThat(blank.engine()).isEqualTo(EventSearchService.Engine.MYSQL);
         assertThat(blank.query()).isNull();
         verify(engine, never()).search(any());
+    }
+
+    @Test
+    void 전체_색인을_안_한_서버도_공유_색인_표시가_있으면_엔진으로_찾는다() {
+        EventSearchService follower = followerNode();
+        when(engine.isFullSynced()).thenReturn(true);
+        when(engine.search(any())).thenReturn(new EventSearchEngine.Hits(1, List.of(
+                new EventSearchEngine.Hit(1L, "모네"))));
+        when(mapper.findCardsByIds(anyList(), any())).thenReturn(List.of(card(1L)));
+
+        EventSearchService.Result result = follower.search("모네", null, new PageRequest(1, 12));
+
+        assertThat(result.engine()).isEqualTo(EventSearchService.Engine.ELASTICSEARCH);
+        assertThat(result.highlights()).containsOnlyKeys(1L);
+        verify(engine, never()).ensureIndex();
+        verify(eventService, never()).search(any());
+    }
+
+    @Test
+    void 공유_색인_표시가_없으면_MySQL로_찾는다() {
+        EventSearchService follower = followerNode();
+        when(engine.isFullSynced()).thenReturn(false);
+
+        assertThat(follower.search("모네", null, new PageRequest(1, 12)).engine())
+                .isEqualTo(EventSearchService.Engine.MYSQL);
+        verify(engine, never()).search(any());
+    }
+
+    @Test
+    void 공유_색인을_쓰는_서버도_엔진이_실패하면_MySQL로_가고_엔진이_응답하면_돌아온다() {
+        EventSearchService follower = followerNode();
+        when(engine.isFullSynced()).thenReturn(true);
+        when(engine.search(any()))
+                .thenThrow(new SearchEngineException("connection refused", null))
+                .thenReturn(new EventSearchEngine.Hits(0, List.of()));
+
+        assertThat(follower.search("모네", null, new PageRequest(1, 12)).engine())
+                .isEqualTo(EventSearchService.Engine.MYSQL);
+        // 쿨다운 동안에는 엔진에 표시도 묻지 않는다
+        assertThat(follower.search("모네", null, new PageRequest(1, 12)).engine())
+                .isEqualTo(EventSearchService.Engine.MYSQL);
+        verify(engine, times(1)).isFullSynced();
+        verify(engine, times(1)).search(any());
+
+        clock.advanceSeconds(31);
+        assertThat(follower.search("모네", null, new PageRequest(1, 12)).engine())
+                .isEqualTo(EventSearchService.Engine.ELASTICSEARCH);
+    }
+
+    /** 색인 락을 잡지 못해 전체 색인을 한 번도 하지 않은 서버 */
+    private EventSearchService followerNode() {
+        EventIndexService followerIndex = new EventIndexService(mapper, mock(SearchIndexRetryMapper.class), engine,
+                true, clock);
+        return new EventSearchService(engine, followerIndex, mapper, eventService, clock);
     }
 
     private static EventCard card(long id) {

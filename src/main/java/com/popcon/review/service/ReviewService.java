@@ -6,6 +6,7 @@ import com.popcon.common.dto.PageRequest;
 import com.popcon.common.dto.PageResponse;
 import com.popcon.event.domain.Event;
 import com.popcon.event.mapper.EventMapper;
+import com.popcon.member.mapper.MemberMapper;
 import com.popcon.review.domain.Review;
 import com.popcon.review.dto.ReviewRow;
 import com.popcon.review.dto.ReviewSummary;
@@ -26,10 +27,12 @@ import java.util.Objects;
  * 쓸 수 있는 사람 (TODO(확인 필요): 설계서의 리뷰 작성 조건과 맞출 것. 지금은 임시 규칙):
  * <ol>
  *   <li>그 행사 티켓으로 입장한(USED) 회원 → 관람 인증 리뷰 (review.ticket_id)</li>
- *   <li>확정된 예매(티켓·입장권 구매)가 있고 행사가 시작된 뒤</li>
- *   <li>행사가 끝난 뒤(종료일 다음 날부터)에는 로그인 회원 누구나 (관람 인증 표시 없음)</li>
+ *   <li>확정된 예매(티켓·입장권 구매)가 있고 그 회차가 끝난 뒤 (날짜가 아니라 회차 종료 시각 기준)</li>
+ *   <li>행사가 끝난 뒤(종료일 다음 날부터)에는 로그인 회원 누구나</li>
  * </ol>
- * 행사를 등록한 관계자는 자기 행사에 리뷰를 쓸 수 없다. 정지 회원은 SuspendedMemberInterceptor가 쓰기 요청을 막는다.
+ * 관람 인증(verified)은 입장한 티켓이 있을 때만이다. 작성 가능 여부(eligibility)와 저장(write)은 같은 판정(decide)을 쓴다.
+ * 행사를 등록한 관계자는 자기 행사에 리뷰를 쓸 수 없다. 정지 회원은 SuspendedMemberInterceptor가 쓰기 요청을 막고,
+ * 작성 가능 여부도 false로 알려 준다.
  */
 @Service
 public class ReviewService {
@@ -45,23 +48,31 @@ public class ReviewService {
     public record Eligibility(boolean canWrite, boolean verified, String reason, ReviewView myReview) {
     }
 
+    static final String NOT_YET = "관람한 뒤(입장 확인 후) 또는 행사가 끝난 뒤에 리뷰를 쓸 수 있어요.";
+    static final String SUSPENDED_REASON = "정지된 계정은 리뷰를 쓸 수 없어요.";
+    static final String HIDDEN_REASON = "관리자가 숨긴 리뷰가 있어 새로 쓸 수 없어요.";
+
     private final ReviewMapper reviewMapper;
     private final EventMapper eventMapper;
+    private final MemberMapper memberMapper;
     private final Clock clock;
 
     @Autowired
-    public ReviewService(ReviewMapper reviewMapper, EventMapper eventMapper) {
-        this(reviewMapper, eventMapper, Clock.system(Policy.ZONE));
+    public ReviewService(ReviewMapper reviewMapper, EventMapper eventMapper, MemberMapper memberMapper) {
+        this(reviewMapper, eventMapper, memberMapper, Clock.system(Policy.ZONE));
     }
 
-    ReviewService(ReviewMapper reviewMapper, EventMapper eventMapper, Clock clock) {
+    ReviewService(ReviewMapper reviewMapper, EventMapper eventMapper, MemberMapper memberMapper, Clock clock) {
         this.reviewMapper = reviewMapper;
         this.eventMapper = eventMapper;
+        this.memberMapper = memberMapper;
         this.clock = clock;
     }
 
+    /** 행사 상세와 같은 기준(EventMapper.findById)으로 보이지 않는 행사면 404 */
     @Transactional(readOnly = true)
     public ReviewPage list(long eventId, Long viewerId, PageRequest page) {
+        requireEvent(eventId);
         ReviewSummary summary = reviewMapper.summarize(eventId);
         long count = summary == null || summary.reviewCount() == null ? 0 : summary.reviewCount();
         List<ReviewView> rows = count == 0 || page.getOffset() >= count ? List.of()
@@ -77,6 +88,10 @@ public class ReviewService {
         if (memberId == null) {
             return new Eligibility(false, false, "로그인하면 리뷰를 쓸 수 있어요.", null);
         }
+        // 세션의 상태는 로그인 시점 값이라 DB로 다시 본다 (SuspendedMemberInterceptor와 같은 기준)
+        if ("SUSPENDED".equals(memberMapper.findStatusById(memberId))) {
+            return new Eligibility(false, false, SUSPENDED_REASON, null);
+        }
         Review mine = reviewMapper.findByMemberAndEvent(memberId, eventId);
         if (mine != null && mine.isVisible()) {
             return new Eligibility(false, mine.ticketId() != null, "이미 리뷰를 썼어요. 수정하거나 지울 수 있어요.",
@@ -84,11 +99,11 @@ public class ReviewService {
                             true, null, false));
         }
         if (mine != null && Review.HIDDEN.equals(mine.status())) {
-            return new Eligibility(false, false, "관리자가 숨긴 리뷰가 있어 새로 쓸 수 없어요.", null);
+            return new Eligibility(false, false, HIDDEN_REASON, null);
         }
         Decision decision = decide(event, memberId);
-        return new Eligibility(decision.allowed(), decision.ticketId() != null || decision.bookingVerified(),
-                decision.reason(), null);
+        // 저장되는 리뷰의 verified(ticket_id 있음)와 같은 값
+        return new Eligibility(decision.allowed(), decision.ticketId() != null, decision.reason(), null);
     }
 
     @Transactional
@@ -104,7 +119,7 @@ public class ReviewService {
         if (existing != null) {
             if (!Review.DELETED.equals(existing.status())) {
                 throw new ReviewException(HttpStatus.CONFLICT, existing.isVisible()
-                        ? "이미 이 행사에 리뷰를 썼어요." : "관리자가 숨긴 리뷰가 있어 새로 쓸 수 없어요.");
+                        ? "이미 이 행사에 리뷰를 썼어요." : HIDDEN_REASON);
             }
             if (reviewMapper.revive(existing.reviewId(), memberId, decision.ticketId(), r, text) != 1) {
                 throw new ReviewException(HttpStatus.CONFLICT, "리뷰를 저장하지 못했어요. 다시 시도해 주세요.");
@@ -118,13 +133,13 @@ public class ReviewService {
             }
         }
         Review saved = reviewMapper.findByMemberAndEvent(memberId, eventId);
-        return new ReviewView(saved.reviewId(), null, saved.rating(), saved.content(), saved.ticketId() != null,
-                true, LocalDateTime.now(clock).withNano(0), false);
+        // 목록과 같은 모양으로 돌려준다 (닉네임·작성 시각은 DB 값)
+        return view(reviewMapper.findRowById(saved.reviewId()), memberId);
     }
 
     @Transactional
     public void update(long eventId, long reviewId, long memberId, Integer rating, String content) {
-        Review review = requireOwnVisible(eventId, reviewId, memberId);
+        Review review = requireOwnVisible(eventId, reviewId, memberId, "고칠");
         if (reviewMapper.update(review.reviewId(), memberId, validRating(rating), validContent(content)) != 1) {
             throw new ReviewException(HttpStatus.CONFLICT, "리뷰를 수정하지 못했어요. 새로고침 후 다시 시도해 주세요.");
         }
@@ -132,34 +147,35 @@ public class ReviewService {
 
     @Transactional
     public void delete(long eventId, long reviewId, long memberId) {
-        Review review = requireOwnVisible(eventId, reviewId, memberId);
+        Review review = requireOwnVisible(eventId, reviewId, memberId, "지울");
         if (reviewMapper.softDelete(review.reviewId(), memberId) != 1) {
             throw new ReviewException(HttpStatus.CONFLICT, "리뷰를 지우지 못했어요. 새로고침 후 다시 시도해 주세요.");
         }
     }
 
-    private record Decision(boolean allowed, Long ticketId, boolean bookingVerified, String reason) {
+    /** ticketId: 관람 인증 근거 티켓 (입장한 티켓이 있을 때만) */
+    private record Decision(boolean allowed, Long ticketId, String reason) {
     }
 
     private Decision decide(Event event, long memberId) {
         if (Objects.equals(event.getOwnerMemberId(), memberId)) {
-            return new Decision(false, null, false, "내가 등록한 행사에는 리뷰를 쓸 수 없어요.");
+            return new Decision(false, null, "내가 등록한 행사에는 리뷰를 쓸 수 없어요.");
         }
         Long usedTicket = reviewMapper.findUsedTicketId(memberId, event.getEventId());
         if (usedTicket != null) {
-            return new Decision(true, usedTicket, false, null);
+            return new Decision(true, usedTicket, null);
         }
-        LocalDate today = LocalDate.now(clock);
-        boolean started = event.getStartDate() != null && !today.isBefore(event.getStartDate());
-        if (started && reviewMapper.countConfirmedBookings(memberId, event.getEventId()) > 0) {
+        LocalDateTime now = LocalDateTime.now(clock).withNano(0);
+        if (reviewMapper.countEndedBookings(memberId, event.getEventId(), now) > 0) {
             // TODO(확인 필요): 입장권(entry_hold) 구매는 ticket 행이 없어 관람 인증(ticket_id)을 남기지 못한다
-            return new Decision(true, null, true, null);
+            return new Decision(true, null, null);
         }
+        LocalDate today = now.toLocalDate();
         boolean ended = event.getEndDate() != null && today.isAfter(event.getEndDate());
         if (ended) {
-            return new Decision(true, null, false, null);
+            return new Decision(true, null, null);
         }
-        return new Decision(false, null, false, "관람한 뒤(입장 확인 후) 또는 행사가 끝난 뒤에 리뷰를 쓸 수 있어요.");
+        return new Decision(false, null, NOT_YET);
     }
 
     private Event requireEvent(long eventId) {
@@ -170,13 +186,14 @@ public class ReviewService {
         return event;
     }
 
-    private Review requireOwnVisible(long eventId, long reviewId, long memberId) {
+    /** action: 남의 리뷰일 때 문구에 넣을 동작 ("고칠", "지울") */
+    private Review requireOwnVisible(long eventId, long reviewId, long memberId, String action) {
         Review review = reviewMapper.findById(reviewId);
         if (review == null || review.eventId() != eventId || !review.isVisible()) {
             throw new ReviewException(HttpStatus.NOT_FOUND, "리뷰를 찾을 수 없어요.");
         }
         if (review.memberId() != memberId) {
-            throw new ReviewException(HttpStatus.FORBIDDEN, "내가 쓴 리뷰만 고칠 수 있어요.");
+            throw new ReviewException(HttpStatus.FORBIDDEN, "내가 쓴 리뷰만 " + action + " 수 있어요.");
         }
         return review;
     }

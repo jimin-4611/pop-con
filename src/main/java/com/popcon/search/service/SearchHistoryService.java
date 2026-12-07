@@ -15,6 +15,8 @@ import java.util.List;
 @Service
 public class SearchHistoryService {
 
+    private static final String SUSPENDED = "SUSPENDED";
+
     private final SearchHistoryMapper mapper;
     private final Clock clock;
 
@@ -36,10 +38,16 @@ public class SearchHistoryService {
         return k;
     }
 
+    /**
+     * 저장 후 최근 N개만 남긴다. 회원 행을 먼저 잠가 같은 회원의 동시 저장을 차례로 처리한다 (교착 상태 방지).
+     * 정지 회원은 검색 기록을 지울 수 없으므로(쓰기 403) 새로 쌓지도 않는다.
+     */
     @Transactional
     public void record(long memberId, String keyword) {
         String k = normalize(keyword);
         if (k == null) return;
+        String status = mapper.lockMemberStatus(memberId);
+        if (status == null || SUSPENDED.equals(status)) return;
         mapper.upsert(memberId, k, LocalDateTime.now(clock).withNano(0));
         mapper.deleteOlderThanRecent(memberId, Policy.SEARCH_HISTORY_SIZE);
     }

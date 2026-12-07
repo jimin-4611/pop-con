@@ -11,6 +11,9 @@ import co.elastic.clients.elasticsearch.core.BulkResponse;
 import co.elastic.clients.elasticsearch.core.DeleteByQueryResponse;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
+import co.elastic.clients.elasticsearch.indices.GetMappingResponse;
+import co.elastic.clients.elasticsearch.indices.get_mapping.IndexMappingRecord;
+import co.elastic.clients.json.JsonData;
 import com.popcon.search.domain.EventSearchDocument;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
@@ -31,6 +34,8 @@ import java.util.Map;
 public class ElasticsearchEventSearchEngine implements EventSearchEngine {
 
     private static final String INDEX_SETTINGS = "elasticsearch/events-index.json";
+    /** 전체 색인 완료 표시를 넣는 색인 매핑 _meta 키. 색인 설정에는 임의 키를 넣을 수 없어 _meta에 둔다 */
+    private static final String META_FULL_SYNCED_AT = "fullSyncedAt";
 
     /** 같은 분석기(nori) 묶음 안에서 검색어 단어가 모두 어딘가에 있어야 맞는다 (예: "성수 팝업" = 주소 + 카테고리) */
     private static final List<String> NORI_FIELDS = List.of(
@@ -119,6 +124,32 @@ public class ElasticsearchEventSearchEngine implements EventSearchEngine {
             return response.deleted() == null ? 0 : response.deleted();
         } catch (IOException | RuntimeException e) {
             throw new SearchEngineException("오래된 색인 정리 실패: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void markFullSynced(long syncedAt) {
+        try {
+            client.indices().putMapping(p -> p.index(index).meta(META_FULL_SYNCED_AT, JsonData.of(syncedAt)));
+        } catch (IOException | RuntimeException e) {
+            throw new SearchEngineException("전체 색인 완료 표시 실패: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public boolean isFullSynced() {
+        try {
+            GetMappingResponse response = client.indices().getMapping(g -> g.index(index));
+            return response.result().values().stream()
+                    .map(IndexMappingRecord::mappings)
+                    .anyMatch(mapping -> mapping != null && mapping.meta().containsKey(META_FULL_SYNCED_AT));
+        } catch (ElasticsearchException e) {
+            if (e.status() == 404) {
+                return false; // 아직 색인이 없음
+            }
+            throw new SearchEngineException("전체 색인 완료 표시 조회 실패: " + e.getMessage(), e);
+        } catch (IOException | RuntimeException e) {
+            throw new SearchEngineException("전체 색인 완료 표시 조회 실패: " + e.getMessage(), e);
         }
     }
 

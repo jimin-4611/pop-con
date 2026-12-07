@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Search, X, ArrowLeft, Sparkles, MapPin, Clock, Loader2 } from 'lucide-react';
 import { CultureEvent } from '../types';
 import { EventCard } from './EventCard';
@@ -6,16 +6,16 @@ import { Pagination } from './Pagination';
 import {
   SearchHistoryItem, SearchResult, clearSearchHistory, deleteSearchHistory, fetchSearchHistory, searchEvents, splitHighlight,
 } from '../api/search';
+import { fetchEventPage, type EventPage } from '../api/events';
 
 /**
  * [S] 통합 검색 화면. 서버 GET /api/events/search(Elasticsearch, 꺼져 있으면 MySQL)로 찾는다.
  * - 입력 중에는 찾지 않고 엔터·인기 검색어·최근 검색어를 누르면 검색한다 (최근 검색어에 저장)
  * - 결과는 페이지 번호로 나눠 본다 (서버 페이징, 한 페이지 PAGE_SIZE개)
  * - 로그인 회원은 검색창 아래에 최근 검색어가 보이고 하나씩·전체 지울 수 있다
- * - 서버에 닿지 못하면 화면에 받아 둔 행사(events)에서 글자로 찾는다
+ * - 검색어가 없거나 검색 서버에 닿지 못하면 행사 목록 API(GET /api/events, 서버 페이징)에서 본다
  */
 interface SearchViewProps {
-  events: CultureEvent[];
   onOpenDetail: (event: CultureEvent) => void;
   onBackToExplore: () => void;
   wishlist: number[];
@@ -26,15 +26,6 @@ interface SearchViewProps {
 }
 
 const PAGE_SIZE = 24;
-
-/** 서버에 닿지 못했을 때: 받아 둔 행사에서 글자로 찾기 (예전 화면 동작) */
-function localMatch(events: CultureEvent[], query: string): CultureEvent[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return events;
-  return events.filter((ev) =>
-    [ev.title, ev.spot, ev.location, ev.categoryName, ev.desc ?? '', ...ev.tags].some((v) => v.toLowerCase().includes(q)),
-  );
-}
 
 function HighlightedTitle({ text }: { text: string }) {
   return (
@@ -51,7 +42,6 @@ function HighlightedTitle({ text }: { text: string }) {
 }
 
 export const SearchView: React.FC<SearchViewProps> = ({
-  events,
   onOpenDetail,
   onBackToExplore,
   wishlist,
@@ -75,6 +65,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const resultsRef = useRef<HTMLDivElement>(null);
   const [history, setHistory] = useState<SearchHistoryItem[]>([]);
   const [historyError, setHistoryError] = useState('');
+  // 검색어가 없거나 검색 서버에 닿지 못했을 때 보는 행사 목록 (보이는 페이지만 받는다)
+  const [browse, setBrowse] = useState<EventPage | null>(null);
+  const [browseLoading, setBrowseLoading] = useState(false);
+  const [browseError, setBrowseError] = useState('');
 
   // Autofocus on mount
   useEffect(() => {
@@ -191,32 +185,44 @@ export const SearchView: React.FC<SearchViewProps> = ({
     }
   };
 
-  // 검색어가 없으면 받아 둔 행사, 서버에 닿지 못하면 받아 둔 행사에서 글자로, 그 밖에는 서버 결과
+  // 검색어가 없으면 행사 목록(지역 칩은 장소 이름 검색어로), 검색 서버에 닿지 못하면 같은 목록 API에서 검색어로 찾는다
   const searchedQuery = search.q;
+  const browsing = !searchedQuery || offline;
+  const browseKeyword = searchedQuery || (selectedLocation === 'all' ? '' : selectedLocation);
+  useEffect(() => {
+    if (!browsing) {
+      setBrowse(null);
+      setBrowseError('');
+      return;
+    }
+    const controller = new AbortController();
+    setBrowseLoading(true);
+    setBrowseError('');
+    fetchEventPage({ category: selectedCategory, keyword: browseKeyword, sort: 'popular', page, size: PAGE_SIZE }, controller.signal)
+      .then(setBrowse)
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setBrowse(null);
+        setBrowseError('행사 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setBrowseLoading(false);
+      });
+    return () => controller.abort();
+  }, [browsing, browseKeyword, selectedCategory, page]);
+
   const usingServer = Boolean(searchedQuery) && !offline && result !== null;
   const byLocation = (ev: CultureEvent) =>
     selectedLocation === 'all' || ev.location.includes(selectedLocation) || ev.spot.includes(selectedLocation);
 
-  // 서버 결과: 서버가 페이지를 나눠 준다 (지역 칩은 받은 페이지 안에서 거른다)
-  // 받아 둔 행사(검색어 없음·서버 연결 실패): 화면에서 거른 뒤 페이지로 자른다
-  const localEvents = useMemo(
-    () =>
-      usingServer
-        ? []
-        : localMatch(events, searchedQuery)
-          .filter((ev) => selectedCategory === 'all' || ev.category === selectedCategory)
-          .filter(byLocation),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [usingServer, events, searchedQuery, selectedCategory, selectedLocation],
-  );
-  const totalPages = usingServer ? result!.totalPages : Math.max(1, Math.ceil(localEvents.length / PAGE_SIZE));
+  // 검색 결과는 서버가 페이지를 나눠 준다. 검색어가 있을 때 지역 칩은 받은 페이지 안에서 거른다
+  const pageData: { events: CultureEvent[]; totalCount: number; totalPages: number } | null = usingServer ? result : browse;
+  const filterInPage = Boolean(searchedQuery) && selectedLocation !== 'all';
+  const filteredEvents = pageData ? (filterInPage ? pageData.events.filter(byLocation) : pageData.events) : [];
+  const totalPages = Math.max(1, pageData?.totalPages ?? 1);
   const currentPage = Math.min(page, totalPages);
-  const filteredEvents = usingServer
-    ? result!.events.filter(byLocation)
-    : localEvents.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  const totalCount = usingServer
-    ? (selectedLocation === 'all' ? result!.totalCount : filteredEvents.length)
-    : localEvents.length;
+  const totalCount = pageData ? (filterInPage ? filteredEvents.length : pageData.totalCount) : 0;
+  const busy = loading || browseLoading;
 
   const resetAll = () => {
     setQuery('');
@@ -278,6 +284,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
               }}
               className="p-1 rounded-full hover:bg-stone-200 text-stone-400 hover:text-stone-700 cursor-pointer ml-2 flex-shrink-0"
               title="검색어 지우기"
+              aria-label="검색어 지우기"
             >
               <X className="w-5 h-5" />
             </button>
@@ -365,7 +372,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
               return (
                 <button
                   key={loc.id}
-                  onClick={() => { setSelectedLocation(loc.id); if (!usingServer) setPage(1); }}
+                  onClick={() => { setSelectedLocation(loc.id); if (!searchedQuery) setPage(1); }}
                   className={`px-2.5 py-1 rounded-lg font-bold border transition-all cursor-pointer flex-shrink-0 ${
                     isActive
                       ? 'bg-stone-800 text-white border-stone-800'
@@ -392,7 +399,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
             </h3>
             <p className="text-xs text-stone-500 mt-0.5">
               총 <strong className="text-stone-900 font-mono">{totalCount}</strong>개의 행사가 검색되었습니다.
-              {offline && <span className="ml-1 text-amber-700">검색 서버에 연결하지 못해 화면에 있는 행사에서 찾았어요.</span>}
+              {offline && <span className="ml-1 text-amber-700">검색 서버에 연결하지 못해 행사 이름·장소로만 찾았어요.</span>}
             </p>
           </div>
 
@@ -407,14 +414,16 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
 
         {/* Event Cards Grid */}
-        {loading && !result && searchedQuery && !offline ? (
+        {busy && !pageData ? (
           <div className="py-16 flex justify-center">
             <Loader2 className="w-6 h-6 animate-spin text-stone-400" />
           </div>
+        ) : browsing && browseError ? (
+          <p role="alert" className="bg-white border-2 border-rose-300 rounded-3xl p-8 text-center text-sm font-bold text-rose-700">{browseError}</p>
         ) : filteredEvents.length > 0 ? (
           <>
-            <div aria-busy={loading}
-              className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 transition-opacity ${loading ? 'opacity-50' : ''}`}>
+            <div aria-busy={busy}
+              className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 transition-opacity ${busy ? 'opacity-50' : ''}`}>
               {filteredEvents.map((ev) => {
                 const highlight = usingServer ? result!.highlights[String(ev.id)] : undefined;
                 return (

@@ -21,6 +21,15 @@ public interface EventSearchEngine {
     /** 전체 색인 뒤 정리: syncedAt이 이 값보다 작은 문서(이번 작업에서 다시 넣지 않은 행사)를 지운다 */
     long deleteNotSyncedSince(long syncedAt);
 
+    /**
+     * 전체 색인이 끝났다는 표시를 색인 자체에 남긴다. 표시는 색인과 함께 있어서,
+     * 색인을 지우고 다시 만들면 다음 전체 색인 전까지는 표시도 없다
+     */
+    void markFullSynced(long syncedAt);
+
+    /** 어느 서버든 이 색인에 전체 색인을 한 번이라도 끝냈으면 true. 색인이 없으면 false */
+    boolean isFullSynced();
+
     /** 색인의 index.max_result_window 기본값. offset + size가 이 값을 넘는 검색은 엔진이 400으로 거부한다 */
     int MAX_RESULT_WINDOW = 10_000;
 

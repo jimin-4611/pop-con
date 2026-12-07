@@ -31,7 +31,7 @@ public record EntryRegistrationRequest(
         @NotNull LocalDateTime bookingOpensAt,
         @NotNull LocalDateTime bookingClosesAt,
         @NotNull @Min(1) @Max(4) Integer maxPerMember,
-        @NotNull @PositiveOrZero @Max(10_000_000) Integer price,
+        @NotNull @PositiveOrZero @Max(Policy.REGISTRATION_MAX_PRICE) Integer price,
         @NotEmpty @Size(max = 200) List<@NotNull @Valid Slot> slots,
         /** [P][C-10] 행사 공지 (없으면 null) */
         @Size(max = Policy.EVENT_NOTICE_MAX_LENGTH) String notice,
