@@ -15,6 +15,7 @@ import com.popcon.ticketing.service.BookingException;
 import com.popcon.ticketing.service.SeatReturnService;
 import com.popcon.waitlist.mapper.WaitlistMapper;
 import com.popcon.waitlist.mapper.WaitlistMapper.SaleTicketing;
+import com.popcon.waitlist.service.OfferReservationLocks;
 import com.popcon.waitlist.service.OfferReservationWriter;
 import com.popcon.waitlist.service.WaitlistLinks;
 import org.slf4j.Logger;
@@ -26,7 +27,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * [L-04] 당첨 좌석 결제·포기·기한 초과.
@@ -42,6 +46,7 @@ import java.util.Objects;
 @Profile("cluster")
 public class LotteryWinService {
     private static final Logger log = LoggerFactory.getLogger(LotteryWinService.class);
+    private static final String CHANGED = "당첨 좌석 상태가 바뀌었어요. 다시 불러와 주세요.";
 
     private final LotteryMapper mapper;
     private final WaitlistMapper saleMapper;
@@ -73,13 +78,14 @@ public class LotteryWinService {
         if (peek.isEmpty()) throw new BookingException(HttpStatus.CONFLICT, "결제할 당첨 좌석이 없어요.");
         SaleTicketing ticketing = ticketingOf(entry);
 
+        Map<Long, String> reservations = OfferReservationLocks.lock(saleMapper, reservationIds(peek));
         List<Long> seatIds = peek.stream().map(WinSeatRow::seatId).sorted().toList();
         List<LockedSeat> seats = bookingMapper.lockSeatsByIds(seatIds);
         List<WinSeatRow> wins = mapper.lockActiveWinSeats(entryId);
-        Long pending = pendingReservation(wins);
+        Long pending = OfferReservationLocks.pendingAfterSeats(saleMapper, reservationIds(wins), reservations, CHANGED);
         if (pending != null) return reservationWriter.response(pending, seats, ticketing, now);
         if (wins.isEmpty() || !wins.stream().map(WinSeatRow::seatId).sorted().toList().equals(seatIds)) {
-            throw new BookingException(HttpStatus.CONFLICT, "당첨 좌석 상태가 바뀌었어요. 다시 불러와 주세요.");
+            throw new BookingException(HttpStatus.CONFLICT, CHANGED);
         }
         long reservationId = reservationWriter.create(memberId, ticketing, seats, now);
         mapper.setWinSeatReservation(wins.stream().map(WinSeatRow::winSeatId).toList(), reservationId);
@@ -100,7 +106,7 @@ public class LotteryWinService {
             }
         }
         if (!end(entry, peek, false, now())) {
-            throw new BookingException(HttpStatus.CONFLICT, "당첨 좌석 상태가 바뀌었어요. 다시 불러와 주세요.");
+            throw new BookingException(HttpStatus.CONFLICT, CHANGED);
         }
         if (pending != null && "PENDING".equals(saleMapper.findReservationStatus(pending))) {
             bookingMapper.updateItemStatus(pending, "PENDING", "CANCELLED");
@@ -146,13 +152,19 @@ public class LotteryWinService {
         log.info("[L-04] 당첨 좌석 결제 완료 reservationId={} seats={}", reservationId, paid.size());
     }
 
-    /** 당첨 좌석을 RETURNED로 끝내고 좌석을 반환한다. 좌석 → 당첨 좌석 순으로 잠근 뒤 다시 확인한다 */
+    /**
+     * 당첨 좌석을 RETURNED로 끝내고 좌석을 반환한다. 좌석 → 당첨 좌석 순으로 잠근 뒤 다시 확인한다.
+     * peek에 있던 예매는 호출 쪽이 먼저 잠그고(findReservationStatus는 FOR UPDATE) 상태를 확인했다.
+     */
     private boolean end(EntryRow entry, List<WinSeatRow> peek, boolean expiredOnly, LocalDateTime now) {
         if (peek.isEmpty()) return false;
         List<Long> seatIds = peek.stream().map(WinSeatRow::seatId).sorted().toList();
         bookingMapper.lockSeatsByIds(seatIds);
         List<WinSeatRow> wins = mapper.lockActiveWinSeats(entry.entryId());
         if (wins.isEmpty()) return false;
+        // peek 뒤에 purchase가 커밋돼 새 예매(PENDING)가 붙었으면 끝내지 않는다. 끝내면 그 예매가 PENDING으로 남아 좌석을 영구히 막는다.
+        // 지금 그 예매를 잠그면 잠금 순서(예매 → 좌석)가 뒤집히므로 상태가 바뀐 것으로 보고, 다음 정리 때 예매부터 다시 본다
+        if (!reservationIds(peek).containsAll(reservationIds(wins))) return false;
         List<Long> lockedSeats = wins.stream().map(WinSeatRow::seatId).sorted().toList();
         if (!seatIds.containsAll(lockedSeats)) return false;
         if (expiredOnly && wins.stream().anyMatch(win -> win.payDeadlineAt() != null && win.payDeadlineAt().isAfter(now))) {
@@ -169,10 +181,13 @@ public class LotteryWinService {
         return mapper.findWinSeatsByEntry(entryId).stream().filter(win -> "OFFERED".equals(win.status())).toList();
     }
 
+    /** 당첨 좌석으로 만든 예매를 잠그고(좌석보다 먼저) 그중 아직 진행 중(PENDING)인 것 */
     private Long pendingReservation(List<WinSeatRow> wins) {
-        return wins.stream().map(WinSeatRow::reservationId).filter(Objects::nonNull).distinct()
-                .filter(id -> "PENDING".equals(saleMapper.findReservationStatus(id)))
-                .findFirst().orElse(null);
+        return OfferReservationLocks.pending(OfferReservationLocks.lock(saleMapper, reservationIds(wins)));
+    }
+
+    private static Set<Long> reservationIds(List<WinSeatRow> wins) {
+        return wins.stream().map(WinSeatRow::reservationId).filter(Objects::nonNull).collect(Collectors.toSet());
     }
 
     private SaleTicketing ticketingOf(EntryRow entry) {

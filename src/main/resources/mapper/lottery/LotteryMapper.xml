@@ -144,6 +144,11 @@
         SELECT COUNT(*) FROM layout_seat WHERE layout_id = #{layoutId} AND status &lt;&gt; 'AVAILABLE'
     </select>
 
+    <!-- 그룹 좌석 배정(그룹 행 잠금)이 끝날 때까지 기다리고, 끝난 뒤에는 PAYING으로 센다 -->
+    <select id="countActiveGroupBookings" resultType="int">
+        SELECT COUNT(*) FROM group_booking WHERE event_id = #{eventId} AND status IN ('OPEN', 'PAYING') FOR SHARE
+    </select>
+
     <select id="lockAvailableSeats" resultType="com.popcon.lottery.mapper.LotteryMapper$DrawSeat">
         SELECT seat_id, price, grid_row, grid_column
           FROM layout_seat

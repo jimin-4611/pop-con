@@ -71,9 +71,7 @@ public class LotteryManageService {
         LotteryRow existing = mapper.findByEvent(row.eventId());
         if (existing == null) {
             // TODO(확인 필요): 좌석 상태 확인과 저장 사이에 선점이 들어오는 경우. 오픈 전 설정을 전제로 한다
-            if (mapper.countNonAvailableSeats(layoutOf(row)) > 0) {
-                throw new BookingException(HttpStatus.CONFLICT, "이미 예매·선점된 좌석이 있어 추첨 판매로 바꿀 수 없어요.");
-            }
+            requireConvertible(row);
             try {
                 mapper.insertLottery(new NewLottery(row.eventId(), form.entryOpensAt(), form.entryClosesAt(),
                         form.drawAt(), maxQty));
@@ -88,9 +86,7 @@ public class LotteryManageService {
             if (mapper.countEntries(lottery.lotteryId()) > 0) {
                 throw new BookingException(HttpStatus.CONFLICT, "응모가 들어와 일정을 바꿀 수 없어요. 추첨을 취소한 뒤 다시 설정해 주세요.");
             }
-            if ("CANCELLED".equals(lottery.status()) && mapper.countNonAvailableSeats(layoutOf(row)) > 0) {
-                throw new BookingException(HttpStatus.CONFLICT, "이미 예매·선점된 좌석이 있어 추첨 판매로 바꿀 수 없어요.");
-            }
+            if ("CANCELLED".equals(lottery.status())) requireConvertible(row);
             mapper.updateSchedule(lottery.lotteryId(), form.entryOpensAt(), form.entryClosesAt(), form.drawAt(), maxQty);
         }
         log.info("[L-01] 추첨 설정 저장 ticketingId={} actor={} form={}", ticketingId, actorId, form);
@@ -128,6 +124,16 @@ public class LotteryManageService {
             throw new BookingException(HttpStatus.CONFLICT, "종료되었거나 공개되지 않는 행사예요.");
         }
         return row;
+    }
+
+    /** 추첨 판매로 바꿀 수 있는지: 팔리거나 잡힌 좌석이 없고, 공통 규칙 6에 따라 진행 중인 그룹 예매도 없어야 한다 */
+    private void requireConvertible(ManageRow row) {
+        if (mapper.countNonAvailableSeats(layoutOf(row)) > 0) {
+            throw new BookingException(HttpStatus.CONFLICT, "이미 예매·선점된 좌석이 있어 추첨 판매로 바꿀 수 없어요.");
+        }
+        if (mapper.countActiveGroupBookings(row.eventId()) > 0) {
+            throw new BookingException(HttpStatus.CONFLICT, "진행 중인 그룹 예매가 있어 추첨 판매로 바꿀 수 없어요.");
+        }
     }
 
     private long layoutOf(ManageRow row) {

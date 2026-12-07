@@ -15,8 +15,8 @@ const POLL_MS = 60_000;
 
 interface NotificationBellProps {
   signedIn: boolean;
-  /** 알림 링크가 이 화면의 탭(/popspot/?tab=...)이면 새로고침 없이 그 탭으로 */
-  onNavigateTab: (tab: string) => void;
+  /** 알림 링크가 이 앱 화면(/popspot/?...)이면 새로고침 없이 그 화면으로. 옮기지 못했으면 false (페이지를 새로 연다) */
+  onNavigateLink: (params: URLSearchParams) => boolean;
   onLogin: () => void;
 }
 
@@ -36,7 +36,7 @@ function typeIcon(type: string) {
 export const HEADER_ICON_BUTTON =
   'inline-flex shrink-0 items-center justify-center p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer';
 
-export const NotificationBell: React.FC<NotificationBellProps> = ({ signedIn, onNavigateTab, onLogin }) => {
+export const NotificationBell: React.FC<NotificationBellProps> = ({ signedIn, onNavigateLink, onLogin }) => {
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const [items, setItems] = useState<NotificationItem[]>([]);
@@ -127,12 +127,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ signedIn, on
     if (!item.linkUrl) return;
     setOpen(false);
     const url = new URL(item.linkUrl, window.location.origin);
-    const tab = url.searchParams.get('tab');
-    if (url.origin === window.location.origin && url.pathname.startsWith(import.meta.env.BASE_URL) && tab) {
-      onNavigateTab(tab);
-    } else if (url.origin === window.location.origin) {
-      window.location.assign(url.pathname + url.search);
-    }
+    if (url.origin !== window.location.origin) return;
+    if (url.pathname.startsWith(import.meta.env.BASE_URL) && onNavigateLink(url.searchParams)) return;
+    window.location.assign(url.pathname + url.search);
   };
 
   const readAll = async () => {

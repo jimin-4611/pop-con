@@ -81,7 +81,9 @@ class TasteTournamentServiceTest {
 
         TournamentView view = service.start(MEMBER, 8);
 
+        // 회원 행을 먼저 잠가서 동시에 두 번 시작해도 진행 중인 판이 둘 생기지 않는다
         var order = inOrder(mapper);
+        order.verify(mapper).lockMember(MEMBER);
         order.verify(mapper).abandonInProgress(MEMBER);
         order.verify(mapper).insertTournament(any());
         @SuppressWarnings("unchecked")
@@ -105,6 +107,33 @@ class TasteTournamentServiceTest {
         assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
         verify(mapper, never()).abandonInProgress(anyLong());
         verify(mapper, never()).insertTournament(any());
+    }
+
+    @Test
+    void 강_수는_8_또는_16만_받고_그_밖의_값은_400() {
+        for (int size : new int[] {0, 4, 7, 32, -8}) {
+            RecommendException e = catchThrowableOfType(RecommendException.class, () -> service.start(MEMBER, size));
+            assertThat(e).as("size=" + size).isNotNull();
+            assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        verify(mapper, never()).findPool(any(), anyInt());
+        verify(mapper, never()).insertTournament(any());
+
+        // 안 보내면 기본값(8강)
+        when(mapper.findPool(any(), anyInt())).thenReturn(List.of());
+        catchThrowableOfType(RecommendException.class, () -> service.start(MEMBER, null));
+        verify(mapper).findPool(any(), eq(Policy.TASTE_TOURNAMENT_DEFAULT_SIZE * TasteTournamentService.POOL_FACTOR));
+    }
+
+    @Test
+    void 선택도_회원_행을_판_행보다_먼저_잠근다() {
+        when(mapper.lockById(TOURNAMENT)).thenReturn(new TournamentRow(TOURNAMENT, 1L, 8, "IN_PROGRESS", null));
+
+        catchThrowableOfType(RecommendException.class, () -> service.pick(MEMBER, TOURNAMENT, 8, 1, 1L));
+
+        var order = inOrder(mapper);
+        order.verify(mapper).lockMember(MEMBER);
+        order.verify(mapper).lockById(TOURNAMENT);
     }
 
     @Test

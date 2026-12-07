@@ -6,6 +6,10 @@
         tournament_id, member_id, round_size, status, winner_event_id
     </sql>
 
+    <select id="lockMember" resultType="long">
+        SELECT member_id FROM member WHERE member_id = #{memberId} FOR UPDATE
+    </select>
+
     <update id="abandonInProgress">
         UPDATE taste_tournament
            SET status = 'ABANDONED'

@@ -102,6 +102,22 @@ class LotteryDrawServiceTest {
     }
 
     @Test
+    void 승인_상태가_아닌_행사는_추첨하지_않는다() {
+        // LOT-2: 정지·숨김 행사가 당첨 좌석을 잡거나 알림을 보내지 않게 한다 (W-03 배정과 같은 기준)
+        lottery("CLOSED", now.minusMinutes(1));
+        for (String status : List.of("SUSPENDED", "HIDDEN", "ENDED")) {
+            when(saleMapper.findTicketingByEvent(EVENT)).thenReturn(new SaleTicketing(1L, EVENT, LAYOUT, "콘서트",
+                    status, now.minusDays(3), now.plusDays(3), 4, 99L, now.plusDays(5), 2));
+
+            assertThat(service.draw(LOTTERY, now)).isFalse();
+        }
+        verify(mapper, never()).findAppliedEntries(anyLong());
+        verify(mapper, never()).lockAvailableSeats(anyLong());
+        verify(mapper, never()).markDrawn(anyLong(), any());
+        verify(notifications, never()).notifyAllAfterCommit(anyList());
+    }
+
+    @Test
     void 다른_서버가_추첨_중이면_건너뛴다() {
         when(mapper.lockLotterySkipLocked(LOTTERY)).thenReturn(null);
         assertThat(service.draw(LOTTERY, now)).isFalse();

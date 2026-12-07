@@ -25,6 +25,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * [W-03][W-04][W-07] 구매권 구매·포기·만료와 예매 확정 후처리.
@@ -40,6 +42,7 @@ import java.util.Objects;
 @Profile("cluster")
 public class WaitlistOfferService {
     private static final Logger log = LoggerFactory.getLogger(WaitlistOfferService.class);
+    private static final String CHANGED = "구매권 상태가 바뀌었어요. 다시 불러와 주세요.";
 
     private final WaitlistMapper mapper;
     private final TicketingBookingMapper bookingMapper;
@@ -71,13 +74,14 @@ public class WaitlistOfferService {
         if (peek.isEmpty()) throw new BookingException(HttpStatus.CONFLICT, "구매할 수 있는 구매권이 없어요.");
         SaleTicketing ticketing = mapper.findTicketingByEvent(waitlist.eventId());
 
+        Map<Long, String> reservations = OfferReservationLocks.lock(mapper, reservationIds(peek));
         List<Long> seatIds = peek.stream().map(OfferRow::seatId).sorted().toList();
         List<LockedSeat> seats = bookingMapper.lockSeatsByIds(seatIds);
         List<OfferRow> offers = mapper.lockActiveOffers(waitlistId);
-        Long pending = pendingReservation(offers);
+        Long pending = OfferReservationLocks.pendingAfterSeats(mapper, reservationIds(offers), reservations, CHANGED);
         if (pending != null) return reservationWriter.response(pending, seats, ticketing, now);
         if (offers.isEmpty() || !offers.stream().map(OfferRow::seatId).sorted().toList().equals(seatIds)) {
-            throw new BookingException(HttpStatus.CONFLICT, "구매권 상태가 바뀌었어요. 다시 불러와 주세요.");
+            throw new BookingException(HttpStatus.CONFLICT, CHANGED);
         }
         if (offers.stream().anyMatch(offer -> !offer.expiresAt().isAfter(now))) {
             throw new BookingException(HttpStatus.CONFLICT, "구매권 유효 시간이 지났어요.");
@@ -104,7 +108,7 @@ public class WaitlistOfferService {
             }
         }
         if (!end(waitlist, peek, "DECLINED", "CANCELLED", now())) {
-            throw new BookingException(HttpStatus.CONFLICT, "구매권 상태가 바뀌었어요. 다시 불러와 주세요.");
+            throw new BookingException(HttpStatus.CONFLICT, CHANGED);
         }
         if (pending != null && "PENDING".equals(mapper.findReservationStatus(pending))) {
             bookingMapper.updateItemStatus(pending, "PENDING", "CANCELLED");
@@ -182,6 +186,7 @@ public class WaitlistOfferService {
 
     /**
      * 구매권을 끝내고 좌석을 반환한다. 좌석 → 구매권 순으로 잠근 뒤 다시 확인한다.
+     * peek에 있던 예매는 호출 쪽이 먼저 잠그고(findReservationStatus는 FOR UPDATE) 상태를 확인했다.
      * @return 끝낸 구매권이 있으면 true
      */
     private boolean end(WaitlistRow waitlist, List<OfferRow> peek, String offerStatus, String waitlistStatus,
@@ -191,6 +196,9 @@ public class WaitlistOfferService {
         bookingMapper.lockSeatsByIds(seatIds);
         List<OfferRow> offers = mapper.lockActiveOffers(waitlist.waitlistId());
         if (offers.isEmpty()) return false;
+        // peek 뒤에 purchase가 커밋돼 새 예매(PENDING)가 붙었으면 끝내지 않는다. 끝내면 그 예매가 PENDING으로 남아 좌석을 영구히 막는다.
+        // 지금 그 예매를 잠그면 잠금 순서(예매 → 좌석)가 뒤집히므로 상태가 바뀐 것으로 보고, 다음 정리 때 예매부터 다시 본다
+        if (!reservationIds(peek).containsAll(reservationIds(offers))) return false;
         List<Long> lockedSeats = offers.stream().map(OfferRow::seatId).sorted().toList();
         if (!seatIds.containsAll(lockedSeats)) return false;
         if ("EXPIRED".equals(offerStatus) && offers.stream().anyMatch(offer -> offer.expiresAt().isAfter(now))) {
@@ -208,11 +216,13 @@ public class WaitlistOfferService {
         return mapper.findOffersByWaitlist(waitlistId).stream().filter(offer -> "OFFERED".equals(offer.status())).toList();
     }
 
-    /** 구매권으로 만든 예매 중 아직 진행 중(PENDING)인 것 */
+    /** 구매권으로 만든 예매를 잠그고(좌석보다 먼저) 그중 아직 진행 중(PENDING)인 것 */
     private Long pendingReservation(List<OfferRow> offers) {
-        return offers.stream().map(OfferRow::reservationId).filter(Objects::nonNull).distinct()
-                .filter(id -> "PENDING".equals(mapper.findReservationStatus(id)))
-                .findFirst().orElse(null);
+        return OfferReservationLocks.pending(OfferReservationLocks.lock(mapper, reservationIds(offers)));
+    }
+
+    private static Set<Long> reservationIds(List<OfferRow> offers) {
+        return offers.stream().map(OfferRow::reservationId).filter(Objects::nonNull).collect(Collectors.toSet());
     }
 
     private WaitlistRow requireMine(long memberId, long waitlistId) {

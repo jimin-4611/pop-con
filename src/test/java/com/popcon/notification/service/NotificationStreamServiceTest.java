@@ -1,8 +1,13 @@
 package com.popcon.notification.service;
 
 import com.popcon.common.constant.Policy;
+import com.popcon.member.domain.Member;
+import com.popcon.member.security.LoginMember;
+import com.popcon.member.security.MemberSessionsRevokedEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authentication.event.LogoutSuccessEvent;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.ArrayList;
@@ -90,5 +95,41 @@ class NotificationStreamServiceTest {
         for (int i = 0; i < Policy.NOTIFICATION_STREAM_MAX_PER_MEMBER + 2; i++) emitters.add(stream.connect(1L));
 
         assertThat(stream.connectionCount(1L)).isEqualTo(Policy.NOTIFICATION_STREAM_MAX_PER_MEMBER);
+    }
+
+    @Test
+    void 로그아웃하면_그_회원의_연결만_닫는다() {
+        when(notifications.countUnread(2L)).thenReturn(0L);
+        stream.connect(1L);
+        stream.connect(1L);
+        stream.connect(2L);
+
+        stream.onLogout(new LogoutSuccessEvent(
+                UsernamePasswordAuthenticationToken.authenticated(loginMember(1L), null, List.of())));
+
+        assertThat(stream.connectionCount(1L)).isZero();
+        assertThat(stream.connectionCount(2L)).isEqualTo(1);
+        // 닫은 연결에는 더 보내지 않는다
+        stream.onCreated(new NotificationCreatedEvent(101L, 1L, "SYSTEM"));
+        verify(notifications, times(2)).countUnread(1L); // 연결할 때 2번뿐
+    }
+
+    @Test
+    void 세션을_끊으면_비밀번호_변경_탈퇴_정지_연결도_닫는다() {
+        stream.connect(1L);
+
+        stream.onSessionsRevoked(new MemberSessionsRevokedEvent(1L));
+
+        assertThat(stream.connectionCount(1L)).isZero();
+    }
+
+    private static LoginMember loginMember(long memberId) {
+        Member m = new Member();
+        m.setMemberId(memberId);
+        m.setLoginId("user" + memberId);
+        m.setPassword("hash");
+        m.setRole("ROLE_USER");
+        m.setStatus("ACTIVE");
+        return new LoginMember(m, true);
     }
 }

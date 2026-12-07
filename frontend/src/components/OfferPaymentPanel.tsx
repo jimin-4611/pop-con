@@ -66,7 +66,17 @@ export function OfferPaymentPanel({ hold, title, seatLabel, onFinished }: {
       maxAttempts: SETTLE_MAX_ATTEMPTS,
       timeoutMs: POLL_REQUEST_TIMEOUT_MS,
       onExhausted: () => setSlow(true),
-      run: signal => fetchReservationStatus(hold.reservationId, signal).then(apply),
+      run: signal => fetchReservationStatus(hold.reservationId, signal).then(status => {
+        // 결제 서버가 거절하면 예매·선점은 그대로라 결제 화면으로 돌아가 사유를 보여 주고 다시 결제하게 한다
+        if (status.displayStatus === 'HOLDING' && status.paymentError) {
+          setMessage(status.paymentError);
+          setNow(Date.now());
+          setDeadline(localDeadline(status.holdExpiresAt, status.serverNow));
+          setStage('held');
+          return null;
+        }
+        apply(status);
+      }),
     });
   }, [stage, hold.reservationId, apply]);
 
@@ -83,9 +93,12 @@ export function OfferPaymentPanel({ hold, title, seatLabel, onFinished }: {
         await openTossPayment(checkout, 'reservation', hold.reservationId, agreeNoCancel);
         return;
       }
-      apply(checkout.paymentStatus
+      const status = checkout.paymentStatus
         ? await fetchReservationStatus(hold.reservationId)
-        : await requestPayment(hold.reservationId, agreeNoCancel));
+        : await requestPayment(hold.reservationId, agreeNoCancel);
+      // 거절 사유는 결제 요청 응답이 아니라 확정 대기에서 한 주기 뒤 조회부터 본다: 다시 결제할 때 응답에 이전 거절이 남아 있을 수 있다
+      if (status.displayStatus === 'HOLDING' && status.paymentError) setStage('confirming');
+      else apply(status);
     } catch (error) {
       setMessage(isPaymentWindowClosed(error) ? '결제를 취소했어요. 남은 시간 안에 다시 결제할 수 있어요.' : errorMessage(error));
       fetchReservationStatus(hold.reservationId).then(apply).catch(() => undefined);

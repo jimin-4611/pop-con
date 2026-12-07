@@ -199,11 +199,11 @@ public class WaitlistService {
     private List<Integer> normalizePrices(List<Integer> requested, List<Tier> tiers) {
         if (requested == null || requested.isEmpty()) return List.of();
         Set<Integer> known = tiers.stream().map(Tier::price).collect(Collectors.toSet());
-        List<Integer> prices = requested.stream().distinct().sorted(Comparator.reverseOrder()).toList();
-        if (prices.stream().anyMatch(price -> price == null || !known.contains(price))) {
+        // null은 정렬에서 NPE가 나므로 정렬 전에 거른다
+        if (requested.stream().anyMatch(price -> price == null || !known.contains(price))) {
             throw new BookingException(HttpStatus.BAD_REQUEST, "이 행사에 없는 등급이 있어요.");
         }
-        return prices;
+        return requested.stream().distinct().sorted(Comparator.reverseOrder()).toList();
     }
 
     private List<Tier> tiers(SaleTicketing ticketing) {

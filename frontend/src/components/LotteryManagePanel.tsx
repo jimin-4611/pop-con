@@ -4,7 +4,7 @@ import {
   cancelLottery, fetchManagedTicketings, saveLottery, type LotteryPhase, type LotteryScope, type ManagedTicketing,
 } from '../api/lottery';
 import type { Page } from '../api/myTicketing';
-import { formatServerTime, showTimeLabel } from '../api/myTicketing';
+import { showTimeLabel } from '../api/myTicketing';
 import { featureOffMessage, isEndpointMissing } from '../api/http';
 import { Pagination } from './Pagination';
 
@@ -22,6 +22,12 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : '
 /** 서버 LocalDateTime("2026-12-01T10:00:00") ↔ datetime-local 입력값("2026-12-01T10:00") */
 const toInput = (value: string | null) => value ? value.slice(0, 16) : '';
 const toServer = (value: string) => value.length === 16 ? `${value}:00` : value;
+
+/** 서버 LocalDateTime(한국 시간)을 다른 관계자 화면처럼 24시간제로 ("12월 10일 (목) 10:00") */
+const dateTime24 = new Intl.DateTimeFormat('ko-KR', {
+  month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+const formatServerTime = (value: string | null) => value ? dateTime24.format(new Date(value)) : '-';
 
 export function LotteryManagePanel({ scope }: { scope: LotteryScope }) {
   const [page, setPage] = useState(1);

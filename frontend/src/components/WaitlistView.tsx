@@ -12,6 +12,7 @@ import { formatServerTime, showTimeLabel } from '../api/myTicketing';
 import { formatSeatPrice } from './ticketingSeat';
 import { OfferPaymentPanel } from './OfferPaymentPanel';
 import { startPolling } from '../utils/poll';
+import { COMING_SOON } from '../featureFlags';
 
 /**
  * [W-01~W-07] 내 취소표 대기·구매권, [L-04][L-05] 내 추첨 응모·당첨 결제.
@@ -58,9 +59,11 @@ interface Props {
   signedIn: boolean;
   onLogin: () => void;
   onOpenTicketing: (ticketingId: number) => void;
+  /** false면 취소표 대기(W)는 "준비 중"으로 막고 추첨 응모·당첨 결제만 보여 준다 (FEATURES.waitlist) */
+  showWaitlist?: boolean;
 }
 
-export function WaitlistView({ signedIn, onLogin, onOpenTicketing }: Props) {
+export function WaitlistView({ signedIn, onLogin, onOpenTicketing, showWaitlist = true }: Props) {
   const [waitlists, setWaitlists] = useState<MyWaitlist[]>();
   const [entries, setEntries] = useState<MyLotteryEntry[]>();
   const [clock, setClock] = useState<{ serverNow: number; receivedAt: number }>();
@@ -71,12 +74,15 @@ export function WaitlistView({ signedIn, onLogin, onOpenTicketing }: Props) {
   const [paying, setPaying] = useState<Paying>();
 
   const load = useCallback(async (signal?: AbortSignal) => {
-    const [mine, lottery] = await Promise.all([fetchMyWaitlists(signal), fetchMyLotteryEntries(signal)]);
-    setWaitlists(mine.waitlists);
+    const [mine, lottery] = await Promise.all([
+      showWaitlist ? fetchMyWaitlists(signal) : Promise.resolve(undefined),
+      fetchMyLotteryEntries(signal),
+    ]);
+    setWaitlists(mine?.waitlists ?? []);
     setEntries(lottery.entries);
-    setClock({ serverNow: Date.parse(mine.serverNow), receivedAt: Date.now() });
+    setClock({ serverNow: Date.parse(lottery.serverNow), receivedAt: Date.now() });
     setError('');
-  }, []);
+  }, [showWaitlist]);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -128,12 +134,16 @@ export function WaitlistView({ signedIn, onLogin, onOpenTicketing }: Props) {
     }
   }
 
+  const badge = showWaitlist ? '취소표 대기 · 추첨' : '추첨 응모';
+
   if (!signedIn) {
     return (
       <section className="mx-auto max-w-xl space-y-3 rounded-3xl border-2 border-stone-900 bg-white p-8 text-center">
         <Clock className="mx-auto h-8 w-8 text-stone-400" />
-        <h1 className="text-lg font-black text-stone-900">취소표 대기 · 추첨</h1>
-        <p className="text-sm text-stone-600">로그인하면 내가 신청한 취소표 대기와 추첨 응모를 볼 수 있어요.</p>
+        <h1 className="text-lg font-black text-stone-900">{badge}</h1>
+        <p className="text-sm text-stone-600">
+          {showWaitlist ? '로그인하면 내가 신청한 취소표 대기와 추첨 응모를 볼 수 있어요.' : '로그인하면 내 추첨 응모와 당첨 좌석을 볼 수 있어요.'}
+        </p>
         <button type="button" onClick={onLogin}
           className="cursor-pointer rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-stone-700">
           로그인
@@ -152,11 +162,14 @@ export function WaitlistView({ signedIn, onLogin, onOpenTicketing }: Props) {
           <div className="min-w-0">
             <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">
               <Clock className="h-3.5 w-3.5" />
-              <span>취소표 대기 · 추첨</span>
+              <span>{badge}</span>
             </div>
-            <h2 className="mt-1.5 text-xl font-black tracking-tight text-stone-900 sm:text-2xl">내 대기 · 응모 현황</h2>
+            <h2 className="mt-1.5 text-xl font-black tracking-tight text-stone-900 sm:text-2xl">
+              {showWaitlist ? '내 대기 · 응모 현황' : '내 추첨 응모 현황'}
+            </h2>
             <p className="mt-0.5 text-xs text-stone-500 sm:text-sm">
-              매진된 행사에 취소표가 나오면 신청 순서대로 30분 동안 살 수 있는 구매권을 드려요. 추첨 당첨 좌석은 24시간 안에 결제해 주세요.
+              {showWaitlist && '매진된 행사에 취소표가 나오면 신청 순서대로 30분 동안 살 수 있는 구매권을 드려요. '}
+              추첨 당첨 좌석은 24시간 안에 결제해 주세요.
             </p>
           </div>
           <button type="button" onClick={() => act('refresh', () => Promise.resolve())} disabled={busy !== undefined}
@@ -270,7 +283,7 @@ export function WaitlistView({ signedIn, onLogin, onOpenTicketing }: Props) {
       })}
 
       {/* [W-01] 내 대기 목록 */}
-      {waitlists && (
+      {showWaitlist && waitlists && (
         <section className="space-y-3 rounded-2xl border-2 border-stone-900 bg-white p-5 sm:p-6">
           <h3 className="border-b border-stone-200 pb-2 text-base font-black text-stone-900">내가 신청한 취소표 대기</h3>
           {waitlists.length === 0 ? (
@@ -366,6 +379,12 @@ export function WaitlistView({ signedIn, onLogin, onOpenTicketing }: Props) {
             </ul>
           )}
         </section>
+      )}
+
+      {!showWaitlist && (
+        <p className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-center text-sm text-stone-500">
+          취소표 대기 신청은 {COMING_SOON}이에요.
+        </p>
       )}
     </div>
   );

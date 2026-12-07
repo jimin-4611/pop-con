@@ -36,6 +36,14 @@ public class ActivityNotifier {
                 LINK_MY_TICKETS);
     }
 
+    /** [T-10] 좌석 예매 취소 (전체·일부). 환불 금액이 있으면 같이 적는다 */
+    public void bookingCancelled(long memberId, long eventId, int seatCount, int refundAmount) {
+        notifications.notifyAfterCommit(memberId, NotificationType.BOOKING_CANCELLED, "예매가 취소됐어요",
+                eventName(lookup.findEventBrief(eventId)) + " " + seatCount + "매 예매가 취소됐어요."
+                        + (refundAmount > 0 ? " 결제한 " + String.format("%,d", refundAmount) + "원은 환불돼요." : ""),
+                LINK_MY_TICKETS);
+    }
+
     /** [T-21] 받는 사람에게: 양도 요청 도착 */
     public void transferRequested(long recipientId, long ticketId) {
         notifications.notifyAfterCommit(recipientId, NotificationType.TICKET_TRANSFER, "티켓 양도 요청이 도착했어요",

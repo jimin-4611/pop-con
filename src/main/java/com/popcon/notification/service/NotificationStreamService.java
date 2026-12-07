@@ -1,6 +1,8 @@
 package com.popcon.notification.service;
 
 import com.popcon.common.constant.Policy;
+import com.popcon.member.security.LoginMember;
+import com.popcon.member.security.MemberSessionsRevokedEvent;
 import com.popcon.notification.dto.UnreadCountResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +12,7 @@ import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.authentication.event.LogoutSuccessEvent;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -96,6 +99,38 @@ public class NotificationStreamService {
         }
         for (SseEmitter emitter : list) {
             send(memberId, emitter, payload);
+        }
+    }
+
+    /**
+     * [N-05] 로그아웃하면 그 회원의 연결을 닫는다 (로그아웃한 브라우저가 계속 안 읽은 수를 받지 않게).
+     * 연결은 세션이 아니라 회원 단위로 들고 있어, 같은 회원의 다른 기기 연결도 닫힌다.
+     * 그쪽 화면(EventSource)은 곧 다시 연결하고, 세션이 살아 있으면 그대로 이어진다.
+     * LogoutSuccessEvent는 Spring Security 로그아웃 필터가 보낸다 (POST /api/auth/logout, /logout).
+     */
+    @EventListener
+    public void onLogout(LogoutSuccessEvent event) {
+        if (event.getAuthentication() != null && event.getAuthentication().getPrincipal() instanceof LoginMember member) {
+            disconnect(member.getMemberId());
+        }
+    }
+
+    /** [N-05] 비밀번호 변경·재설정, 탈퇴, 정지 등으로 세션을 끊으면 연결도 닫는다. 끊긴 세션은 다시 연결할 때 401 */
+    @EventListener
+    public void onSessionsRevoked(MemberSessionsRevokedEvent event) {
+        disconnect(event.memberId());
+    }
+
+    /** 이 서버에 붙은 그 회원의 연결을 모두 닫는다 */
+    void disconnect(long memberId) {
+        List<SseEmitter> list = emitters.remove(memberId);
+        if (list == null) return;
+        for (SseEmitter emitter : list) {
+            try {
+                emitter.complete();
+            } catch (RuntimeException e) {
+                log.debug("[N-05] 이미 끝난 연결 memberId={}: {}", memberId, e.toString());
+            }
         }
     }
 

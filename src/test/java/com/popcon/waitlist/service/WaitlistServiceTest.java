@@ -129,6 +129,17 @@ class WaitlistServiceTest {
     }
 
     @Test
+    void 등급_목록에_null이_있으면_400으로_거절한다() {
+        // WL-3: 정렬에서 NPE(500)가 나지 않게 정렬 전에 거른다. JSON 배열의 null은 ArrayList로 들어온다
+        List<Integer> prices = new java.util.ArrayList<>(java.util.Arrays.asList(50000, null));
+
+        assertThatThrownBy(() -> service.join(TICKETING, MEMBER, new JoinRequest(1, prices)))
+                .isInstanceOfSatisfying(BookingException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        verify(mapper, never()).insertWaitlist(any());
+    }
+
+    @Test
     void 상태_조회는_매진된_등급만으로_신청_가능_여부를_판단한다() {
         WaitlistStatus status = service.status(TICKETING, MEMBER);
         assertThat(status.joinable()).isTrue();

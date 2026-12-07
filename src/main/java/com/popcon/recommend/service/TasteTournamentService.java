@@ -43,8 +43,10 @@ import java.util.stream.Stream;
  * [R-08] 취향 월드컵 (서버가 대진·진행을 관리), [R-09] 결과.
  * <ul>
  *   <li>후보: 실제 진행 중·예정 행사 중 인기 행사를 카테고리별로 돌아가며 뽑는다 (8강 또는 16강).</li>
- *   <li>새 판을 시작하면 진행 중이던 판은 ABANDONED.</li>
+ *   <li>새 판을 시작하면 진행 중이던 판은 ABANDONED. 회원 행을 먼저 잠가 동시에 두 번 시작해도 진행 중인 판은 하나다.</li>
  *   <li>선택할 때 판 행을 잠근다 (FOR UPDATE). 같은 경기 두 번 저장은 uk_taste_pick_match가 막는다.</li>
+ *   <li>잠금 순서: member → taste_tournament. 선택도 회원 행부터 잡는다 (결승에서 member_taste를 처음 넣을 때
+ *       외래 키 검사로 회원 행에 공유 잠금이 걸려, 새 판 시작과 순서가 엇갈리지 않게).</li>
  *   <li>결승까지 끝나면 고른 행사들의 카테고리·장르·시·도 점수를 member_taste에 더한다 (추천 R-01에 반영).</li>
  * </ul>
  */
@@ -56,6 +58,8 @@ public class TasteTournamentService {
     /** 후보 묶음 크기 = 강 수 × 이 값 (카테고리를 섞을 여유) */
     static final int POOL_FACTOR = 6;
     static final int TOP_CATEGORY_COUNT = 3;
+    /** 고를 수 있는 강 수 (DDL chk_taste_tournament_size: 8 / 16). 그 밖의 값은 400 */
+    static final Set<Integer> SIZES = Set.of(8, 16);
 
     private final TasteTournamentMapper mapper;
     private final MemberTasteMapper tasteMapper;
@@ -83,14 +87,17 @@ public class TasteTournamentService {
 
     @Transactional
     public TournamentView start(long memberId, Integer requestedSize) {
-        int size = requestedSize != null && (requestedSize == 8 || requestedSize == 16)
-                ? requestedSize : Policy.TASTE_TOURNAMENT_DEFAULT_SIZE;
+        if (requestedSize != null && !SIZES.contains(requestedSize)) {
+            throw new RecommendException(HttpStatus.BAD_REQUEST, "월드컵은 8강 또는 16강으로만 시작할 수 있어요.");
+        }
+        int size = requestedSize == null ? Policy.TASTE_TOURNAMENT_DEFAULT_SIZE : requestedSize;
         List<RecommendCandidate> pool = mapper.findPool(LocalDate.now(clock), size * POOL_FACTOR);
         List<Long> seeds = TournamentSeeds.pick(pool, size, random);
         if (seeds.isEmpty()) {
             throw new RecommendException(HttpStatus.CONFLICT,
                     "월드컵을 열 행사가 아직 " + size + "개가 안 돼요. 행사가 더 모이면 다시 해 주세요.");
         }
+        mapper.lockMember(memberId);
         mapper.abandonInProgress(memberId);
         NewTournament tournament = new NewTournament(memberId, size);
         mapper.insertTournament(tournament);
@@ -101,6 +108,7 @@ public class TasteTournamentService {
 
     @Transactional
     public TournamentView pick(long memberId, long tournamentId, int roundSize, int matchNo, long pickedEventId) {
+        mapper.lockMember(memberId);
         TournamentRow row = mapper.lockById(tournamentId);
         if (row == null || row.memberId() != memberId) {
             throw new RecommendException(HttpStatus.NOT_FOUND, "월드컵을 찾을 수 없어요.");

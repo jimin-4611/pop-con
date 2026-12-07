@@ -27,6 +27,9 @@ public interface TasteTournamentMapper {
         }
     }
 
+    /** 회원 행 잠금 (FOR UPDATE). 같은 회원의 시작·선택을 줄 세운다. 다른 잠금보다 먼저 잡는다. 없는 회원이면 null */
+    Long lockMember(@Param("memberId") long memberId);
+
     /** 진행 중인 판을 그만둔 것으로 (새 판을 시작할 때) */
     int abandonInProgress(@Param("memberId") long memberId);
 

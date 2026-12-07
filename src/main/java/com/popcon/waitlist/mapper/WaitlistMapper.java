@@ -153,6 +153,9 @@ public interface WaitlistMapper {
 
     String findReservationStatus(@Param("reservationId") long reservationId);
 
+    /** [W-04][L-04] 좌석을 잠근 뒤에 보게 된 예매를 기다리지 않고 잠근다. 다른 트랜잭션이 잡고 있으면 바로 실패한다 */
+    String lockReservationStatusNowait(@Param("reservationId") long reservationId);
+
     /** [L] 이 회차의 추첨 상태 (추첨 판매가 아니면 null). 추첨 회차는 추첨이 끝난 뒤에만 대기 신청을 받는다 */
     String findLotteryStatus(@Param("eventId") long eventId);
 }

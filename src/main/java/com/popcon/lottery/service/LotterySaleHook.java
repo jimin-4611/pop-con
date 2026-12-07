@@ -43,9 +43,13 @@ public class LotterySaleHook implements TicketingSaleHook {
 
     @Override
     public void beforeDirectHold(long eventId, long memberId) {
-        if (isLottery(eventId)) {
-            throw new BookingException(HttpStatus.CONFLICT, "추첨으로 판매하는 행사예요. 추첨에 응모해 주세요.");
+        LotteryRow lottery = mapper.findByEvent(eventId);
+        if (lottery == null || "CANCELLED".equals(lottery.status())) return;
+        // 추첨이 끝났으면 응모하라고 안내하지 않는다 (남은 좌석도 선착순 예매로 팔지 않는다)
+        if ("DRAWN".equals(lottery.status()) || "COMPLETED".equals(lottery.status())) {
+            throw new BookingException(HttpStatus.CONFLICT, "추첨이 끝난 행사예요. 추첨 뒤 남은 좌석은 일반 예매로 팔지 않아요.");
         }
+        throw new BookingException(HttpStatus.CONFLICT, "추첨으로 판매하는 행사예요. 추첨에 응모해 주세요.");
     }
 
     @Override

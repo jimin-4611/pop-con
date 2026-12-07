@@ -146,10 +146,12 @@ class ActivityNotifierTest {
         when(memberMapper.findById(1L)).thenReturn(admin);
         when(reviewMapper.approve(eq(10L), any())).thenReturn(0);
         when(reviewMapper.approve(eq(11L), any())).thenReturn(1);
+        when(reviewMapper.lockPendingLayoutVersion(10L)).thenReturn(0);
+        when(reviewMapper.lockPendingLayoutVersion(11L)).thenReturn(0);
         TicketingReviewService service = new TicketingReviewService(new AdminGuard(memberMapper), reviewMapper, hook);
 
-        assertThatThrownBy(() -> service.approve(1L, 10L)).isInstanceOf(AdminActionException.class);
-        service.approve(1L, 11L);
+        assertThatThrownBy(() -> service.approve(1L, 10L, 0)).isInstanceOf(AdminActionException.class);
+        service.approve(1L, 11L, 0);
 
         verify(hook, never()).ticketingApproved(10L);
         verify(hook).ticketingApproved(11L);

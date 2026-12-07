@@ -268,6 +268,11 @@
         SELECT status FROM reservation WHERE reservation_id = #{reservationId} FOR UPDATE
     </select>
 
+    <!-- [W-04][L-04] 잠금 순서(예매 → 좌석)를 어기게 되는 예매는 기다리지 않는다. 기다리지 않으면 교착이 생기지 않는다 -->
+    <select id="lockReservationStatusNowait" resultType="string">
+        SELECT status FROM reservation WHERE reservation_id = #{reservationId} FOR UPDATE NOWAIT
+    </select>
+
     <select id="findLotteryStatus" resultType="string">
         SELECT status FROM lottery WHERE event_id = #{eventId}
     </select>

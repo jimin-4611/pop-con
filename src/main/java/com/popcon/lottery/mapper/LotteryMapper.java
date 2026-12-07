@@ -149,6 +149,9 @@ public interface LotteryMapper {
     /** 판매된·잡힌 좌석 수. 0일 때만 추첨 판매로 바꿀 수 있다 */
     int countNonAvailableSeats(@Param("layoutId") long layoutId);
 
+    /** [T-20] 진행 중(OPEN·PAYING)인 그룹 예매 수. 공유 잠금으로 읽어 동시에 좌석을 배정하는 그룹과 엇갈리지 않게 한다 */
+    int countActiveGroupBookings(@Param("eventId") long eventId);
+
     /** 추첨 대상 빈 좌석을 seat_id 오름차순으로 잠근다 (회차 단위 한 번) */
     List<DrawSeat> lockAvailableSeats(@Param("layoutId") long layoutId);
 

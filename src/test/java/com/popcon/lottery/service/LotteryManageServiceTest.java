@@ -66,6 +66,28 @@ class LotteryManageServiceTest {
     }
 
     @Test
+    void 진행_중인_그룹_예매가_있으면_추첨으로_바꿀_수_없다() {
+        // 공통 규칙 6 (GRP-1): 추첨 회차는 그룹 예매를 쓰지 않는다. OPEN 그룹은 아직 좌석이 없어 좌석 확인으로는 못 거른다
+        when(mapper.countActiveGroupBookings(EVENT)).thenReturn(1);
+
+        assertThatThrownBy(() -> service.save(OWNER, TICKETING, form)).isInstanceOf(BookingException.class)
+                .hasMessageContaining("그룹 예매");
+        verify(mapper, never()).insertLottery(any());
+    }
+
+    @Test
+    void 취소했던_추첨을_다시_켤_때도_진행_중인_그룹_예매를_본다() {
+        LotteryRow lottery = new LotteryRow(3L, EVENT, now.minusHours(1), now.plusDays(1), now.plusDays(1), 2, "CANCELLED", null);
+        when(mapper.findByEvent(EVENT)).thenReturn(lottery);
+        when(mapper.lockLottery(3L)).thenReturn(lottery);
+        when(mapper.countActiveGroupBookings(EVENT)).thenReturn(2);
+
+        assertThatThrownBy(() -> service.save(OWNER, TICKETING, form)).isInstanceOf(BookingException.class)
+                .hasMessageContaining("그룹 예매");
+        verify(mapper, never()).updateSchedule(anyLong(), any(), any(), any(), anyInt());
+    }
+
+    @Test
     void 응모가_들어온_뒤에는_일정을_바꿀_수_없다() {
         LotteryRow lottery = new LotteryRow(3L, EVENT, now.minusHours(1), now.plusDays(1), now.plusDays(1), 2, "READY", null);
         when(mapper.findByEvent(EVENT)).thenReturn(lottery);

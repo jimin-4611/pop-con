@@ -72,6 +72,11 @@ public class LotteryDrawService {
             log.error("[L-03] 추첨 회차의 티켓팅이 없음 lotteryId={}", lotteryId);
             return false;
         }
+        // 정지·숨김 등 판매 중이 아닌 행사는 좌석을 잡거나 알리지 않는다 (W-03 배정과 같은 기준). 다시 승인되면 다음 차례에 추첨한다
+        if (!"APPROVED".equals(ticketing.eventStatus())) {
+            log.info("[L-03] 승인 상태가 아닌 행사라 추첨 보류 lotteryId={} eventStatus={}", lotteryId, ticketing.eventStatus());
+            return false;
+        }
 
         List<EntryRow> entries = mapper.findAppliedEntries(lotteryId);
         Map<Long, List<Integer>> grades = entries.isEmpty() ? Map.of()
