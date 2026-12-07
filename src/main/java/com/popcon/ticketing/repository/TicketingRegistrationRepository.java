@@ -24,6 +24,16 @@ public class TicketingRegistrationRepository {
         return count.longValue() == 1;
     }
 
+    /** [A-02] 정지된 회원인지 (주최사 확인에 실패했을 때 이유를 알려 주려고) */
+    public boolean isSuspended(long memberId) {
+        Number count = (Number) entityManager.createNativeQuery("""
+                SELECT COUNT(*) FROM member WHERE member_id = :memberId AND status = 'SUSPENDED'
+                """)
+                .setParameter("memberId", memberId)
+                .getSingleResult();
+        return count.longValue() == 1;
+    }
+
     public void save(Object entity) {
         entityManager.persist(entity);
     }

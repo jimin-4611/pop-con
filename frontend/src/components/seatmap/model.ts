@@ -8,7 +8,8 @@ export const SEAT_MAP_MAX_SEATS = 5000;
 export const SEAT_MAP_MAX_FACILITIES = 500;
 export const SEAT_NAME_MAX_LENGTH = 50;
 export const FACILITY_NAME_MAX_LENGTH = 100;
-export const SEAT_PRICE_MAX = 2_147_483_647;
+/** [P] 좌석 가격 상한 (서버 Policy.REGISTRATION_MAX_PRICE). 1인 최대 4매 합계가 넘치지 않게 둔다 */
+export const SEAT_PRICE_MAX = 10_000_000;
 export const SECTION_MAX_ROWS = SEAT_MAP_MAX_ROWS;
 export const SECTION_MAX_ROW_SEATS = SEAT_MAP_MAX_COLUMNS;
 export const SEAT_START_MAX = 999;
@@ -563,7 +564,7 @@ export function deriveSeats(draft: SeatMapDraft): SeatDerivation {
     else if (/\s/.test(name)) error('GRADE_NAME', `등급 이름 ‘${name}’에서 띄어쓰기를 빼 주세요.`, target);
     else if (gradeNames.has(name.toUpperCase())) error('GRADE_NAME', `등급 ‘${name}’이 두 번 있어요.`, target);
     gradeNames.add(name.toUpperCase());
-    if (!validPrice(grade.price)) error('PRICE_INVALID', `‘${name || '이름 없는 등급'}’ 가격을 0원 이상 정수로 입력해 주세요.`, target);
+    if (!validPrice(grade.price)) error('PRICE_INVALID', `‘${name || '이름 없는 등급'}’ 가격을 0원부터 ${formatWon(SEAT_PRICE_MAX)}까지 정수로 입력해 주세요.`, target);
   }
 
   const inGrid = (x: number, y: number) => x >= 1 && y >= 1 && x <= draft.columns && y <= draft.rows;

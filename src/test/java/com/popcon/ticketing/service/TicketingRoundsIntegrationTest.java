@@ -155,7 +155,8 @@ class TicketingRoundsIntegrationTest {
 
     private long registerApproved(int seatCount, int maxPerMember, int roundCount) {
         long head = register(request("회차 판매 테스트", seatCount, maxPerMember, roundCount));
-        review.approve(admin, head);
+        review.approve(admin, head, jdbc.queryForObject("SELECT l.version FROM seat_layout l JOIN event e ON e.layout_id = l.layout_id"
+                + " WHERE e.event_id = ?", Integer.class, head));
         return head;
     }
 

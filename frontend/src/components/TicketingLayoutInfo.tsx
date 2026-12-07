@@ -250,7 +250,7 @@ export const TicketingLayoutInfo = memo(function TicketingLayoutInfo({ layout, s
           <strong>{inspected.name}</strong> · {formatSeatPrice(inspected.price)}
         </p>}
         {selectionLimit !== undefined && <div className="space-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
-          <p className="font-semibold">선택 {countLabel(selectedSeats.length)} · {formatSeatPrice(selectedTotal)}</p>
+          <p className="font-semibold">선택 {countLabel(selectedSeats.length)}{selectedSeats.length > 0 && ` · ${formatSeatPrice(selectedTotal)}`}</p>
           {selectedSeats.length > 0 && <p className="break-words">{selectedSeats.map(seat => seat.name).join(', ')}</p>}
           {selectionMessage && <p className="text-rose-800">{selectionMessage}</p>}
           {selectionAction ? selectionAction(selectedSeats)

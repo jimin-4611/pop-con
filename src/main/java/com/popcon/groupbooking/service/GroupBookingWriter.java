@@ -182,6 +182,10 @@ public class GroupBookingWriter {
         if (!now.isBefore(group.expiresAt())) throw new BookingException(HttpStatus.CONFLICT, "그룹 예매 시간이 지났어요.");
         BookingTicketing ticketing = ticketingOf(group.eventId());
         requireOnSale(ticketing, now);
+        // 공통 규칙 6: 그룹을 만든 뒤 추첨 판매로 바뀌었을 수 있다 (추첨 설정 저장은 진행 중인 그룹을 잠가 확인한다)
+        if (groups.isLotteryEvent(group.eventId())) {
+            throw new BookingException(HttpStatus.CONFLICT, "추첨 회차는 그룹 예매를 쓸 수 없어요.");
+        }
 
         List<MemberRow> members = groups.findMembers(groupId).stream().filter(m -> "JOINED".equals(m.status())).toList();
         if (members.size() < Policy.GROUP_BOOKING_MIN_MEMBERS) {
@@ -197,6 +201,8 @@ public class GroupBookingWriter {
         // 공통 규칙 4: 사람마다 한도를 다시 본다. 회원 행은 member_id 오름차순으로 잠근다 (개인 선점과 같은 줄에 선다)
         members.stream().map(MemberRow::memberId).sorted().forEach(booking::lockMember);
         for (MemberRow member : members) {
+            // 참여 뒤 정지·탈퇴된 멤버가 있으면 그 사람은 결제할 수 없어 그룹 전체가 제한 시간까지 좌석만 묶는다
+            requireBookable(member);
             // 이 그룹의 자리(1매)는 이미 포함돼 있다
             if (holdingCount.ownedSeats(member.memberId(), group.eventId()) > ticketing.maxPerMember()) {
                 throw new BookingException(HttpStatus.CONFLICT, member.nickname() + "님은 이미 1인 "
@@ -421,6 +427,15 @@ public class GroupBookingWriter {
         } catch (DuplicateKeyException e) {
             // uk_group_member_active_event: 회원 행을 잠그고 확인했으므로 원래는 오지 않는다
             throw otherGroup();
+        }
+    }
+
+    /** 좌석 배정 때 멤버마다 다시 확인한다. 방장 자신의 문제로 읽히지 않게 누구인지 밝히고, 남의 계정 상태는 알리지 않는다 */
+    private void requireBookable(MemberRow member) {
+        try {
+            BookingMemberGate.requireBookable(booking, member.memberId());
+        } catch (BookingException e) {
+            throw new BookingException(HttpStatus.CONFLICT, member.nickname() + "님은 지금 예매할 수 없어 좌석을 배정할 수 없어요.");
         }
     }
 

@@ -12,7 +12,8 @@
                e.min_price, e.max_price, t.max_per_member,
                (SELECT COUNT(*) FROM layout_seat s WHERE s.layout_id = t.seat_layout_id) AS seat_count,
                e.created_at, e.approved_at, e.reject_reason,
-               (SELECT COUNT(*) FROM event_schedule s WHERE s.event_id = e.event_id) AS round_count
+               (SELECT COUNT(*) FROM event_schedule s WHERE s.event_id = e.event_id) AS round_count,
+               (SELECT l.version FROM seat_layout l WHERE l.layout_id = t.seat_layout_id) AS version
           FROM ticketing t
           JOIN event e ON e.event_id = t.event_id
           LEFT JOIN member m ON m.member_id = e.owner_member_id
@@ -38,6 +39,14 @@
     <sql id="pendingRounds">
         e.parent_event_id = #{eventId} AND e.status = 'PENDING'
     </sql>
+
+    <!-- 바깥 FOR UPDATE는 안쪽 서브쿼리의 행사 행을 잠그지 않는다. 행사 행은 이어지는 approve UPDATE가 잠근다 -->
+    <select id="lockPendingLayoutVersion" resultType="java.lang.Integer">
+        SELECT l.version
+          FROM seat_layout l
+         WHERE l.layout_id = (SELECT e.layout_id FROM event e WHERE <include refid="pendingScope"/>)
+           FOR UPDATE
+    </select>
 
     <update id="approve">
         UPDATE event e SET e.status = 'APPROVED', e.approved_at = #{approvedAt}, e.reject_reason = NULL

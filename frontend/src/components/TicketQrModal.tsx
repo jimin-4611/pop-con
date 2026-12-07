@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import { X } from 'lucide-react';
 import { fetchTicketQr, formatServerTime, showTimeLabel, type TicketQr } from '../api/myTicketing';
+import { useBlockBackground, useEscapeToClose } from '../utils/modalBackground';
 
 /**
  * [T-16] 회전 QR 모바일 티켓. 서버가 계산한 QR을 30초 구간이 끝날 때마다 다시 받아 그린다.
@@ -14,22 +16,33 @@ export function TicketQrModal({ ticketId, onClose }: { ticketId: number; onClose
   const [now, setNow] = useState(Date.now());
   const offset = useRef(0);
   const dialog = useRef<HTMLDivElement>(null);
+  // 내 티켓 화면 안에서 열리므로 body에 그리고, 그동안 뒤쪽 화면을 막는다. Esc는 포커스가 어디 있든 닫는다
+  useBlockBackground(true);
+  useEscapeToClose(true, onClose);
 
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // 탭이 다시 보여 새로 부르면 앞서 보낸 요청의 결과는 버린다 (조회 사슬이 둘로 늘지 않게)
+    let generation = 0;
     async function load() {
+      const current = ++generation;
+      const stale = () => current !== generation || controller.signal.aborted;
       try {
         const result = await fetchTicketQr(ticketId, controller.signal);
-        offset.current = result.serverNow - Date.now();
+        if (stale()) return;
+        const serverOffset = result.serverNow - Date.now();
+        const dataUrl = result.payload ? await QRCode.toDataURL(result.payload, { width: 280, margin: 1, errorCorrectionLevel: 'M' }) : '';
+        if (stale()) return;
+        offset.current = serverOffset;
         setQr(result);
         setError('');
-        setImage(result.payload ? await QRCode.toDataURL(result.payload, { width: 280, margin: 1, errorCorrectionLevel: 'M' }) : '');
+        setImage(dataUrl);
         if (result.payload) {
           timer = setTimeout(load, Math.max(500, result.windowEndsAt - (Date.now() + offset.current) + 200));
         }
       } catch (e) {
-        if (controller.signal.aborted) return;
+        if (stale()) return;
         setError(e instanceof Error ? e.message : '티켓을 불러오지 못했어요.');
         timer = setTimeout(load, 3000);
       }
@@ -55,10 +68,10 @@ export function TicketQrModal({ ticketId, onClose }: { ticketId: number; onClose
     VOID: '취소되었거나 양도된 티켓이에요.',
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="ticket-qr-title" tabIndex={-1}
-        onKeyDown={e => e.key === 'Escape' && onClose()} onClick={e => e.stopPropagation()}
+        onClick={e => e.stopPropagation()}
         className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-5 outline-none">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -92,6 +105,7 @@ export function TicketQrModal({ ticketId, onClose }: { ticketId: number; onClose
           )}
         </>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

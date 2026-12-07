@@ -3,6 +3,7 @@ package com.popcon.ticketing.service;
 import com.popcon.common.constant.Policy;
 import com.popcon.common.dto.PageRequest;
 import com.popcon.common.dto.PageResponse;
+import com.popcon.notification.service.ActivityNotifier;
 import com.popcon.ticketing.dto.AfterSaleDtos.CancelResult;
 import com.popcon.ticketing.dto.AfterSaleDtos.Refund;
 import com.popcon.ticketing.dto.AfterSaleDtos.ReservationSeat;
@@ -26,6 +27,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -44,13 +46,16 @@ public class MyReservationService {
     private final TicketingBookingMapper bookingMapper;
     private final TicketMapper ticketMapper;
     private final SeatReturnService seatReturn;
+    /** [N-03] 예매 취소 알림 (커밋 후) */
+    private final ActivityNotifier notifier;
 
     public MyReservationService(MyReservationMapper mapper, TicketingBookingMapper bookingMapper,
-                                TicketMapper ticketMapper, SeatReturnService seatReturn) {
+                                TicketMapper ticketMapper, SeatReturnService seatReturn, ActivityNotifier notifier) {
         this.mapper = mapper;
         this.bookingMapper = bookingMapper;
         this.ticketMapper = ticketMapper;
         this.seatReturn = seatReturn;
+        this.notifier = notifier;
     }
 
     public PageResponse<ReservationSummary> list(long memberId, PageRequest page) {
@@ -72,8 +77,16 @@ public class MyReservationService {
         return "PC" + NO_DATE.format(createdAt) + "-" + String.format("%06d", reservationId);
     }
 
+    /**
+     * @param requestedItemIds 취소할 좌석(예매 상세 ID). null이면 확정 좌석 전체.
+     *                         빈 목록은 전체 취소로 보지 않고 400 (되돌릴 수 없는 일이라 실수로 보낸 빈 목록이 전체 취소가 되지 않게)
+     */
     @Transactional
     public CancelResult cancel(long memberId, long reservationId, List<Long> requestedItemIds) {
+        if (requestedItemIds != null
+                && (requestedItemIds.isEmpty() || requestedItemIds.stream().anyMatch(Objects::isNull))) {
+            throw new BookingException(HttpStatus.BAD_REQUEST, "취소할 좌석을 골라 주세요.");
+        }
         LockedReservation reservation = bookingMapper.lockReservation(reservationId);
         if (reservation == null || reservation.memberId() != memberId) {
             throw new BookingException(HttpStatus.NOT_FOUND, "예매를 찾을 수 없어요.");
@@ -87,7 +100,7 @@ public class MyReservationService {
             throw new BookingException(HttpStatus.CONFLICT, "취소 기한(공연 시작 " + Policy.CANCEL_DEADLINE_HOURS
                     + "시간 전)이 지났어요. 양도만 할 수 있어요.");
         }
-        List<Long> itemIds = requestedItemIds == null || requestedItemIds.isEmpty()
+        List<Long> itemIds = requestedItemIds == null
                 ? mapper.findConfirmedItemIds(reservationId)
                 : requestedItemIds.stream().distinct().sorted().toList();
         if (itemIds.isEmpty()) throw new BookingException(HttpStatus.CONFLICT, "취소할 좌석이 없어요.");
@@ -126,6 +139,8 @@ public class MyReservationService {
             bookingMapper.updateReservationStatus(reservationId, "CONFIRMED", "CANCELLED");
             status = "CANCELLED";
         }
+        // [N-03] 입장권 취소처럼 좌석 예매 취소도 알린다 (커밋 후, 공통 규칙 9)
+        notifier.bookingCancelled(memberId, reservation.eventId(), itemIds.size(), amount - fee);
         log.info("[T-10] 예매 취소 reservationId={} items={} refund={} fee={}", reservationId, itemIds, amount - fee, fee);
         return new CancelResult(reservationId, status, amount - fee, fee);
     }
@@ -151,6 +166,8 @@ public class MyReservationService {
                 .map(r -> new Refund(r.reason(), r.amount(), r.fee(), r.status(), r.requestedAt())).toList();
         return new ReservationSummary(row.reservationId(), reservationNo(row.reservationId(), row.createdAt()),
                 row.ticketingId(), row.eventTitle(), row.venue(), row.showStartsAt(), row.status(), row.totalAmount(),
-                row.createdAt(), cancelDeadline, transferDeadline, seats, refundViews, row.roundNo());
+                row.createdAt(), cancelDeadline, transferDeadline, seats, refundViews, row.roundNo(),
+                !now.isBefore(cancelDeadline), !now.isBefore(transferDeadline),
+                CancelFeePolicy.percent(row.createdAt(), now));
     }
 }

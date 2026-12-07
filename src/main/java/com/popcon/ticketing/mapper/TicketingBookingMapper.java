@@ -85,6 +85,10 @@ public interface TicketingBookingMapper {
     /** [T-06] 선점용 잠금 (NOWAIT: 다른 요청이 잡고 있으면 바로 실패) */
     List<LockedSeat> lockSeats(@Param("layoutId") long layoutId, @Param("seatIds") List<Long> seatIds);
 
+    /** [T-06] 선점 실패 안내용: 고른 좌석 중 이 회원이 이미 예매(확정)한 좌석 */
+    List<Long> findMyConfirmedSeatIds(@Param("memberId") long memberId, @Param("layoutId") long layoutId,
+                                      @Param("seatIds") List<Long> seatIds);
+
     /** [T-06] 대체 좌석 추천용 (잠금 없음) */
     List<com.popcon.ticketing.domain.SeatPosition> findSeatPositions(@Param("layoutId") long layoutId, @Param("seatIds") List<Long> seatIds);
 
@@ -140,4 +144,15 @@ public interface TicketingBookingMapper {
 
     ReservationView findReservationView(@Param("reservationId") long reservationId,
                                         @Param("memberId") long memberId);
+
+    /**
+     * [T-06][T-07] 이 회차에서 내가 직접 선점한 결제 전·결제 중 예매 (가장 최근 한 건). 그룹 예매·구매권·당첨 좌석 예매는 뺀다.
+     * holdExpiresAt: 아직 내 HOLD인 좌석 중 가장 이른 만료 시각 (없으면 null). paymentStarted: 결제 기록이 진행 중·승인
+     */
+    record ActiveHold(long reservationId, int totalAmount, LocalDateTime holdExpiresAt, boolean paymentStarted) {}
+
+    ActiveHold findMyActiveHold(@Param("memberId") long memberId, @Param("eventId") long eventId);
+
+    /** [W-04][L] 구매권·당첨 좌석으로 만든 예매인지 (그 화면에서 결제·포기한다) */
+    boolean isOfferReservation(@Param("reservationId") long reservationId);
 }

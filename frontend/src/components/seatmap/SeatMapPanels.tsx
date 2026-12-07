@@ -4,7 +4,7 @@ import { Check, ChevronLeft, ChevronRight, CircleAlert, Copy, Plus, Trash2, Tria
 import { formatSeatPrice } from '../ticketingSeat';
 import { SectionForm } from './SectionForm';
 import {
-  FACILITY_LABELS, FACILITY_NAME_MAX_LENGTH, FACILITY_TYPES, GRADE_NAME_MAX_LENGTH, SEAT_MAP_MAX_COLUMNS, SEAT_MAP_MAX_ROWS,
+  FACILITY_LABELS, FACILITY_NAME_MAX_LENGTH, FACILITY_TYPES, GRADE_NAME_MAX_LENGTH, SEAT_MAP_MAX_COLUMNS, SEAT_PRICE_MAX, SEAT_MAP_MAX_ROWS,
   SECTION_CURVE_MAX, SECTION_MAX_ROW_SEATS, SECTION_MAX_ROWS, SECTION_ROTATION_MAX, floorOf, floorOffset, floorRows,
   facilityLabel, formatWon, isGradeInUse, newId, sectionLabel, sectionSize,
   type FacilityType, type GradeSummary, type ProblemCode, type ProblemTarget, type SeatFacility, type SeatMapAction, type SeatMapDraft, type SeatMapProblem,
@@ -188,7 +188,7 @@ export function GradePanel({ draft, summaries, act, endGroup }: {
               <div className="flex items-center gap-2">
                 <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs font-bold text-stone-600">
                   <span className="shrink-0">가격</span>
-                  <input id={`seatmap-grade-price-${grade.id}`} type="number" inputMode="numeric" min={0} step="any"
+                  <input id={`seatmap-grade-price-${grade.id}`} type="number" inputMode="numeric" min={0} max={SEAT_PRICE_MAX} step="any"
                     value={Number.isFinite(grade.price) ? grade.price : ''}
                     onChange={e => act({ type: 'updateGrade', id: grade.id, patch: { price: e.target.value === '' ? Number.NaN : Number(e.target.value) } }, `grade-price-${grade.id}`)}
                     onBlur={endGroup}

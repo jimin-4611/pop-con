@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, CreditCard, Loader2, Minus, Plus, Sparkles, XCircle } from 'lucide-react';
+import { CheckCircle2, CreditCard, Loader2, Minus, Plus, Sparkles, Undo2, XCircle } from 'lucide-react';
 import type { TicketingLayout } from '../api/ticketing';
 import { ApiError } from '../api/http';
 import {
-  checkoutPayment, fetchReservationStatus, fetchSeatStatuses, holdSeats, localDeadline, requestPayment, skipPayment,
-  type DisplayStatus, type ReservationStatus, type SeatState,
+  checkoutPayment, fetchMyHold, fetchReservationStatus, fetchSeatStatuses, holdSeats, localDeadline, releaseHold,
+  requestPayment, skipPayment, type DisplayStatus, type HoldResponse, type MyHold, type ReservationStatus, type SeatState,
 } from '../api/ticketingBooking';
 import { isPaymentWindowClosed, openTossPayment } from '../api/payment';
 import { formatSeatPrice } from './ticketingSeat';
@@ -27,7 +27,7 @@ type HeldStage = { kind: 'held'; reservationId: number; seatIds: number[]; total
 type Stage =
   | { kind: 'select' }
   | HeldStage
-  | { kind: 'confirming'; reservationId: number; seatIds: number[]; totalAmount: number; slow?: boolean }
+  | { kind: 'confirming'; reservationId: number; seatIds: number[]; totalAmount: number; held: HeldStage; slow?: boolean }
   | { kind: 'done'; reservationId: number; seatIds: number[]; totalAmount: number; status: DisplayStatus };
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : '요청을 처리하지 못했어요.';
@@ -42,6 +42,16 @@ function seatTaken(error: unknown): { message: string; takenSeatIds: number[]; s
   return { message: error.message, takenSeatIds: taken, suggestedSeatIds: ids(body?.suggestedSeatIds) ?? [] };
 }
 
+/** 선점 응답(새로 잡았거나 다시 들어와 이어 가는 내 선점)으로 잡아 둔 화면 상태를 만든다. 시각은 서버 값 기준 */
+function heldStage(hold: HoldResponse): HeldStage {
+  return {
+    kind: 'held', reservationId: hold.reservationId, seatIds: hold.seatIds,
+    totalAmount: hold.totalAmount, deadline: localDeadline(hold.holdExpiresAt, hold.serverNow),
+    noCancel: Date.parse(hold.cancelDeadline) <= Date.parse(hold.serverNow),
+    skipAllowed: hold.paymentSkipAllowed,
+  };
+}
+
 function requiresReentry(error: unknown) {
   return error instanceof ApiError && error.status === 403 && error.message.includes('대기실');
 }
@@ -51,23 +61,33 @@ function formatRemaining(ms: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReenter }: {
+export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReenter, salesClosed = false, onActiveChange }: {
   ticketingId: string;
   layout: TicketingLayout | null;
   maxPerMember: number;
   /** 입장 시간이 지나 대기실로 다시 가야 할 때 */
   onReenter: () => void;
+  /** 판매 마감이 지났다. 잡아 둔 선점의 결제·결과 확인은 이어 가고 새로 고르기만 막는다 */
+  salesClosed?: boolean;
+  /** 좌석 고르기 밖(선점·확정 대기·결과)에 있는지. 부모가 판매 마감 뒤에도 이 화면을 유지할지 정한다 */
+  onActiveChange?: (active: boolean) => void;
 }) {
   const [stage, setStage] = useState<Stage>({ kind: 'select' });
   const [unavailable, setUnavailable] = useState<ReadonlySet<number>>(new Set());
   const [statuses, setStatuses] = useState<ReadonlyMap<number, SeatState>>(new Map());
   const [agreeNoCancel, setAgreeNoCancel] = useState(false);
-  const [busy, setBusy] = useState<'hold' | 'pay' | null>(null);
+  const [busy, setBusy] = useState<'hold' | 'pay' | 'release' | null>(null);
   const [pickedIds, setPickedIds] = useState<number[]>([]);
   const [quantity, setQuantity] = useState(1);
   const [message, setMessage] = useState('');
   const [needsReentry, setNeedsReentry] = useState(false);
   const [now, setNow] = useState(Date.now());
+  // [T-06][T-07] 이 회차에 결제하지 않은(또는 결제 중인) 내 선점. 화면을 떠났다 다시 들어오면 이어서 결제하거나 포기한다
+  const [resumable, setResumable] = useState<{ hold: MyHold; deadline: number | null } | null>(null);
+
+  const active = stage.kind !== 'select';
+  useEffect(() => { onActiveChange?.(active); }, [active, onActiveChange]);
+  useEffect(() => () => onActiveChange?.(false), [onActiveChange]);
 
   const seatNames = useMemo(() => new Map(layout?.seats.map(seat => [seat.id, seat.name]) ?? []), [layout]);
   const namesOf = (ids: number[]) => ids.map(id => seatNames.get(id) ?? `#${id}`).join(', ');
@@ -93,12 +113,37 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
     });
   }, [stage.kind, needsReentry, refreshSeats]);
 
-  // 선점 남은 시간 표시
+  // 좌석 고르기 화면에 들어올 때마다 내 선점이 남아 있는지 본다 (예매 기능이 꺼진 서버 등 실패는 조용히 넘긴다)
+  const selecting = stage.kind === 'select';
   useEffect(() => {
-    if (stage.kind !== 'held') return;
+    if (!selecting) return;
+    const controller = new AbortController();
+    fetchMyHold(ticketingId, controller.signal)
+      .then(hold => {
+        if (controller.signal.aborted) return;
+        setNow(Date.now());
+        setResumable(hold ? { hold, deadline: localDeadline(hold.holdExpiresAt, hold.serverNow) } : null);
+      })
+      .catch(() => { if (!controller.signal.aborted) setResumable(null); });
+    return () => controller.abort();
+  }, [ticketingId, selecting]);
+
+  // 선점 남은 시간 표시 (잡아 둔 화면, 이어서 결제 안내)
+  const showResumable = selecting && resumable !== null;
+  useEffect(() => {
+    if (stage.kind !== 'held' && !showResumable) return;
     const timer = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(timer);
-  }, [stage.kind]);
+  }, [stage.kind, showResumable]);
+
+  // 이어서 결제 안내의 선점 시간이 끝나면 안내를 거두고 좌석을 다시 받는다 (결제 중인 선점은 결과가 날 때까지 남긴다)
+  const resumableExpired = resumable !== null && resumable.hold.displayStatus === 'HOLDING'
+    && resumable.deadline !== null && now >= resumable.deadline;
+  useEffect(() => {
+    if (!resumableExpired) return;
+    setResumable(null);
+    refreshSeats().catch(() => undefined);
+  }, [resumableExpired, refreshSeats]);
 
   const finish = useCallback((base: { reservationId: number; seatIds: number[]; totalAmount: number }, status: ReservationStatus) => {
     if (finalStatuses.includes(status.displayStatus)) {
@@ -111,14 +156,23 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
   useEffect(() => {
     if (stage.kind !== 'confirming' || confirmingId === null) return;
     const base = { reservationId: stage.reservationId, seatIds: stage.seatIds, totalAmount: stage.totalAmount };
+    const held = stage.held;
     return startPolling({
       immediate: false,
       delayMs: settleBackoff,
       maxAttempts: SETTLE_MAX_ATTEMPTS,
       timeoutMs: POLL_REQUEST_TIMEOUT_MS,
-      onExhausted: () => setStage({ kind: 'confirming', ...base, slow: true }),
+      onExhausted: () => setStage({ kind: 'confirming', ...base, held, slow: true }),
       run: async signal => {
         const status = await fetchReservationStatus(confirmingId, signal);
+        // 결제 서버가 거절하면 예매·선점은 그대로라 잡아 둔 화면으로 돌아가 다시 결제하게 한다.
+        // 거절 사유는 결제 요청 응답이 아니라 한 주기 뒤 조회부터 본다: 다시 결제할 때 응답에 이전 거절이 남아 있을 수 있다
+        if (status.displayStatus === 'HOLDING' && status.paymentError) {
+          setMessage(status.paymentError);
+          setNow(Date.now());
+          setStage({ ...held, deadline: localDeadline(status.holdExpiresAt, status.serverNow) });
+          return null;
+        }
         finish(base, status);
         return finalStatuses.includes(status.displayStatus) ? null : undefined;
       },
@@ -134,7 +188,7 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
     fetchReservationStatus(stage.reservationId)
       .then(status => status.displayStatus === 'HOLDING'
         ? setStage({ kind: 'done', ...base, status: 'EXPIRED' })
-        : finalStatuses.includes(status.displayStatus) ? finish(base, status) : setStage({ kind: 'confirming', ...base }))
+        : finalStatuses.includes(status.displayStatus) ? finish(base, status) : setStage({ kind: 'confirming', ...base, held: stage }))
       .catch(() => setStage({ kind: 'done', ...base, status: 'EXPIRED' }));
   }, [heldExpired, stage, finish]);
 
@@ -145,12 +199,9 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
     let held: HeldStage;
     try {
       const result = await holdSeats(ticketingId, seats.map(seat => seat.id));
-      held = {
-        kind: 'held', reservationId: result.reservationId, seatIds: result.seatIds,
-        totalAmount: result.totalAmount, deadline: localDeadline(result.holdExpiresAt, result.serverNow),
-        noCancel: Date.parse(result.cancelDeadline) <= Date.parse(result.serverNow),
-        skipAllowed: result.paymentSkipAllowed,
-      };
+      held = heldStage(result);
+      // 서버가 이전 선점(결제 전)을 풀고 새로 잡았다
+      setResumable(null);
       setNow(Date.now());
       setAgreeNoCancel(false);
       setPickedIds([]);
@@ -205,7 +256,7 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
       if (skip) {
         const status = await skipPayment(held.reservationId, agreeNoCancel);
         if (finalStatuses.includes(status.displayStatus)) finish(base, status);
-        else setStage({ kind: 'confirming', ...base });
+        else setStage({ kind: 'confirming', ...base, held });
         return;
       }
       // [T-07] 결제 준비(선점 연장) → 토스면 결제창으로 이동(돌아오면 PaymentReturnDialog가 승인), 모의 PG면 바로 승인
@@ -218,12 +269,12 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
         ? await fetchReservationStatus(held.reservationId)
         : await requestPayment(held.reservationId, agreeNoCancel);
       if (finalStatuses.includes(status.displayStatus)) finish(base, status);
-      else setStage({ kind: 'confirming', ...base });
+      else setStage({ kind: 'confirming', ...base, held });
     } catch (error) {
       setMessage(isPaymentWindowClosed(error) ? '결제를 취소했어요. 남은 시간 안에 다시 결제할 수 있어요.' : errorMessage(error));
       // 결제 요청이 실패해도 서버에서는 진행됐을 수 있으니 상태를 다시 확인
       fetchReservationStatus(held.reservationId).then(status => {
-        if (status.displayStatus === 'CONFIRMING') setStage({ kind: 'confirming', ...base });
+        if (status.displayStatus === 'CONFIRMING') setStage({ kind: 'confirming', ...base, held });
         // 결제를 시작하면 선점이 연장되므로 남은 시간을 서버 값으로 다시 맞춘다
         else if (status.displayStatus === 'HOLDING') setStage({ ...held, deadline: localDeadline(status.holdExpiresAt, status.serverNow) });
         else finish(base, status);
@@ -248,6 +299,39 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
     setStage({ kind: 'select' });
   }
 
+  /** [T-06][T-07] 다시 들어와 남아 있던 내 선점으로 결제를 이어 간다 */
+  function resume(hold: MyHold) {
+    const held = heldStage(hold);
+    setResumable(null);
+    setAgreeNoCancel(false);
+    setPickedIds([]);
+    setNow(Date.now());
+    setMessage(hold.paymentError ?? '');
+    if (hold.displayStatus === 'CONFIRMING') {
+      setStage({ kind: 'confirming', reservationId: held.reservationId, seatIds: held.seatIds, totalAmount: held.totalAmount, held });
+    } else {
+      setStage(held);
+    }
+  }
+
+  /** [T-06] 선점 포기 (공통 규칙 2): 좌석은 취소표 대기자 배정을 먼저 거쳐 반환된다. 좌석 고르기로 돌아간다 */
+  async function abandon(reservationId: number, seatIds: number[]) {
+    if (!window.confirm(`${namesOf(seatIds)} 좌석 선점을 포기할까요?\n좌석이 반환돼 다른 분이 예매할 수 있어요.`)) return;
+    setBusy('release');
+    setMessage('');
+    try {
+      await releaseHold(reservationId);
+      setResumable(null);
+      setStage({ kind: 'select' });
+      setMessage('선점을 포기했어요. 좌석을 다시 골라 주세요.');
+      refreshSeats().catch(() => undefined);
+    } catch (error) {
+      setMessage(errorMessage(error));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   // 좌석 배치도는 memo라서, 이 함수가 그대로면 남은 시간 등으로 다시 그려도 좌석 버튼을 다시 만들지 않는다
   const holdAndPayRef = useRef(holdAndPay);
   holdAndPayRef.current = holdAndPay;
@@ -265,7 +349,7 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
           <button type="button" disabled={busy !== null || seats.length === 0} onClick={() => void holdAndPayRef.current(seats)}
             className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-3 text-sm font-bold text-white hover:bg-stone-700 disabled:cursor-default disabled:bg-stone-200 disabled:text-stone-500">
             {busy ? <Loader2 size={16} className="animate-spin" /> : seats.length > 0 && <CreditCard size={16} />}
-            {busy === 'hold' ? '좌석 잡는 중…' : busy === 'pay' ? '결제 여는 중…'
+            {busy === 'hold' ? '좌석 잡는 중…' : busy === 'pay' ? '결제 여는 중…' : busy === 'release' ? '선점 푸는 중…'
               : seats.length === 0 ? '좌석을 골라 주세요'
               : `${seats.length}석 · ${formatSeatPrice(total)} ${total === 0 ? '예매하기' : '결제하기'}`}
           </button>
@@ -278,6 +362,11 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
   if (stage.kind === 'select') {
     return (
       <div className="space-y-3">
+      {resumable && (
+        <ResumableHold hold={resumable.hold} deadline={resumable.deadline} now={now} seatNames={namesOf(resumable.hold.seatIds)}
+          busy={busy !== null} onResume={() => resume(resumable.hold)}
+          onAbandon={() => void abandon(resumable.hold.reservationId, resumable.hold.seatIds)} />
+      )}
       <SeatAvailability layout={layout} statuses={statuses} />
       <div role="group" aria-label="매수와 자동 배정" className="flex flex-wrap items-center gap-2 rounded-xl border border-stone-200 bg-white p-3">
         <span id="booking-quantity-label" className="text-sm font-semibold">매수</span>
@@ -337,6 +426,12 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
           {formatSeatPrice(stage.totalAmount)} 결제하기
         </button>
         <p className="text-center text-xs text-stone-500">테스트 결제예요. 실제로 돈이 나가지 않아요.</p>
+        <div className="text-center">
+          <button type="button" disabled={busy !== null} onClick={() => void abandon(stage.reservationId, stage.seatIds)}
+            className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-stone-500 underline hover:text-stone-900 disabled:cursor-default disabled:opacity-50">
+            <Undo2 size={13} /> 선점 포기하고 다시 고르기
+          </button>
+        </div>
         {stage.skipAllowed && (
           <div className="text-center">
             <button type="button" disabled={busy !== null || (stage.noCancel && !agreeNoCancel)} onClick={() => void pay(stage, true)}
@@ -380,10 +475,47 @@ export function TicketingBookingFlow({ ticketingId, layout, maxPerMember, onReen
           내 티켓에서 QR 보기
         </a>
       )}
-      <button type="button" onClick={restart}
-        className="w-full cursor-pointer rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-semibold hover:bg-stone-50">
-        {confirmed ? '좌석 더 예매하기' : '좌석 다시 고르기'}
-      </button>
+      {salesClosed ? (
+        <p className="text-center text-xs text-stone-500">판매가 마감돼 좌석을 더 고를 수 없어요.</p>
+      ) : (
+        <button type="button" onClick={restart}
+          className="w-full cursor-pointer rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-semibold hover:bg-stone-50">
+          {confirmed ? '좌석 더 예매하기' : '좌석 다시 고르기'}
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** [T-06][T-07] 다시 들어왔을 때 남아 있는 내 선점. 배치도에서 "선택 불가"로 보이는 내 좌석을 설명하고 이어 가게 한다 */
+function ResumableHold({ hold, deadline, now, seatNames, busy, onResume, onAbandon }: {
+  hold: MyHold; deadline: number | null; now: number; seatNames: string; busy: boolean;
+  onResume: () => void; onAbandon: () => void;
+}) {
+  const paying = hold.displayStatus === 'CONFIRMING';
+  return (
+    <section aria-labelledby="resumable-hold-title" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="resumable-hold-title" className="font-bold">{paying ? '결제 결과를 기다리는 예매가 있어요' : '결제하지 않은 내 선점이 있어요'}</h2>
+        {!paying && deadline !== null && <p className="font-semibold tabular-nums text-stone-700" aria-live="off">남은 시간 {formatRemaining(deadline - now)}</p>}
+      </div>
+      <p className="break-words"><strong>{seatNames}</strong> · {formatSeatPrice(hold.totalAmount)}</p>
+      <p className="text-xs text-stone-600">
+        {paying ? '결제 승인을 처리하고 있어요. 결과를 확인해 주세요.'
+          : '배치도에서 이 좌석은 내가 잡아 둔 좌석이라 선택 불가로 보여요. 다른 좌석을 새로 잡으면 이 선점은 풀려요.'}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={onResume}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-stone-900 px-3 py-2 font-bold text-white hover:bg-stone-700 disabled:cursor-default disabled:opacity-50">
+          <CreditCard size={15} /> {paying ? '결제 결과 보기' : '이어서 결제'}
+        </button>
+        {!paying && (
+          <button type="button" disabled={busy} onClick={onAbandon}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-2 font-semibold hover:bg-stone-50 disabled:cursor-default disabled:opacity-50">
+            <Undo2 size={15} /> 선점 포기
+          </button>
+        )}
+      </div>
     </section>
   );
 }

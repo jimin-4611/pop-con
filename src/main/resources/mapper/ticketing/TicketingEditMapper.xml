@@ -50,7 +50,9 @@
             OR EXISTS (SELECT 1 FROM waitlist WHERE event_id = #{eventId})
             OR EXISTS (SELECT 1 FROM waitlist_offer o JOIN layout_seat s ON s.seat_id = o.seat_id
                         WHERE s.layout_id = #{layoutId})
-            OR EXISTS (SELECT 1 FROM lottery WHERE event_id = #{eventId})
+            OR EXISTS (SELECT 1 FROM lottery l WHERE l.event_id = #{eventId}
+                          AND (l.status &lt;&gt; 'CANCELLED'
+                               OR EXISTS (SELECT 1 FROM lottery_entry le WHERE le.lottery_id = l.lottery_id)))
             OR EXISTS (SELECT 1 FROM lottery_win_seat w JOIN layout_seat s ON s.seat_id = w.seat_id
                         WHERE s.layout_id = #{layoutId})
     </select>
@@ -80,13 +82,13 @@
 
     <update id="updateVenue">
         UPDATE venue
-           SET name = #{name}, address = #{address}
+           SET name = #{name}, address = #{address}, sido_code = #{sidoCode}, sigungu_code = #{sigunguCode}
          WHERE venue_id = #{venueId} AND created_by = #{ownerId}
     </update>
 
     <insert id="insertVenue" useGeneratedKeys="true" keyProperty="venueId" keyColumn="venue_id">
-        INSERT INTO venue (name, address, created_by)
-        VALUES (#{name}, #{address}, #{createdBy})
+        INSERT INTO venue (name, address, created_by, sido_code, sigungu_code)
+        VALUES (#{name}, #{address}, #{createdBy}, #{sidoCode}, #{sigunguCode})
     </insert>
 
     <!-- 수정하면 다시 심사받는다. updated_at을 직접 바꿔 검색 변경분 색인이 다시 읽게 한다 -->
@@ -101,12 +103,6 @@
          WHERE event_id = #{eventId} AND owner_member_id = #{ownerId}
            AND status IN
            <foreach collection="editable" item="status" open="(" separator="," close=")">#{status}</foreach>
-    </update>
-
-    <update id="updateTicketing">
-        UPDATE ticketing
-           SET booking_opens_at = #{opensAt}, booking_closes_at = #{closesAt}, max_per_member = #{maxPerMember}
-         WHERE ticketing_id = #{ticketingId}
     </update>
 
     <delete id="deleteSeats">
@@ -224,6 +220,13 @@
 
     <delete id="deleteTicketing">
         DELETE FROM ticketing WHERE ticketing_id = #{ticketingId}
+    </delete>
+
+    <!-- [P][L] 응모 없이 취소된 추첨은 판매 흔적이 아니다 (hasSaleTrace). 그 회차를 지울 때 FK보다 먼저 지운다 -->
+    <delete id="deleteEmptyCancelledLottery">
+        DELETE FROM lottery
+         WHERE event_id = #{eventId} AND status = 'CANCELLED'
+           AND NOT EXISTS (SELECT 1 FROM lottery_entry le WHERE le.lottery_id = lottery.lottery_id)
     </delete>
 
     <delete id="deleteRoundEvent">

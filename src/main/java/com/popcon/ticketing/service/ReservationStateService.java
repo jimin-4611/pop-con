@@ -146,6 +146,32 @@ public class ReservationStateService {
         }
     }
 
+    /**
+     * [T-06] 회원이 직접 선점을 포기한다 (공통 규칙 2 "선점 포기"). 만료 정리와 같은 반환 경로(대기열 배정 먼저)를 쓴다.
+     * 결제가 시작된 예매, 그룹 예매로 배정된 좌석, 구매권·당첨 좌석 예매는 여기서 풀지 않는다 (새로 선점할 때 푸는 대상과 같다).
+     * 잠금 순서: 예매 → 좌석(seat_id 오름차순)
+     */
+    @Transactional
+    public void releaseHold(long reservationId, long memberId) {
+        LockedReservation reservation = mapper.lockReservation(reservationId);
+        if (reservation == null || reservation.memberId() != memberId) {
+            throw new BookingException(HttpStatus.NOT_FOUND, "예매를 찾을 수 없어요.");
+        }
+        if (!"PENDING".equals(reservation.status())) {
+            throw new BookingException(HttpStatus.CONFLICT, "포기할 수 있는 선점이 아니에요. (" + reservation.status() + ")");
+        }
+        if (mapper.isPaymentInProgress(reservationId)) {
+            throw new BookingException(HttpStatus.CONFLICT, "결제가 진행 중이라 선점을 포기할 수 없어요. 결과를 기다려 주세요.");
+        }
+        if (mapper.isOfferReservation(reservationId)) {
+            throw new BookingException(HttpStatus.CONFLICT, "구매권·당첨 좌석은 그 화면에서 포기해 주세요.");
+        }
+        if (!mapper.findReleasablePendingIds(memberId, reservation.eventId()).contains(reservationId)) {
+            throw new BookingException(HttpStatus.CONFLICT, "그룹 예매 좌석은 그룹 예매 화면에서 정리해 주세요.");
+        }
+        release(reservation, "CANCELLED");
+    }
+
     /** 선점 만료 정리. 다른 서버가 처리 중인 예매는 건너뛴다 (SKIP LOCKED) */
     @Transactional
     public boolean expire(long reservationId, LocalDateTime now) {

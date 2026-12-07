@@ -1,4 +1,5 @@
 import { apiFetch } from './http';
+import { parseServerTime } from '../utils/serverTime';
 import type { PaymentCheckout, PgAuthorization } from './payment';
 
 /** [T-09][T-10][T-16][T-21] 내 예매·티켓·양도·검표 API. 시각은 서버(Asia/Seoul) LocalDateTime 문자열 */
@@ -43,6 +44,11 @@ export interface ReservationSummary {
   transferDeadline: string;
   seats: ReservationSeat[];
   refunds: Refund[];
+  /** 취소·양도 기한이 지났는지 (서버 시각 기준) */
+  cancelClosed: boolean;
+  transferClosed: boolean;
+  /** 지금 취소하면 붙는 수수료 비율(%). 환불 = 금액 - floor(금액 × 비율 / 100) */
+  cancelFeePercent: number;
 }
 
 export interface Page<T> {
@@ -166,13 +172,15 @@ export function checkinTicket(ticketingId: string, payload: string) {
   });
 }
 
+/** 다른 화면처럼 24시간제, 서울 시각으로 ("12월 10일 (목) 19:00") */
 const dateTime = new Intl.DateTimeFormat('ko-KR', {
-  month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit',
+  month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  timeZone: 'Asia/Seoul',
 });
 
-/** 서버 LocalDateTime(한국 시간) 표시 */
+/** 서버 시각(오프셋 없는 LocalDateTime은 한국 시간) 표시 */
 export function formatServerTime(value: string | null) {
-  return value ? dateTime.format(new Date(value)) : '-';
+  return value ? dateTime.format(parseServerTime(value)) : '-';
 }
 
 /** [P][T] "2회차 · 12/1 19:00". 회차가 없으면 공연 시각만 */

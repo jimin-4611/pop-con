@@ -14,6 +14,10 @@ export function TicketingMapViewport({ width, height, children }: Size & { child
   const [dragging, setDragging] = useState(false);
   const pointer = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
+  // [T-06] 휠은 페이지 스크롤에 양보한다. Ctrl(⌘)+휠·트랙패드 핀치만 확대·축소하고, 그냥 휠을 굴리면 방법을 잠깐 알려 준다
+  const [wheelHint, setWheelHint] = useState(false);
+  const wheelHintTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(wheelHintTimer.current), []);
 
   const fitScale = Math.min(1, size.width / width, size.height / height) || 1;
   const minScale = Math.min(0.3, fitScale);
@@ -63,6 +67,12 @@ export function TicketingMapViewport({ width, height, children }: Size & { child
     if (!node) return;
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY === 0) return;
+      if (!event.ctrlKey && !event.metaKey) {
+        setWheelHint(true);
+        window.clearTimeout(wheelHintTimer.current);
+        wheelHintTimer.current = window.setTimeout(() => setWheelHint(false), 1500);
+        return;
+      }
       event.preventDefault();
       const rect = node.getBoundingClientRect();
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? size.height : 1);
@@ -139,6 +149,11 @@ export function TicketingMapViewport({ width, height, children }: Size & { child
           {children}
         </div>
       </div>
+      {wheelHint && (
+        <p aria-hidden className="pointer-events-none absolute inset-x-0 bottom-2 mx-auto w-fit rounded-md bg-stone-900/80 px-2.5 py-1 text-xs font-semibold text-white">
+          Ctrl(⌘) + 휠로 확대·축소해요
+        </p>
+      )}
       <div className="absolute right-2 top-2 flex gap-1.5">
         <button className={control} type="button" aria-label="확대" onClick={() => zoom(1.25)}><Plus size={16} /></button>
         <button className={control} type="button" aria-label="축소" onClick={() => zoom(0.8)}><Minus size={16} /></button>

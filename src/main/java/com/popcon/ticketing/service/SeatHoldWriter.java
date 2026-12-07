@@ -70,10 +70,10 @@ public class SeatHoldWriter {
             throw new BookingException(HttpStatus.BAD_REQUEST, "이 행사의 좌석이 아니에요.");
         }
         // 만료된 선점(HOLD)도 정리 스케줄러가 반환하기 전에는 고르지 않는다 (대기열 배정 등 반환 절차를 거치게)
-        List<Long> taken = seats.stream().filter(seat -> !"AVAILABLE".equals(seat.status()))
-                .map(LockedSeat::seatId).toList();
-        if (!taken.isEmpty()) {
-            throw new SeatTakenException("이미 다른 분이 선택한 좌석이에요.", taken);
+        List<LockedSeat> takenSeats = seats.stream().filter(seat -> !"AVAILABLE".equals(seat.status())).toList();
+        if (!takenSeats.isEmpty()) {
+            List<Long> taken = takenSeats.stream().map(LockedSeat::seatId).toList();
+            throw new SeatTakenException(takenMessage(memberId, ticketing.layoutId(), takenSeats), taken);
         }
 
         int total = seats.stream().mapToInt(LockedSeat::price).sum();
@@ -86,6 +86,24 @@ public class SeatHoldWriter {
         }
         return new HoldResponse(reservation.reservationId, total, expiresAt, now, seatIds,
                 ticketing.showStartsAt().minusHours(Policy.CANCEL_DEADLINE_HOURS), paymentSkipAllowed);
+    }
+
+    /**
+     * [T-06] 고를 수 없는 좌석 안내. 내가 이미 예매한 좌석, 내가 잡아 둔 좌석(결제 중·구매권 등), 판매된 좌석,
+     * 다른 분이 선점 중인 좌석을 나눠 말한다. 결제 전 내 이전 선점은 위에서 이미 풀었으므로 여기 남은 내 HOLD는 진행 중인 것이다
+     */
+    private String takenMessage(long memberId, long layoutId, List<LockedSeat> takenSeats) {
+        List<Long> booked = takenSeats.stream().filter(seat -> "BOOKED".equals(seat.status()))
+                .map(LockedSeat::seatId).toList();
+        if (!booked.isEmpty() && !mapper.findMyConfirmedSeatIds(memberId, layoutId, booked).isEmpty()) {
+            return "이미 예매한 내 좌석이에요. 내 티켓에서 확인해 주세요.";
+        }
+        if (takenSeats.stream().anyMatch(seat -> "HOLD".equals(seat.status())
+                && Long.valueOf(memberId).equals(seat.holdMemberId()))) {
+            return "이미 내가 잡아 둔 좌석이에요. 진행 중인 결제나 구매권에서 이어가 주세요.";
+        }
+        if (booked.size() == takenSeats.size()) return "이미 판매된 좌석이에요.";
+        return "이미 다른 분이 선택한 좌석이에요.";
     }
 
     /** 결제가 시작되지 않은 이전 선점 묶음을 포기(CANCELLED) 처리하고 좌석을 반환한다. 잠금 순서: 예매 → 좌석 */

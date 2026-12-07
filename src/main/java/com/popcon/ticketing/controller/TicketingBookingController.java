@@ -3,6 +3,7 @@ package com.popcon.ticketing.controller;
 import com.popcon.member.security.LoginMember;
 import com.popcon.ticketing.dto.BookingDtos.HoldRequest;
 import com.popcon.ticketing.dto.BookingDtos.HoldResponse;
+import com.popcon.ticketing.dto.BookingDtos.MyHold;
 import com.popcon.ticketing.dto.BookingDtos.PayRequest;
 import com.popcon.ticketing.dto.BookingDtos.PaymentCheckout;
 import com.popcon.ticketing.dto.BookingDtos.ReservationStatus;
@@ -49,6 +50,21 @@ public class TicketingBookingController {
                                              @RequestBody HoldRequest request,
                                              @AuthenticationPrincipal LoginMember member) {
         return noStore(seatHoldService.hold(ticketingId, memberId(member), request.seatIds()));
+    }
+
+    /** [T-06][T-07] 이 회차의 내 선점(결제 전·결제 중). 없으면 204. 예매 화면이 "이어서 결제 / 선점 포기"를 보여 준다 */
+    @GetMapping("/api/ticketing/{ticketingId}/holds/mine")
+    public ResponseEntity<MyHold> myHold(@PathVariable("ticketingId") long ticketingId,
+                                         @AuthenticationPrincipal LoginMember member) {
+        MyHold hold = paymentRequestService.myHold(ticketingId, loggedInMemberId(member));
+        return hold == null ? ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build() : noStore(hold);
+    }
+
+    /** [T-06] 선점 포기 (공통 규칙 2). 좌석은 대기열 배정을 먼저 거쳐 반환된다. 정지 계정도 자기 선점은 풀 수 있다 */
+    @PostMapping("/api/ticketing/reservations/{reservationId}/release")
+    public ResponseEntity<ReservationStatus> releaseHold(@PathVariable("reservationId") long reservationId,
+                                                         @AuthenticationPrincipal LoginMember member) {
+        return noStore(paymentRequestService.releaseHold(reservationId, loggedInMemberId(member)));
     }
 
     @PostMapping("/api/ticketing/reservations/{reservationId}/payment/checkout")

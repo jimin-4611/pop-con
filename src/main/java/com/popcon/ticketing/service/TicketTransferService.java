@@ -69,6 +69,9 @@ public class TicketTransferService {
 
     @Transactional
     public TransferView create(long senderId, long ticketId, String recipientLoginId) {
+        // 입력값 오류는 티켓을 잠그기 전에 400으로 (없는 아이디의 404와 구분)
+        String loginId = recipientLoginId == null ? "" : recipientLoginId.trim();
+        if (loginId.isEmpty()) throw new BookingException(HttpStatus.BAD_REQUEST, "받는 분 아이디를 입력해 주세요.");
         TicketRow ticket = ticketMapper.lockTicket(ticketId);
         if (ticket == null || ticket.memberId() != senderId) {
             throw new BookingException(HttpStatus.NOT_FOUND, "티켓을 찾을 수 없어요.");
@@ -90,8 +93,7 @@ public class TicketTransferService {
         }
         saleHooks.orderedStream().forEach(hook -> hook.beforeDirectTransfer(ticket.eventId(), senderId));
 
-        String loginId = recipientLoginId == null ? "" : recipientLoginId.trim();
-        Recipient recipient = loginId.isEmpty() ? null : mapper.findRecipient(loginId);
+        Recipient recipient = mapper.findRecipient(loginId);
         if (recipient == null) throw new BookingException(HttpStatus.NOT_FOUND, "받는 분 아이디를 찾을 수 없어요.");
         if (recipient.memberId() == senderId) throw new BookingException(HttpStatus.BAD_REQUEST, "자기 자신에게는 양도할 수 없어요.");
         if (!"ACTIVE".equals(recipient.status())) throw new BookingException(HttpStatus.CONFLICT, "양도받을 수 없는 계정이에요.");
@@ -156,7 +158,8 @@ public class TicketTransferService {
         TicketRow ticket = ticketMapper.findTicket(transfer.ticketId());
         // 이 양도는 이미 보유 매수(수락 대기)에 들어 있으므로 더하지 않는다
         checkRecipientLimit(recipientId, mapper.findTicketEvent(ticket.eventId()), 0);
-        if ("PENDING".equals(transfer.status())) mapper.updateStatus(transferId, "PENDING", "PAYING", now);
+        // 이미 PAYING인 양도를 다시 수락해도 수락 시각을 새로 적는다. 옛 시각이 남으면 만료 정리가 다시 연 결제를 수락 대기로 되돌린다
+        mapper.updateStatus(transferId, transfer.status(), "PAYING", now);
         return true;
     }
 
@@ -202,8 +205,7 @@ public class TicketTransferService {
         }
         if ("PAYING".equals(transfer.status())) {
             if (payment == null && !expired) {
-                mapper.updateStatus(transferId, "PAYING", "PENDING", now);
-                return true;
+                return mapper.revertStaleAccept(transferId, staleBefore(now)) > 0;
             }
             if (expired && (payment == null || "FAILED".equals(payment))) {
                 close(transfer, payment == null ? "EXPIRED" : "FAILED");
@@ -311,6 +313,11 @@ public class TicketTransferService {
     }
 
     public List<Long> findExpired(LocalDateTime now) {
-        return mapper.findExpired(now, now.minusMinutes(Policy.PAYMENT_LIMIT_MINUTES), 50);
+        return mapper.findExpired(now, staleBefore(now), 50);
+    }
+
+    /** 수락만 하고 결제 서버까지 못 간 양도를 수락 대기로 되돌리는 기준: 이 시각 이전에 수락한 것 */
+    private static LocalDateTime staleBefore(LocalDateTime now) {
+        return now.minusMinutes(Policy.PAYMENT_LIMIT_MINUTES);
     }
 }

@@ -8,12 +8,17 @@ public final class AfterSaleDtos {
     private AfterSaleDtos() {
     }
 
-    /** 예매 내역 한 건. 기한과 가능 여부는 서버 시각으로 계산해서 내려준다. roundNo: [P][T] 회차 (없으면 null) */
+    /**
+     * 예매 내역 한 건. 기한과 가능 여부는 서버 시각으로 계산해서 내려준다. roundNo: [P][T] 회차 (없으면 null)
+     * cancelClosed·transferClosed: 취소·양도 기한이 지났는지 (서버 시각 기준).
+     * cancelFeePercent: 지금 취소하면 붙는 수수료 비율(%). 환불 = 금액 - 금액 × 비율 / 100 (원 미만 버림)
+     */
     public record ReservationSummary(long reservationId, String reservationNo, long ticketingId, String eventTitle,
                                      String venue, LocalDateTime showStartsAt, String status, int totalAmount,
                                      LocalDateTime createdAt, LocalDateTime cancelDeadline,
                                      LocalDateTime transferDeadline, List<ReservationSeat> seats,
-                                     List<Refund> refunds, Integer roundNo) {}
+                                     List<Refund> refunds, Integer roundNo, boolean cancelClosed,
+                                     boolean transferClosed, int cancelFeePercent) {}
 
     public record ReservationSeat(long reservationItemId, String seatName, int unitPrice, String status,
                                   Long ticketId, String ticketStatus, boolean receivedByTransfer,

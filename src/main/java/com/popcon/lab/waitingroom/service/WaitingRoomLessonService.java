@@ -19,9 +19,7 @@ public class WaitingRoomLessonService {
     }
 
     public void join(String memberId, long roomId) {
-        if (!hasadmit(memberId, roomId)) {
-            repository.enqueue(roomId, memberId);
-        }
+        repository.joinUnlessAdmitted(roomId, memberId);
     }
 
     public WaitingStatus getPeopleAhead(String memberId, long roomId) {

@@ -296,6 +296,40 @@ class GroupBookingWriterTest {
     }
 
     @Test
+    void 그룹을_만든_뒤_추첨_회차로_바뀌었으면_좌석을_배정하지_않는다() {
+        // 공통 규칙 6 (GRP-1): 만들 때뿐 아니라 좌석을 고를 때도 다시 본다
+        openGroupWithTwo();
+        when(groups.isLotteryEvent(EVENT)).thenReturn(true);
+
+        assertThatThrownBy(() -> writer.selectSeats(GROUP, LEADER, List.of(20L, 21L), NOW))
+                .isInstanceOfSatisfying(BookingException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(e.getMessage()).contains("추첨");
+                });
+        verify(groups, never()).lockGroupSeats(anyLong(), any());
+        verify(booking, never()).insertReservation(any());
+    }
+
+    @Test
+    void 참여_뒤_정지된_멤버가_있으면_좌석을_배정하지_않는다() {
+        // GRP-2: 결제하지 못할 멤버 때문에 그룹 전체가 제한 시간까지 좌석을 묶지 않게 한다
+        openGroupWithTwo();
+        when(booking.findBookingMember(FRIEND)).thenReturn(new BookingMember(FRIEND, "SUSPENDED", true));
+
+        assertThatThrownBy(() -> writer.selectSeats(GROUP, LEADER, List.of(20L, 21L), NOW))
+                .isInstanceOfSatisfying(BookingException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(e.getMessage()).contains("회원2님").doesNotContain("제한된");
+                });
+        // 회원 행을 잠근 뒤에 확인한다 (확인과 배정 사이에 상태가 바뀌지 않게)
+        InOrder order = inOrder(booking);
+        order.verify(booking).lockMember(FRIEND);
+        order.verify(booking).findBookingMember(FRIEND);
+        verify(groups, never()).lockGroupSeats(anyLong(), any());
+        verify(booking, never()).insertReservation(any());
+    }
+
+    @Test
     void 방장이_아니면_좌석을_고를_수_없고_혼자서도_고를_수_없다() {
         openGroupWithTwo();
         when(groups.findMemberStatus(GROUP, FRIEND)).thenReturn("JOINED");

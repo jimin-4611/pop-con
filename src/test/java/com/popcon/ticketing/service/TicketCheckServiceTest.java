@@ -114,9 +114,24 @@ class TicketCheckServiceTest {
         CheckinResult result = service.checkin(TICKETING, PARTNER, forgedPayload());
 
         assertNoTicketDetails(result);
-        // 사유에도 입장 시각을 붙이지 않는다
-        assertThat(result.reason()).isEqualTo("이미 입장한 티켓이에요.");
+        // BBC-6: 서명을 먼저 본다. 지어낸 QR로는 이미 입장했는지도 알 수 없다
+        assertThat(result.reason()).startsWith("만료된 QR이에요.");
         verify(mapper, never()).findChecked(anyLong());
+    }
+
+    @Test
+    void 지어낸_QR로는_취소_여부나_다른_행사인지도_알_수_없다() {
+        when(mapper.findTicket(TICKET)).thenReturn(ticket(EVENT, "VOID"));
+        CheckinResult voided = service.checkin(TICKETING, PARTNER, forgedPayload());
+        when(mapper.findTicket(TICKET)).thenReturn(ticket(OTHER_EVENT, "ISSUED"));
+        CheckinResult other = service.checkin(TICKETING, PARTNER, forgedPayload());
+        when(mapper.findTicket(TICKET)).thenReturn(null);
+        CheckinResult missing = service.checkin(TICKETING, PARTNER, forgedPayload());
+
+        assertNoTicketDetails(voided);
+        assertThat(voided.reason()).startsWith("만료된 QR이에요.");
+        assertThat(other.reason()).isEqualTo(voided.reason());
+        assertThat(missing.reason()).isEqualTo(voided.reason());
     }
 
     @Test

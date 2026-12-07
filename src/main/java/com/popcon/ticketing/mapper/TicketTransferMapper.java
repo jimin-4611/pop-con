@@ -66,6 +66,9 @@ public interface TicketTransferMapper {
     int updateStatus(@Param("transferId") long transferId, @Param("from") String from, @Param("to") String to,
                      @Param("now") LocalDateTime now);
 
+    /** 결제 서버까지 못 간 수락(PAYING)을 수락 대기로 되돌린다. 그 사이 다시 수락했으면(accepted_at 갱신) 0 */
+    int revertStaleAccept(@Param("transferId") long transferId, @Param("staleBefore") LocalDateTime staleBefore);
+
     int complete(@Param("transferId") long transferId, @Param("newReservationId") long newReservationId,
                  @Param("newTicketId") long newTicketId, @Param("now") LocalDateTime now);
 

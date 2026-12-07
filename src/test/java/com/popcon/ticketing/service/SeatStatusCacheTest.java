@@ -98,15 +98,40 @@ class SeatStatusCacheTest {
         verify(mapper, times(1)).findBookingTicketing(TICKETING);
     }
 
+    /** BBC-1: 없거나 공개되지 않은 회차(findBookingTicketing이 null)는 입장 여부와 관계없이 404 */
     @Test
-    void 없는_회차는_입장했으면_404_아니면_403() {
+    void 없거나_공개되지_않은_회차는_입장_여부와_관계없이_404() {
         when(mapper.findBookingTicketing(TICKETING)).thenReturn(null);
 
         assertThatThrownBy(() -> service.seatStatuses(TICKETING, MEMBER))
                 .isInstanceOfSatisfying(BookingException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
         assertThatThrownBy(() -> service.seatStatuses(TICKETING, 99L))
-                .isInstanceOfSatisfying(BookingException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+                .isInstanceOfSatisfying(BookingException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+        assertThatThrownBy(() -> service.hold(TICKETING, 99L, List.of(10L)))
+                .isInstanceOfSatisfying(BookingException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
         verify(mapper, never()).findSeatStatuses(anyLong(), any());
+    }
+
+    /** BBC-1: 대기실에 들어온 적 없는 회원에게 "입장 시간이 지났어요"라고 하지 않는다 */
+    @Test
+    void 대기실에_입장하지_않은_회원은_먼저_입장하라고_안내한다() {
+        assertThatThrownBy(() -> service.seatStatuses(TICKETING, 99L))
+                .isInstanceOfSatisfying(BookingException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(e.getMessage()).isEqualTo("대기실에 먼저 입장해 주세요.");
+                });
+    }
+
+    @Test
+    void 입장_허용이_만료된_회원은_입장_시간이_지났다고_안내한다() {
+        when(waitingRoom.hasExpiredAdmission(eq(TICKETING), eq(99L), anyLong())).thenReturn(true);
+
+        assertThatThrownBy(() -> service.hold(TICKETING, 99L, List.of(10L)))
+                .isInstanceOfSatisfying(BookingException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(e.getMessage()).isEqualTo("입장 시간이 지났어요. 대기실에서 다시 입장해 주세요.");
+                });
+        verify(writer, never()).hold(any(), anyLong(), any(), any());
     }
 
     /** 선점은 판매 시간·매수 제한을 캐시가 아닌 DB 값으로 본다. 일반예매(입장 기록 없음)도 요청당 한 번만 읽는다 */

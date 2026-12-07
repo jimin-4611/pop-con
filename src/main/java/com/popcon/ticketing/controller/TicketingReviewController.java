@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.Map;
 
@@ -32,6 +33,9 @@ public class TicketingReviewController {
 
     public record Rejection(String reason) {}
 
+    /** [P] version: 관리자가 본 목록 행의 version */
+    public record Approval(Integer version) {}
+
     @GetMapping
     public PageResponse<TicketingReviewRow> list(@AuthenticationPrincipal LoginMember admin,
             @RequestParam(name = "status", defaultValue = "PENDING") TicketingReviewService.Status status,
@@ -41,8 +45,12 @@ public class TicketingReviewController {
 
     @PostMapping("/{eventId}/approve")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void approve(@AuthenticationPrincipal LoginMember admin, @PathVariable("eventId") long eventId) {
-        service.approve(adminId(admin), eventId);
+    public void approve(@AuthenticationPrincipal LoginMember admin, @PathVariable("eventId") long eventId,
+                        @RequestBody(required = false) Approval approval) {
+        if (approval == null || approval.version() == null) {
+            throw new AdminActionException(HttpStatus.BAD_REQUEST, "심사한 내용의 버전 정보가 없어요. 목록을 새로 불러와 주세요.");
+        }
+        service.approve(adminId(admin), eventId, approval.version());
     }
 
     @PostMapping("/{eventId}/reject")
@@ -56,6 +64,14 @@ public class TicketingReviewController {
     public ResponseEntity<Map<String, String>> handle(AdminActionException error) {
         return ResponseEntity.status(error.getStatus()).body(Map.of("message", error.getMessage()));
     }
+
+    /** [A] 목록 필터에 없는 심사 상태 (?status=FOO) */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, String>> invalidFilter() {
+        return ResponseEntity.badRequest().body(Map.of("message", INVALID_STATUS_MESSAGE));
+    }
+
+    public static final String INVALID_STATUS_MESSAGE = "심사 상태는 PENDING, APPROVED, REJECTED 중 하나로 골라 주세요.";
 
     private Long adminId(LoginMember admin) {
         return admin == null ? null : admin.getMemberId();

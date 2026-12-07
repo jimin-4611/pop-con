@@ -33,11 +33,15 @@ public interface TicketingEditMapper {
         public final String name;
         public final String address;
         public final long createdBy;
+        public final String sidoCode;
+        public final String sigunguCode;
 
-        public NewVenue(String name, String address, long createdBy) {
+        public NewVenue(String name, String address, long createdBy, String sidoCode, String sigunguCode) {
             this.name = name;
             this.address = address;
             this.createdBy = createdBy;
+            this.sidoCode = sidoCode;
+            this.sigunguCode = sigunguCode;
         }
     }
 
@@ -100,6 +104,7 @@ public interface TicketingEditMapper {
 
     List<Facility> findFacilities(@Param("layoutId") long layoutId);
 
+    /** 예매·선점·그룹 예매·대기열·추첨 흔적. 응모 없이 취소된 추첨은 흔적이 아니다 */
     boolean hasSaleTrace(@Param("eventId") long eventId, @Param("layoutId") long layoutId);
 
     /** 반환 행 수가 0이면 다른 곳에서 먼저 수정한 것 */
@@ -113,15 +118,13 @@ public interface TicketingEditMapper {
     List<String> lockSeats(@Param("seatIds") List<Long> seatIds);
 
     int updateVenue(@Param("venueId") long venueId, @Param("ownerId") long ownerId,
-                    @Param("name") String name, @Param("address") String address);
+                    @Param("name") String name, @Param("address") String address,
+                    @Param("sidoCode") String sidoCode, @Param("sigunguCode") String sigunguCode);
 
     int insertVenue(NewVenue venue);
 
     int updateEvent(@Param("eventId") long eventId, @Param("ownerId") long ownerId,
                     @Param("change") EventChange change, @Param("editable") Collection<String> editableStatuses);
-
-    int updateTicketing(@Param("ticketingId") long ticketingId, @Param("opensAt") LocalDateTime opensAt,
-                        @Param("closesAt") LocalDateTime closesAt, @Param("maxPerMember") int maxPerMember);
 
     int deleteSeats(@Param("layoutId") long layoutId);
 
@@ -167,6 +170,9 @@ public interface TicketingEditMapper {
                        @Param("endsAt") LocalDateTime endsAt);
 
     int deleteTicketing(@Param("ticketingId") long ticketingId);
+
+    /** [P][L] 응모 없이 취소된 추첨 행 (회차를 지우기 전) */
+    int deleteEmptyCancelledLottery(@Param("eventId") long eventId);
 
     int deleteRoundEvent(@Param("headEventId") long headEventId, @Param("eventId") long eventId);
 

@@ -48,7 +48,7 @@ export function TicketingReviewPanel({ onMessage }: { onMessage: (message: strin
     setBusy(true);
     onMessage('');
     try {
-      if (kind === 'approve') await approveTicketing(row.eventId);
+      if (kind === 'approve') await approveTicketing(row.eventId, row.version);
       else await rejectTicketing(row.eventId, reason.trim());
       onMessage(kind === 'approve' ? '행사를 승인했어요.' : '행사를 반려했어요.');
       setAction(undefined);

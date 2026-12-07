@@ -37,18 +37,40 @@ public final class BookingDtos {
     /**
      * 화면 표시용 상태.
      * HOLDING(선점, 결제 전) / CONFIRMING(결제 승인 처리 중 = 예매 확정 대기) / CONFIRMED / FAILED / EXPIRED / CANCELLED
+     * paymentError: 마지막 결제 요청을 결제 서버가 거절한 사유. 이때 상태는 HOLDING이고 선점 시간 안에 다시 결제할 수 있다
      */
     public record ReservationStatus(long reservationId, String displayStatus, String reservationStatus,
                                     String paymentStatus, int totalAmount, LocalDateTime holdExpiresAt,
-                                    LocalDateTime serverNow) {}
+                                    LocalDateTime serverNow, String paymentError) {}
 
     /**
-     * 결제 서버가 RabbitMQ로 보내는 승인 결과. result: APPROVED / FAILED
+     * [T-06][T-07] 이 회차의 내 선점(결제 전·결제 중). 예매 화면에 다시 들어왔을 때 "이어서 결제 / 선점 포기"를 보여 준다.
+     * 앞 일곱 값은 {@link HoldResponse}와 같다. displayStatus: HOLDING(결제 전) / CONFIRMING(결제 처리 중)
+     * paymentError: 마지막 결제 요청이 거절된 사유 (없으면 null)
+     */
+    public record MyHold(long reservationId, int totalAmount, LocalDateTime holdExpiresAt, LocalDateTime serverNow,
+                         List<Long> seatIds, LocalDateTime cancelDeadline, boolean paymentSkipAllowed,
+                         String displayStatus, String paymentError) {}
+
+    /**
+     * 결제 서버가 RabbitMQ로 보내는 승인 결과. result: APPROVED / FAILED / REJECTED
+     * REJECTED: 결제를 시작하지 못한 결제 요청 (결제 기록 없음). 예매를 취소하지 않는다. reason·requestId는 이때만 온다
      * type: RESERVATION(orderId = 예매 ID) / TRANSFER(orderId = 양도 ID). 예전 메시지는 type이 없어 예매로 본다
      */
-    public record PaymentResultMessage(String type, long orderId, long memberId, String result, int amount, String pgTid) {
+    public record PaymentResultMessage(String type, long orderId, long memberId, String result, int amount, String pgTid,
+                                       String reason, String requestId) {
+        public static final String REJECTED = "REJECTED";
+
+        public PaymentResultMessage(String type, long orderId, long memberId, String result, int amount, String pgTid) {
+            this(type, orderId, memberId, result, amount, pgTid, null, null);
+        }
+
         public boolean isTransfer() {
             return "TRANSFER".equals(type);
+        }
+
+        public boolean isRejected() {
+            return REJECTED.equals(result);
         }
     }
 }

@@ -46,6 +46,12 @@
          WHERE transfer_id = #{transferId} AND status = #{from}
     </update>
 
+    <update id="revertStaleAccept">
+        UPDATE ticket_transfer
+           SET status = 'PENDING'
+         WHERE transfer_id = #{transferId} AND status = 'PAYING' AND accepted_at &lt;= #{staleBefore}
+    </update>
+
     <update id="complete">
         UPDATE ticket_transfer
            SET status = 'COMPLETED', new_reservation_id = #{newReservationId}, new_ticket_id = #{newTicketId},

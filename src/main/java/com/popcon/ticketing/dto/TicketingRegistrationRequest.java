@@ -77,7 +77,7 @@ public record TicketingRegistrationRequest(
     public record Seat(@NotBlank @Size(max = 50) String name,
                        @NotNull @Min(1) @Max(Policy.SEAT_MAP_MAX_COLUMNS) Integer x,
                        @NotNull @Min(1) @Max(Policy.SEAT_MAP_MAX_ROWS) Integer y,
-                       @NotNull @PositiveOrZero Integer price) {}
+                       @NotNull @PositiveOrZero @Max(Policy.REGISTRATION_MAX_PRICE) Integer price) {}
 
     public record Facility(@NotBlank @Size(max = 100) String name,
                            @NotBlank @Pattern(regexp = "[A-Z_]{1,30}") String type,

@@ -127,6 +127,19 @@
                             WHERE ri.reservation_id = p.order_id)
     </insert>
 
+    <!-- [T-06] 선점 실패 안내용: 고른 좌석 중 이 회원이 이미 예매(확정)한 좌석 -->
+    <select id="findMyConfirmedSeatIds" resultType="long">
+        SELECT ri.seat_id
+          FROM reservation_item ri
+          JOIN reservation r ON r.reservation_id = ri.reservation_id
+         WHERE r.member_id = #{memberId}
+           AND ri.layout_id = #{layoutId}
+           AND ri.status = 'CONFIRMED'
+           AND ri.seat_id IN
+           <foreach collection="seatIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY ri.seat_id
+    </select>
+
     <!-- [T-06] 선점 실패 뒤 대체 좌석 추천용 (잠금 없음): 요청한 좌석들의 위치·가격 -->
     <select id="findSeatPositions" resultType="com.popcon.ticketing.domain.SeatPosition">
         SELECT seat_id, grid_column, grid_row, price
@@ -290,8 +303,24 @@
                           AND status IN ('REQUESTED', 'UNKNOWN', 'APPROVED'))
     </select>
 
+    <!-- [T-08][T-10] payment.status에는 환불 상태가 없어(APPROVED 그대로) 환불 요청(payment_refund)으로 화면 상태를 정한다.
+         환불 합계(수수료 포함)가 결제 금액에 닿으면 전액 환불: 모두 끝났으면 REFUNDED, 처리 중이면 REFUNDING.
+         일부만 환불했으면 PARTIALLY_REFUNDED. 환불 요청이 없으면 결제 상태 그대로 -->
     <select id="findReservationView" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$ReservationView">
-        SELECT r.reservation_id, r.status, p.status AS payment_status, r.total_amount,
+        SELECT r.reservation_id, r.status,
+               CASE
+                 WHEN p.status = 'APPROVED'
+                  AND EXISTS (SELECT 1 FROM payment_refund x WHERE x.payment_id = p.payment_id) THEN
+                   CASE
+                     WHEN (SELECT SUM(x.amount + x.fee) FROM payment_refund x WHERE x.payment_id = p.payment_id) &gt;= p.amount
+                       THEN IF(EXISTS (SELECT 1 FROM payment_refund x
+                                        WHERE x.payment_id = p.payment_id AND x.status &lt;&gt; 'DONE'),
+                               'REFUNDING', 'REFUNDED')
+                     ELSE 'PARTIALLY_REFUNDED'
+                   END
+                 ELSE p.status
+               END AS payment_status,
+               r.total_amount,
                (SELECT MIN(s.hold_expires_at)
                   FROM reservation_item ri
                   JOIN layout_seat s ON s.seat_id = ri.seat_id
@@ -300,5 +329,42 @@
           FROM reservation r
           LEFT JOIN payment p ON p.order_type = 'RESERVATION' AND p.order_id = r.reservation_id
          WHERE r.reservation_id = #{reservationId} AND r.member_id = #{memberId}
+    </select>
+
+    <!-- [W-04][L] 구매권(waitlist_offer)·당첨 좌석(lottery_win_seat)으로 만든 예매: 예매 좌석이 그 회원의 OFFERED 좌석이다 -->
+    <sql id="offerReservation">
+        EXISTS (SELECT 1
+                  FROM reservation_item ri
+                 WHERE ri.reservation_id = r.reservation_id
+                   AND (EXISTS (SELECT 1 FROM waitlist_offer o
+                                 WHERE o.seat_id = ri.seat_id AND o.member_id = r.member_id AND o.status = 'OFFERED')
+                     OR EXISTS (SELECT 1 FROM lottery_win_seat w
+                                  JOIN lottery_entry e ON e.entry_id = w.entry_id
+                                 WHERE w.seat_id = ri.seat_id AND e.member_id = r.member_id AND w.status = 'OFFERED')))
+    </sql>
+
+    <!-- [T-06][T-07] 이 회차에서 내가 직접 선점한 결제 전·결제 중 예매. 예매 화면이 "이어서 결제 / 선점 포기"를 보여 준다 -->
+    <select id="findMyActiveHold" resultType="com.popcon.ticketing.mapper.TicketingBookingMapper$ActiveHold">
+        SELECT r.reservation_id, r.total_amount,
+               (SELECT MIN(s.hold_expires_at)
+                  FROM reservation_item ri
+                  JOIN layout_seat s ON s.seat_id = ri.seat_id
+                 WHERE ri.reservation_id = r.reservation_id AND ri.status = 'PENDING'
+                   AND s.status = 'HOLD' AND s.hold_member_id = r.member_id) AS hold_expires_at,
+               EXISTS (SELECT 1 FROM payment p
+                        WHERE p.order_type = 'RESERVATION' AND p.order_id = r.reservation_id
+                          AND p.status IN ('REQUESTED', 'UNKNOWN', 'APPROVED')) AS payment_started
+          FROM reservation r
+         WHERE r.member_id = #{memberId} AND r.event_id = #{eventId} AND r.status = 'PENDING'
+           AND NOT EXISTS (SELECT 1 FROM group_booking_member gm WHERE gm.reservation_id = r.reservation_id)
+           AND NOT <include refid="offerReservation"/>
+         ORDER BY r.reservation_id DESC
+         LIMIT 1
+    </select>
+
+    <select id="isOfferReservation" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM reservation r
+                        WHERE r.reservation_id = #{reservationId}
+                          AND <include refid="offerReservation"/>)
     </select>
 </mapper>

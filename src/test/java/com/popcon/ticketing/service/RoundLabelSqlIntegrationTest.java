@@ -94,7 +94,8 @@ class RoundLabelSqlIntegrationTest {
         long admin = jdbc.queryForObject("SELECT member_id FROM member WHERE role = 'ROLE_ADMIN' AND status = 'ACTIVE'"
                 + " ORDER BY member_id LIMIT 1", Long.class);
         head = registration.register(organizer, request()).eventId();
-        review.approve(admin, head);
+        review.approve(admin, head, jdbc.queryForObject("SELECT l.version FROM seat_layout l JOIN event e ON e.layout_id = l.layout_id"
+                + " WHERE e.event_id = ?", Integer.class, head));
         Map<String, Object> second = jdbc.queryForMap("SELECT t.ticketing_id, t.event_id, t.seat_layout_id"
                 + " FROM event_schedule s JOIN ticketing t ON t.ticketing_id = s.ticketing_id"
                 + " WHERE s.event_id = ? AND s.round_no = 2", head);

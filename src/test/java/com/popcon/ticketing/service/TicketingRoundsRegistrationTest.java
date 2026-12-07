@@ -54,6 +54,10 @@ class TicketingRoundsRegistrationTest {
     private static final LocalDate DAY = LocalDate.of(2027, 3, 10);
     private static final LocalDateTime OPENS = LocalDateTime.of(2027, 3, 1, 20, 0);
     private static final LocalDateTime CLOSES = LocalDateTime.of(2027, 3, 11, 18, 0);
+    /** 등록 검사(지난 회차·마감)의 기준 시각 */
+    private static final java.time.Clock NOW = java.time.Clock.fixed(
+            LocalDateTime.of(2027, 2, 20, 9, 0).atZone(com.popcon.common.constant.Policy.ZONE).toInstant(),
+            com.popcon.common.constant.Policy.ZONE);
 
     private TicketingRegistrationRepository repository;
     private TicketingEditMapper mapper;
@@ -63,7 +67,9 @@ class TicketingRoundsRegistrationTest {
     void setUp() {
         repository = mock(TicketingRegistrationRepository.class);
         mapper = mock(TicketingEditMapper.class);
-        service = new TicketingRegistrationService(repository, mapper, mock(ApplicationEventPublisher.class), new com.popcon.event.service.EventExtrasWriter(mock(com.popcon.event.mapper.EventExtrasMapper.class)));
+        service = new TicketingRegistrationService(repository, mapper, mock(ApplicationEventPublisher.class),
+                new com.popcon.event.service.EventExtrasWriter(mock(com.popcon.event.mapper.EventExtrasMapper.class)),
+                new com.popcon.event.service.AddressRegionResolver(mock(com.popcon.event.mapper.AddressRegionMapper.class)), NOW);
         when(repository.isActiveOrganizer(OWNER)).thenReturn(true);
         doAnswer(invocation -> {
             Object entity = invocation.getArgument(0);
@@ -92,7 +98,7 @@ class TicketingRoundsRegistrationTest {
                     ticketingIds.incrementAndGet() == HEAD_TICKETING ? HEAD_TICKETING : ids.incrementAndGet();
             return 1;
         });
-        when(mapper.updateVenue(anyLong(), anyLong(), any(), any())).thenReturn(1);
+        when(mapper.updateVenue(anyLong(), anyLong(), any(), any(), any(), any())).thenReturn(1);
         when(mapper.updateEvent(anyLong(), anyLong(), any(), anyList())).thenReturn(1);
     }
 
@@ -130,7 +136,8 @@ class TicketingRoundsRegistrationTest {
                 .hasMessage("티켓 오픈 시각은 모든 회차 시작보다 빨라야 해요.");
         List<Round> many = IntStream.range(0, 31).mapToObj(i -> new Round(DAY, LocalTime.of(0, i), LocalTime.of(23, 0))).toList();
         assertThat(messageOf(many)).isEqualTo("회차는 30개까지 등록할 수 있어요.");
-        assertThat(TicketingRegistrationService.validRounds(request(null))).isEmpty();
+        // [P] rounds를 빼고 보내도 빈 목록과 같이 거절한다 (BBE-7)
+        assertThat(messageOf(null)).isEqualTo("공연 회차를 1개 이상 추가하세요.");
     }
 
     @Test
@@ -181,17 +188,51 @@ class TicketingRoundsRegistrationTest {
     }
 
     @Test
-    void 회차_없이_등록하던_요청은_회차를_만들지_않는다() {
-        var result = service.register(OWNER, request(null));
+    void 회차_없이_등록하면_거절한다() {
+        assertThatThrownBy(() -> service.register(OWNER, request(null)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("공연 회차를 1개 이상 추가하세요.");
+        verify(repository, never()).save(any());
+        verify(mapper, never()).insertTicketing(any());
+    }
 
-        assertThat(result.roundCount()).isEqualTo(1);
-        assertThat(result.ticketingId()).isEqualTo(HEAD_TICKETING);
-        ArgumentCaptor<NewTicketing> ticketing = ArgumentCaptor.forClass(NewTicketing.class);
-        verify(mapper).insertTicketing(ticketing.capture());
-        assertThat(ticketing.getValue().showStartsAt).isNull();
-        assertThat(ticketing.getValue().closesAt).isEqualTo(CLOSES);
-        verify(mapper, never()).insertSchedule(anyLong(), anyLong(), anyInt(), any(), any());
-        verify(mapper, never()).cloneLayout(any());
+    @Test
+    void 처음부터_팔_수_없는_행사는_등록하지_않는다() {
+        // 기준 시각 2027-02-20 09:00
+        var pastRound = new TicketingRegistrationRequest("회차 공연", Category.PERFORMANCE, "설명", "", "공연장", "서울시 주소",
+                LocalDate.of(2027, 2, 19), DAY, LocalDateTime.of(2027, 2, 1, 10, 0), CLOSES, 2, 4, 2,
+                List.of(new Seat("R석 1열 1번", 1, 2, 50000)), List.of(), null,
+                List.of(new Round(LocalDate.of(2027, 2, 19), LocalTime.of(19, 0), LocalTime.of(21, 0)), round(0, 19)));
+        assertThatThrownBy(() -> service.register(OWNER, pastRound)).hasMessageContaining("이미 시작한 회차");
+
+        var closed = new TicketingRegistrationRequest("회차 공연", Category.PERFORMANCE, "설명", "", "공연장", "서울시 주소",
+                DAY, DAY.plusDays(2), LocalDateTime.of(2027, 2, 1, 10, 0), LocalDateTime.of(2027, 2, 20, 8, 0), 2, 4, 2,
+                List.of(new Seat("R석 1열 1번", 1, 2, 50000)), List.of(), null, List.of(round(0, 19)));
+        assertThatThrownBy(() -> service.register(OWNER, closed)).hasMessageContaining("판매 종료 시각이 이미 지났어요");
+
+        var ended = new TicketingRegistrationRequest("회차 공연", Category.PERFORMANCE, "설명", "", "공연장", "서울시 주소",
+                LocalDate.of(2027, 2, 10), LocalDate.of(2027, 2, 19), LocalDateTime.of(2027, 2, 1, 10, 0), CLOSES, 2, 4, 2,
+                List.of(new Seat("R석 1열 1번", 1, 2, 50000)), List.of(), null,
+                List.of(new Round(LocalDate.of(2027, 2, 19), LocalTime.of(19, 0), LocalTime.of(21, 0))));
+        assertThatThrownBy(() -> service.register(OWNER, ended)).hasMessageContaining("행사 종료일이 이미 지났어요");
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void DB에_넣을_수_없는_연도나_너무_먼_날짜는_저장_전에_거절한다() {
+        for (LocalDateTime opens : List.of(LocalDateTime.of(-2026, 1, 1, 0, 0), LocalDateTime.of(1, 1, 1, 0, 0))) {
+            var request = new TicketingRegistrationRequest("회차 공연", Category.PERFORMANCE, "설명", "", "공연장", "서울시 주소",
+                    DAY, DAY.plusDays(2), opens, CLOSES, 2, 4, 2,
+                    List.of(new Seat("R석 1열 1번", 1, 2, 50000)), List.of(), null, List.of(round(0, 19)));
+            assertThatThrownBy(() -> service.register(OWNER, request)).as(opens.toString())
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("앞뒤 2년");
+        }
+        LocalDate far = LocalDate.of(10000, 1, 20);
+        var farRequest = new TicketingRegistrationRequest("회차 공연", Category.PERFORMANCE, "설명", "", "공연장", "서울시 주소",
+                far, far, OPENS, CLOSES, 2, 4, 2,
+                List.of(new Seat("R석 1열 1번", 1, 2, 50000)), List.of(), null,
+                List.of(new Round(far, LocalTime.of(19, 0), LocalTime.of(21, 0))));
+        assertThatThrownBy(() -> service.register(OWNER, farRequest)).hasMessageContaining("앞뒤 2년");
+        verify(repository, never()).save(any());
     }
 
     // ---- 회차 묶음 수정 ----
@@ -239,7 +280,6 @@ class TicketingRoundsRegistrationTest {
         verify(mapper).cloneSeats(HEAD_LAYOUT, SECOND.layoutId());
         verify(mapper, times(1)).cloneLayout(any());
         verify(mapper).insertSchedule(eq(HEAD_EVENT), anyLong(), eq(3), eq(DAY.plusDays(2).atTime(19, 0)), any());
-        verify(mapper, never()).updateTicketing(anyLong(), any(), any(), anyInt());
         verify(mapper, never()).deleteLayout(anyLong());
     }
 
@@ -252,6 +292,8 @@ class TicketingRoundsRegistrationTest {
         InOrder order = inOrder(mapper);
         order.verify(mapper).deleteSchedules(HEAD_EVENT);
         order.verify(mapper).deleteTicketing(SECOND.ticketingId());
+        // [P][L] 응모 없이 취소된 추첨이 남아 있어도 회차 행사를 지울 수 있게 먼저 지운다 (BBE-5)
+        order.verify(mapper).deleteEmptyCancelledLottery(SECOND.eventId());
         order.verify(mapper).deleteRoundEvent(HEAD_EVENT, SECOND.eventId());
         order.verify(mapper).deleteSeats(SECOND.layoutId());
         order.verify(mapper).deleteObjects(SECOND.layoutId());

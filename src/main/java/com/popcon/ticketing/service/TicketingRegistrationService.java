@@ -7,7 +7,10 @@ import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.popcon.common.constant.Policy;
 import com.popcon.search.service.EventIndexChangedEvent;
+import com.popcon.event.service.AddressRegionResolver;
+import com.popcon.event.service.AddressRegionResolver.RegionCodes;
 import com.popcon.event.service.EventExtrasWriter;
+import com.popcon.event.service.RegistrationDates;
 import com.popcon.ticketing.domain.RegistrationEvent;
 import com.popcon.ticketing.domain.RegistrationLayout;
 import com.popcon.ticketing.domain.RegistrationVenue;
@@ -30,6 +33,7 @@ import com.popcon.ticketing.mapper.TicketingEditMapper.NewVenue;
 import com.popcon.ticketing.mapper.TicketingEditMapper.RoundRow;
 import com.popcon.ticketing.repository.TicketingRegistrationRepository;
 import com.popcon.upload.domain.ImageUrls;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -37,6 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -73,22 +78,50 @@ public class TicketingRegistrationService {
     private final ApplicationEventPublisher events;
     /** [P][C-05][C-10] 행사 공지·태그·회차 출연진 */
     private final EventExtrasWriter extras;
+    /** [P][C] 주소 → 장소 시·도/시·군·구 코드 (지역 필터) */
+    private final AddressRegionResolver regions;
+    private final Clock clock;
 
+    @Autowired
     public TicketingRegistrationService(TicketingRegistrationRepository repository, TicketingEditMapper editMapper,
-                                        ApplicationEventPublisher events, EventExtrasWriter extras) {
+                                        ApplicationEventPublisher events, EventExtrasWriter extras,
+                                        AddressRegionResolver regions) {
+        this(repository, editMapper, events, extras, regions, Clock.system(Policy.ZONE));
+    }
+
+    TicketingRegistrationService(TicketingRegistrationRepository repository, TicketingEditMapper editMapper,
+                                 ApplicationEventPublisher events, EventExtrasWriter extras,
+                                 AddressRegionResolver regions, Clock clock) {
         this.repository = repository;
         this.editMapper = editMapper;
         this.events = events;
         this.extras = extras;
+        this.regions = regions;
+        this.clock = clock;
     }
 
-    /** eventId·ticketingId: 대표(1회차). 회차 없이 등록한 예전 요청은 roundCount 1 */
+    /** eventId·ticketingId: 대표(1회차) */
     public record RegistrationResult(long eventId, long ticketingId, int roundCount) {}
 
     /** [P][T] 검증·정렬한 회차 (분 단위) */
     record PlannedRound(LocalDate date, LocalDateTime startsAt, LocalDateTime endsAt) {}
 
-    public static class OrganizerRequired extends RuntimeException {}
+    /** 승인된 주최사가 아니다. suspended면 정지된 관계자라서 막힌 것 (화면에 정지를 알린다) */
+    public static class OrganizerRequired extends RuntimeException {
+        private final boolean suspended;
+
+        public OrganizerRequired() {
+            this(false);
+        }
+
+        public OrganizerRequired(boolean suspended) {
+            this.suspended = suspended;
+        }
+
+        public boolean suspended() {
+            return suspended;
+        }
+    }
 
     /** [P-03] 수정을 받지 않는 이유. code는 화면이 "다시 불러오기"를 보여 줄지 가르는 데 쓴다 */
     public enum EditRejection {
@@ -129,8 +162,12 @@ public class TicketingRegistrationService {
     public RegistrationResult register(long memberId, TicketingRegistrationRequest request) {
         requireOrganizer(memberId);
         Prepared prepared = prepare(request);
+        requireSellable(request, prepared.rounds());
 
-        var venue = new RegistrationVenue(request.venue().trim(), request.address().trim(), memberId);
+        String address = request.address().trim();
+        RegionCodes region = regions.resolve(address);
+        var venue = new RegistrationVenue(request.venue().trim(), address, memberId, region.sidoCode(),
+                region.sigunguCode());
         var layout = new RegistrationLayout(memberId, request.venue().trim(), request.columns(), request.rows(),
                 prepared.editorDraft());
         repository.save(venue);
@@ -147,23 +184,36 @@ public class TicketingRegistrationService {
         // 티켓팅은 회차마다 MyBatis로 넣고, 2회차부터는 대표 행사·배치도 행을 복사하므로 먼저 DB로 내보낸다 (AGENTS.md 3장)
         repository.flush();
         List<PlannedRound> rounds = prepared.rounds();
-        // 회차 없이 등록하던 예전 요청은 공연 시각을 비워 둔다 (행사 시작일 0시로 판단하던 그대로)
-        PlannedRound first = rounds.isEmpty() ? null : rounds.get(0);
+        PlannedRound first = rounds.get(0);
         var ticketing = new NewTicketing(event.id(), layout.id(), request.bookingOpensAt(),
-                closesAt(request, first), request.maxPerMember(),
-                first == null ? null : first.startsAt(), first == null ? null : first.endsAt());
+                closesAt(request, first), request.maxPerMember(), first.startsAt(), first.endsAt());
         editMapper.insertTicketing(ticketing);
-        if (first != null) {
-            editMapper.insertSchedule(event.id(), ticketing.ticketingId, 1, first.startsAt(), first.endsAt());
-            for (int i = 1; i < rounds.size(); i++) {
-                addRound(event.id(), layout.id(), i + 1, rounds.get(i), request);
-            }
+        editMapper.insertSchedule(event.id(), ticketing.ticketingId, 1, first.startsAt(), first.endsAt());
+        for (int i = 1; i < rounds.size(); i++) {
+            addRound(event.id(), layout.id(), i + 1, rounds.get(i), request);
         }
         extras.saveEventExtras(event.id(), prepared.notice(), prepared.tags());
         extras.saveCasts(event.id(), prepared.casts());
         // [T-18][P] 일반예매(false)면 대기실 없이 판다. 회차를 다 만든 뒤 묶음 전체에 적용한다
         if (Boolean.FALSE.equals(request.useWaitingRoom())) editMapper.setWaitingRoom(event.id(), false);
-        return new RegistrationResult(event.id(), ticketing.ticketingId, Math.max(1, rounds.size()));
+        return new RegistrationResult(event.id(), ticketing.ticketingId, rounds.size());
+    }
+
+    /**
+     * [P] 새로 등록할 때는 처음부터 팔 수 없는 행사를 받지 않는다: 이미 끝난 기간, 지난 판매 종료, 이미 시작한 회차.
+     * 수정은 이미 지난 1회차가 있어도 다른 내용을 고칠 수 있게 이 검사를 하지 않는다 (판매 흔적이 없을 때만 고칠 수 있다).
+     */
+    private void requireSellable(TicketingRegistrationRequest request, List<PlannedRound> rounds) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (request.endDate().isBefore(now.toLocalDate())) {
+            throw new IllegalArgumentException("행사 종료일이 이미 지났어요. 행사 기간을 확인해 주세요.");
+        }
+        if (!request.bookingClosesAt().isAfter(now)) {
+            throw new IllegalArgumentException("티켓 판매 종료 시각이 이미 지났어요.");
+        }
+        if (rounds.stream().anyMatch(round -> !round.startsAt().isAfter(now))) {
+            throw new IllegalArgumentException("이미 시작한 회차는 등록할 수 없어요. 회차 날짜와 시각을 확인해 주세요.");
+        }
     }
 
     /** [P][T] 대표 배치도(좌석·시설·편집기 상태·version)와 행사를 복사해 회차 하나를 만든다 */
@@ -184,6 +234,7 @@ public class TicketingRegistrationService {
     /** [P][T] 회차를 지운다. 판매 흔적이 없을 때만 부른다. 회차 행은 먼저 지웠고, FK 순서대로 지운다 */
     private void dropRound(long headEventId, RoundRow round) {
         editMapper.deleteTicketing(round.ticketingId());
+        editMapper.deleteEmptyCancelledLottery(round.eventId());
         editMapper.deleteRoundEvent(headEventId, round.eventId());
         editMapper.deleteSeats(round.layoutId());
         editMapper.deleteObjects(round.layoutId());
@@ -195,7 +246,7 @@ public class TicketingRegistrationService {
      * TODO(확인 필요): 회차별 판매 종료 시각은 기능설계서에 없다. 팀 확인 후 확정
      */
     static LocalDateTime closesAt(TicketingRegistrationRequest request, PlannedRound round) {
-        if (round == null || request.bookingClosesAt().isBefore(round.startsAt())) {
+        if (request.bookingClosesAt().isBefore(round.startsAt())) {
             return request.bookingClosesAt();
         }
         return round.startsAt();
@@ -222,6 +273,17 @@ public class TicketingRegistrationService {
                         r.startsAt().toLocalTime(), r.endsAt().toLocalTime(), casts.get(r.roundNo()))).toList(),
                 extras.notice(target.eventId()), extras.tags(target.eventId()),
                 !Boolean.FALSE.equals(editMapper.findWaitingRoom(target.ticketingId())));
+    }
+
+    /**
+     * [P-03] 내 행사 목록의 "수정"/"보기" 구분. 수정 화면(detail)의 editable과 같은 판단이다.
+     * 목록 SQL이 소유자 범위로 고른 티켓팅만 넘긴다.
+     */
+    @Transactional(readOnly = true)
+    public boolean isEditable(long ticketingId) {
+        EditTarget target = editMapper.findTarget(ticketingId);
+        if (target == null) return false;
+        return editBlock(target.status(), hasGroupSaleTrace(target, editMapper.findRounds(target.eventId()))) == null;
     }
 
     /** [P][T] 회차 묶음의 판매 흔적. 한 회차라도 흔적이 있으면 묶음 전체를 고칠 수 없다 */
@@ -252,9 +314,6 @@ public class TicketingRegistrationService {
         List<RoundRow> rounds = editMapper.findRounds(target.eventId());
         List<RoundRow> current = laterRounds(target, rounds);
         List<PlannedRound> planned = prepared.rounds();
-        if (planned.isEmpty() && !rounds.isEmpty()) {
-            throw new IllegalArgumentException(ROUNDS_REQUIRED);
-        }
 
         String venueName = request.venue().trim();
         if (editMapper.bumpLayout(target.layoutId(), update.version(), venueName, request.columns(), request.rows(),
@@ -290,12 +349,7 @@ public class TicketingRegistrationService {
         editMapper.deleteObjects(target.layoutId());
         insertLayoutItems(target.layoutId(), request);
 
-        if (planned.isEmpty()) {
-            editMapper.updateTicketing(target.ticketingId(), request.bookingOpensAt(), request.bookingClosesAt(),
-                    request.maxPerMember());
-        } else {
-            updateRounds(target, current, planned, request);
-        }
+        updateRounds(target, current, planned, request);
         extras.saveEventExtras(target.eventId(), prepared.notice(), prepared.tags());
         extras.saveCasts(target.eventId(), prepared.casts());
         // [T-18][P] 값이 오면 바꾸고(새로 만든 회차 포함), 없으면 그대로 둔다. 새 회차는 DB 기본값(대기실 사용)으로 들어가므로 다시 맞춘다
@@ -369,7 +423,7 @@ public class TicketingRegistrationService {
 
     private void requireOrganizer(long memberId) {
         if (!repository.isActiveOrganizer(memberId)) {
-            throw new OrganizerRequired();
+            throw new OrganizerRequired(repository.isSuspended(memberId));
         }
     }
 
@@ -384,10 +438,12 @@ public class TicketingRegistrationService {
 
     /** 등록 때 만든 자기 장소는 고치고, 다른 행사와 같이 쓰는 장소면 새로 만든다 */
     private long saveVenue(long memberId, Long venueId, String name, String address) {
-        if (venueId != null && editMapper.updateVenue(venueId, memberId, name, address) == 1) {
+        RegionCodes region = regions.resolve(address);
+        if (venueId != null && editMapper.updateVenue(venueId, memberId, name, address,
+                region.sidoCode(), region.sigunguCode()) == 1) {
             return venueId;
         }
-        var venue = new NewVenue(name, address, memberId);
+        var venue = new NewVenue(name, address, memberId, region.sidoCode(), region.sigunguCode());
         editMapper.insertVenue(venue);
         return venue.venueId;
     }
@@ -410,11 +466,10 @@ public class TicketingRegistrationService {
 
     /**
      * [P][T] 회차: 행사 기간 안, 시작 &lt; 종료, 같은 날 같은 시작 시각 중복 없음, 티켓 오픈보다 늦게 시작.
-     * 시작 순으로 정렬해 회차 번호를 매긴다. rounds가 없는 예전 요청은 빈 목록이다.
+     * 시작 순으로 정렬해 회차 번호를 매긴다. 회차가 없으면(null 포함) 받지 않는다.
      */
     static List<PlannedRound> validRounds(TicketingRegistrationRequest request) {
-        if (request.rounds() == null) return List.of();
-        if (request.rounds().isEmpty()) throw new IllegalArgumentException(ROUNDS_REQUIRED);
+        if (request.rounds() == null || request.rounds().isEmpty()) throw new IllegalArgumentException(ROUNDS_REQUIRED);
         if (request.rounds().size() > Policy.SEAT_MAX_ROUNDS) {
             throw new IllegalArgumentException("회차는 " + Policy.SEAT_MAX_ROUNDS + "개까지 등록할 수 있어요.");
         }
@@ -478,6 +533,8 @@ public class TicketingRegistrationService {
     }
 
     private String validate(TicketingRegistrationRequest request) {
+        RegistrationDates.requireInRange(LocalDate.now(clock), request.startDate(), request.endDate(),
+                request.bookingOpensAt().toLocalDate(), request.bookingClosesAt().toLocalDate());
         if (request.endDate().isBefore(request.startDate())) {
             throw new IllegalArgumentException("행사 종료일은 시작일보다 빠를 수 없어요.");
         }

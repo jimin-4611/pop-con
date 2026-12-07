@@ -125,17 +125,22 @@ public class SeatHoldService {
 
     /**
      * [T-18] 티켓팅은 대기실을 통과한 회원만 받는다. 입장 여부는 Redis로 본다.
+     * 없거나 공개되지 않은 회차(심사 중·숨김 등)는 입장 여부와 관계없이 404다.
      * 입장 기록이 없으면 일반예매(use_waiting_room = 0)인지 보고, 일반예매면 대기실 없이 통과시킨다.
+     * 대기실 회차인데 입장 상태가 아니면, 입장 시간이 지난 경우와 아직 입장하지 않은 경우의 안내를 나눈다.
      * 그다음 판매 시간(오픈 ~ 종료)을 확인한다. 회차 정보는 요청당 한 번만 읽어 두 확인에 같이 쓴다.
      */
     private BookingTicketing admittedOpenTicketing(long ticketingId, long memberId, long nowMillis, LocalDateTime now,
                                                    LongFunction<BookingTicketing> finder) {
         boolean admitted = waitingRoom.isAdmitted(ticketingId, memberId, nowMillis);
         BookingTicketing ticketing = finder.apply(ticketingId);
-        if (!admitted && (ticketing == null || ticketing.useWaitingRoom())) {
-            throw new BookingException(HttpStatus.FORBIDDEN, "입장 시간이 지났어요. 대기실에서 다시 입장해 주세요.");
-        }
         if (ticketing == null) throw new BookingException(HttpStatus.NOT_FOUND, "예매할 수 없는 행사예요.");
+        if (!admitted && ticketing.useWaitingRoom()) {
+            throw new BookingException(HttpStatus.FORBIDDEN,
+                    waitingRoom.hasExpiredAdmission(ticketingId, memberId, nowMillis)
+                            ? "입장 시간이 지났어요. 대기실에서 다시 입장해 주세요."
+                            : "대기실에 먼저 입장해 주세요.");
+        }
         if (now.isBefore(ticketing.opensAt())) throw new BookingException(HttpStatus.CONFLICT, "아직 예매 오픈 전이에요.");
         if (!now.isBefore(ticketing.closesAt())) throw new BookingException(HttpStatus.CONFLICT, "판매가 종료됐어요.");
         return ticketing;

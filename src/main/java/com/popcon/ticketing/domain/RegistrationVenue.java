@@ -18,13 +18,18 @@ public class RegistrationVenue {
     private String name;
     private String address;
     private Long createdBy;
+    /** [P] 주소에서 찾은 시·도/시·군·구 코드 (못 찾으면 null, AddressRegionResolver) */
+    private String sidoCode;
+    private String sigunguCode;
 
     protected RegistrationVenue() {}
 
-    public RegistrationVenue(String name, String address, Long createdBy) {
+    public RegistrationVenue(String name, String address, Long createdBy, String sidoCode, String sigunguCode) {
         this.name = name;
         this.address = address;
         this.createdBy = createdBy;
+        this.sidoCode = sidoCode;
+        this.sigunguCode = sigunguCode;
     }
 
     public Long id() {

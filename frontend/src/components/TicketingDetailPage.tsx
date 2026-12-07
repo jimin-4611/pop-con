@@ -14,6 +14,9 @@ import { fetchLotteryInfo, type LotteryInfo } from '../api/lottery';
 import { TicketingLotteryPanel } from './TicketingLotteryPanel';
 import { TicketingWaitlistPanel } from './TicketingWaitlistPanel';
 
+/** [T-18] 대기실은 오픈 10분 전부터 줄을 받는다 (서버 Policy.WAITING_ROOM_ENTRY_BEFORE_MINUTES와 같은 값). 입장은 오픈 시각부터 */
+const WAITING_ROOM_ENTRY_BEFORE_MS = 10 * 60_000;
+
 const dateTime = new Intl.DateTimeFormat('ko-KR', {
   year: 'numeric', month: 'long', day: 'numeric', weekday: 'short',
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Seoul',
@@ -26,11 +29,11 @@ const roundTime = new Intl.DateTimeFormat('ko-KR', {
 
 type Detail = Awaited<ReturnType<typeof fetchTicketingDetail>>;
 
-/** [P][T] "2회 · 12/1(월) 19:00 · 잔여 12석" (매진 판정은 공통 규칙 3) */
+/** [P][T] "2회 · 12/1(월) 19:00 · 잔여 12석 · 결제 진행 중 2석" (매진 판정은 공통 규칙 3) */
 function roundChipLabel(round: TicketingRound) {
   const part = Object.fromEntries(roundTime.formatToParts(new Date(round.startsAt)).map(p => [p.type, p.value]));
   const status = !round.open ? '판매 종료'
-    : round.available > 0 ? `잔여 ${round.available}석`
+    : round.available > 0 ? `잔여 ${round.available}석${round.holding > 0 ? ` · 결제 진행 중 ${round.holding}석` : ''}`
       : round.holding > 0 ? `결제 진행 중 ${round.holding}석` : '매진';
   return `${round.roundNo}회 · ${part.month}/${part.day}(${part.weekday}) ${part.hour}:${part.minute} · ${status}`;
 }
@@ -64,6 +67,8 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, ba
   const [waitingRoomOpen, setWaitingRoomOpen] = useState(false);
   const [admitted, setAdmitted] = useState(false);
   const [checkingAdmission, setCheckingAdmission] = useState(false);
+  // [T-06][T-07] 좌석 화면에 선점·확정 대기·결과가 떠 있는지. 판매 마감 뒤에도 결제는 이어 가야 해서 화면을 유지한다
+  const [bookingActive, setBookingActive] = useState(false);
   // [T-20] 그룹 예매 화면. 초대 링크로 들어왔으면 처음부터 연다
   // 그룹 예매가 준비 중(FEATURES.groupBooking = false)이면 초대 링크로 들어와도 열지 않는다
   const [groupMode, setGroupMode] = useState<boolean>(FEATURES.groupBooking && Boolean(initialGroup));
@@ -114,7 +119,8 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, ba
         const current = serverTime + performance.now() - receivedAt;
         setNow(current);
         if (result.event.ended || current >= closesAt) return;
-        const nextBoundary = current < opensAt ? opensAt : closesAt;
+        const entryStartsAt = opensAt - WAITING_ROOM_ENTRY_BEFORE_MS;
+        const nextBoundary = current < entryStartsAt ? entryStartsAt : current < opensAt ? opensAt : closesAt;
         timer = setTimeout(syncTime, Math.min(30_000, Math.ceil(nextBoundary - current)));
       }
       updateTime = syncTime;
@@ -185,8 +191,14 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, ba
     }
   }, [enterReady, enterSkipped, lottery, signedIn, admitted, onLogin, onEnterHandled, useWaitingRoom, handleAdmitted]);
 
+  const keepBooking = bookingActive && state === 'closed';
+  // [T-18] 오픈 전 10분: 대기실이 있는 선착순 회차만 미리 줄을 설 수 있다 (좌석 화면은 오픈 뒤 입장해야 열린다)
+  const earlyEntry = state === 'upcoming' && useWaitingRoom && bookingEnabled && !isLottery && event !== undefined
+    && now !== undefined && now >= Date.parse(event.opensAt) - WAITING_ROOM_ENTRY_BEFORE_MS;
+
   // [T-18] 새로고침 후에도 서버가 보관한 입장 권한으로 좌석 화면을 복구한다.
   useEffect(() => {
+    if (keepBooking && signedIn) return;
     if (!signedIn || state !== 'open') {
       setAdmitted(false);
       setCheckingAdmission(false);
@@ -212,7 +224,7 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, ba
         if (!controller.signal.aborted) setCheckingAdmission(false);
       });
     return () => controller.abort();
-  }, [ticketingId, signedIn, state, handleAdmitted, useWaitingRoom]);
+  }, [ticketingId, signedIn, state, keepBooking, handleAdmitted, useWaitingRoom]);
 
   if (groupMode && !isLottery && signedIn && event && state === 'open') {
     return (
@@ -236,10 +248,10 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, ba
   }
 
   // [L-01] 추첨 회차는 예전에 받아 둔 입장 권한이 남아 있어도 좌석 화면을 열지 않는다 (서버도 직접 선점을 막는다)
-  if (admitted && !isLottery && signedIn && event && state === 'open') {
+  if (admitted && !isLottery && signedIn && event && (state === 'open' || keepBooking)) {
     return (
       <article className="space-y-5 pb-8">
-        <button type="button" onClick={() => setAdmitted(false)}
+        <button type="button" onClick={() => { setAdmitted(false); setRetry(v => v + 1); }}
           className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-stone-600">
           <ArrowLeft size={16} /> 티켓팅 상세
         </button>
@@ -249,7 +261,8 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, ba
         </div>
         {detail?.bookingEnabled
           ? <TicketingBookingFlow ticketingId={ticketingId} layout={detail.layout} maxPerMember={event.maxPerMember}
-              onReenter={() => { setAdmitted(false); if (useWaitingRoom) setWaitingRoomOpen(true); }} />
+              onReenter={() => { setAdmitted(false); if (useWaitingRoom) setWaitingRoomOpen(true); }}
+              salesClosed={state !== 'open'} onActiveChange={setBookingActive} />
           : <>
               <p className="text-sm text-stone-600">이 환경에서는 좌석 배치도를 볼 수 있어요.</p>
               <TicketingLayoutInfo layout={detail?.layout ?? null} />
@@ -309,10 +322,11 @@ export function TicketingDetailPage({ ticketingId, signedIn, onLogin, onBack, ba
                 <TicketingLotteryPanel ticketingId={ticketingId} info={lottery} signedIn={signedIn} onLogin={onLogin}
                   onChanged={() => setLotteryVersion(value => value + 1)} />
               ) : <>{/* 기준은 지금 고른 회차(이 티켓팅): 판매 종료면 막고, 로그인하지 않았으면 막는다 */}
-              <button type="button" disabled={!signedIn || state !== 'open' || checkingAdmission} onClick={openBooking}
+              <button type="button" disabled={!signedIn || !(state === 'open' || earlyEntry) || checkingAdmission} onClick={openBooking}
                 className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-3 text-sm font-bold text-white hover:bg-stone-700 disabled:cursor-default disabled:bg-stone-100 disabled:text-stone-500">
                 <Ticket size={16} />
-                {state === 'closed' ? '판매 종료' : state === 'upcoming' ? '오픈 예정' : !signedIn ? '로그인 후 예매할 수 있어요'
+                {state === 'closed' ? '판매 종료' : state === 'upcoming' && !earlyEntry ? '오픈 예정'
+                  : !signedIn ? '로그인 후 예매할 수 있어요' : earlyEntry ? '대기실 입장 (오픈 전 대기)'
                   : checkingAdmission ? '입장 확인 중…' : '예매하기'}
               </button>
               {!signedIn && state !== 'closed' && (

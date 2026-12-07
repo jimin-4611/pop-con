@@ -15,7 +15,12 @@ public final class CancelFeePolicy {
     }
 
     public static int fee(int amount, LocalDateTime bookedAt, LocalDateTime showStartsAt, LocalDateTime now) {
+        return amount * percent(bookedAt, now) / 100;
+    }
+
+    /** 지금 취소하면 붙는 수수료 비율(%). 화면이 취소 전에 환불 금액을 보여 줄 때 쓴다 (fee와 같은 계산) */
+    public static int percent(LocalDateTime bookedAt, LocalDateTime now) {
         if (now.toLocalDate().equals(bookedAt.toLocalDate())) return 0;
-        return amount * Policy.CANCEL_FEE_PERCENT_AFTER_BOOKING_DAY / 100;
+        return Policy.CANCEL_FEE_PERCENT_AFTER_BOOKING_DAY;
     }
 }

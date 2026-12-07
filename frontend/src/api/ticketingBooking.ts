@@ -33,6 +33,25 @@ export interface ReservationStatus {
   totalAmount: number;
   holdExpiresAt: string | null;
   serverNow: string;
+  /** 결제 서버가 결제를 시작하지 못하고 거절한 사유. 이때 상태는 HOLDING이고 선점 시간 안에 다시 결제할 수 있다 */
+  paymentError?: string | null;
+}
+
+/** [T-06][T-07] 이 회차의 내 선점(결제 전·결제 중). 예매 화면에 다시 들어왔을 때 이어서 결제하거나 포기한다 */
+export interface MyHold extends HoldResponse {
+  /** HOLDING: 결제 전 / CONFIRMING: 결제 처리 중 */
+  displayStatus: DisplayStatus;
+  paymentError: string | null;
+}
+
+/** 내 선점이 없으면 undefined (204) */
+export function fetchMyHold(ticketingId: string, signal?: AbortSignal) {
+  return apiFetch<MyHold | undefined>(`/api/ticketing/${encodeURIComponent(ticketingId)}/holds/mine`, { signal });
+}
+
+/** [T-06] 선점 포기. 좌석은 취소표 대기자 배정을 먼저 거쳐 반환된다 */
+export function releaseHold(reservationId: number) {
+  return apiFetch<ReservationStatus>(`/api/ticketing/reservations/${reservationId}/release`, { method: 'POST' });
 }
 
 export function fetchSeatStatuses(ticketingId: string, signal?: AbortSignal) {
