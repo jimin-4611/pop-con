@@ -160,8 +160,12 @@ public class ServerControlService {
         Server target = servers.stream().filter(server -> server.id().equals(containerId)).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "서버를 찾을 수 없어요."));
         if (!target.controllable()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "콘솔에서 지울 수 없는 서버예요.");
-        long running = servers.stream().filter(server -> server.service().equals(target.service()) && server.running()).count();
-        if (target.running() && running <= 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "마지막 한 대는 지울 수 없어요.");
+        List<Server> same = servers.stream().filter(server -> server.service().equals(target.service())).toList();
+        long running = same.stream().filter(Server::running).count();
+        // 꺼진 마지막 한 대도 지우면 본뜰 컨테이너가 없어 콘솔에서 다시 만들 수 없다 (create)
+        if (same.size() <= 1 || (target.running() && running <= 1)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "마지막 한 대는 지울 수 없어요.");
+        }
 
         log.info("[A] 서버 삭제 {} (관리자 memberId={})", target.name(), adminId);
         Thread.ofVirtual().name("server-control").start(() -> {

@@ -11,6 +11,8 @@ public class PartnerRequest {
 
     /** partner_request_type.partner_type */
     public static final String TYPE_ORGANIZER = "ORGANIZER";
+    public static final String TYPE_STAY = "STAY";
+    public static final String TYPE_SELLER = "SELLER";
 
     private Long requestId;
     private Long memberId;

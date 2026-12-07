@@ -84,8 +84,8 @@ export function fetchAdminMembers(params: {
   keyword?: string;
   page: number;
   size: number;
-}): Promise<Page<AdminMemberRow>> {
-  return apiFetch<Page<AdminMemberRow>>(`/api/admin/members?${query(params)}`);
+}, signal?: AbortSignal): Promise<Page<AdminMemberRow>> {
+  return apiFetch<Page<AdminMemberRow>>(`/api/admin/members?${query(params)}`, { signal });
 }
 
 /** [A-02] 정지·해제 이력 (최신순) */
@@ -106,8 +106,8 @@ export function fetchPartnerRequests(params: {
   status?: PartnerRequestStatus;
   page: number;
   size: number;
-}): Promise<Page<PartnerRequestRow>> {
-  return apiFetch<Page<PartnerRequestRow>>(`/api/admin/partner-requests?${query(params)}`);
+}, signal?: AbortSignal): Promise<Page<PartnerRequestRow>> {
+  return apiFetch<Page<PartnerRequestRow>>(`/api/admin/partner-requests?${query(params)}`, { signal });
 }
 
 export function approvePartnerRequest(requestId: number): Promise<void> {

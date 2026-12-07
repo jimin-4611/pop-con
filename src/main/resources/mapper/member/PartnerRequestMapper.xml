@@ -39,6 +39,13 @@
          LIMIT 1
     </select>
 
+    <select id="findTypesByRequestId" resultType="string">
+        SELECT partner_type
+          FROM partner_request_type
+         WHERE request_id = #{requestId}
+         ORDER BY partner_type
+    </select>
+
     <select id="findApprovedTypes" resultType="com.popcon.member.dto.PartnerTypeRow">
         SELECT partner_type, approved_at
           FROM member_partner_type
@@ -89,6 +96,9 @@
            SET status = 'APPROVED', reviewed_by = #{adminId}, reviewed_at = #{now}
          WHERE request_id = #{requestId}
            AND status = 'PENDING'
+           AND EXISTS (SELECT 1 FROM member m
+                        WHERE m.member_id = partner_request.member_id
+                          AND m.status = 'ACTIVE')
     </update>
 
     <update id="updateRejected">
@@ -110,5 +120,12 @@
     <select id="countRequestedTypes" resultType="int">
         SELECT COUNT(*) FROM partner_request_type WHERE request_id = #{requestId}
     </select>
+
+    <update id="rejectPendingByMember">
+        UPDATE partner_request
+           SET status = 'REJECTED', reject_reason = #{reason}, reviewed_at = #{now}
+         WHERE member_id = #{memberId}
+           AND status = 'PENDING'
+    </update>
 
 </mapper>

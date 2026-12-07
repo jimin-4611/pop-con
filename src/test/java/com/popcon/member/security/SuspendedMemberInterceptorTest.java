@@ -37,6 +37,34 @@ class SuspendedMemberInterceptorTest {
         assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("DELETE", "/api/my/reservations/12/cancel")).isFalse();
         assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", "/api/my/reservations/12/cancel/x")).isFalse();
         assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", "/api/booking/hold")).isFalse();
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", "/api/my/waitlists/3/purchase")).isFalse();
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", "/api/my/lottery-entries/3/purchase")).isFalse();
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", "/api/ticketing/9/waitlist")).isFalse();
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", "/api/ticketing/9/lottery/entries")).isFalse();
+    }
+
+    @Test
+    void 이미_가진_입장권_대기_응모의_취소와_포기는_통과한다() {
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", "/api/my/entry-purchases/7/cancel")).isTrue();
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", "/api/my/waitlists/7/cancel")).isTrue();
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", "/api/my/waitlists/7/decline")).isTrue();
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", "/api/my/lottery-entries/7/cancel")).isTrue();
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", "/api/my/lottery-entries/7/forfeit")).isTrue();
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("DELETE", "/api/my/waitlists/7/cancel")).isFalse();
+    }
+
+    @Test
+    void 인증_경로는_로그인_인증_재설정만_열고_소셜_추가_정보_입력은_막는다() {
+        for (String path : new String[]{"/api/auth/login", "/api/auth/logout", "/api/auth/signup",
+                "/api/auth/social/pending/confirm", "/api/auth/social/pending/cancel",
+                "/api/auth/verify-email", "/api/auth/verify-email/resend", "/api/auth/find-id",
+                "/api/auth/password-reset", "/api/auth/password-reset/check", "/api/auth/password-reset/confirm"}) {
+            assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", path)).as(path).isTrue();
+        }
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("GET", "/api/auth/csrf")).isTrue();
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("GET", "/api/auth/me")).isTrue();
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", "/api/auth/social/profile")).isFalse();
+        assertThat(SuspendedMemberInterceptor.isAllowedForSuspended("POST", "/api/auth/anything-new")).isFalse();
     }
 
     @Test
@@ -55,6 +83,15 @@ class SuspendedMemberInterceptorTest {
 
         MockHttpServletResponse cancel = new MockHttpServletResponse();
         assertThat(interceptor.preHandle(new MockHttpServletRequest("POST", "/api/my/reservations/5/cancel"), cancel, null))
+                .isTrue();
+
+        MockHttpServletResponse socialProfile = new MockHttpServletResponse();
+        assertThat(interceptor.preHandle(new MockHttpServletRequest("POST", "/api/auth/social/profile"), socialProfile, null))
+                .isFalse();
+        assertThat(socialProfile.getStatus()).isEqualTo(403);
+
+        MockHttpServletResponse forfeit = new MockHttpServletResponse();
+        assertThat(interceptor.preHandle(new MockHttpServletRequest("POST", "/api/my/lottery-entries/5/forfeit"), forfeit, null))
                 .isTrue();
     }
 

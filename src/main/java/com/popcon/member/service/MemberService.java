@@ -15,6 +15,10 @@ import java.time.LocalDateTime;
 @Service
 public class MemberService {
 
+    /** [M-02] 계정 잠금 안내 (잠기는 그 실패 응답과, 잠긴 동안의 시도에 같은 문구) */
+    public static final String LOCKED_MESSAGE = "로그인 " + Policy.LOGIN_MAX_FAIL + "회 실패로 "
+            + Policy.LOGIN_LOCK_MINUTES + "분간 잠겼습니다. 잠시 후 다시 시도하세요.";
+
     private final MemberMapper memberMapper;
     private final PasswordEncoder passwordEncoder;
     private final EmailVerificationService emailVerificationService;
@@ -75,15 +79,23 @@ public class MemberService {
         memberMapper.updateLoginSuccess(memberId, now());
     }
 
-    /** 로그인 실패 기록. 5회째 실패면 10분 잠금 (정책값은 Policy) */
+    /**
+     * 로그인 실패 기록. 5회째 실패면 10분 잠금 (정책값은 Policy).
+     *
+     * @return 이번 실패로 계정이 잠겼으면 true. 5번째 실패 응답에서 바로 잠금을 알리는 데 쓴다
+     */
     @Transactional
-    public void recordLoginFailure(String loginId) {
+    public boolean recordLoginFailure(String loginId) {
         if (loginId == null || loginId.isBlank()) {
-            return;
+            return false;
         }
         LocalDateTime now = now();
-        memberMapper.updateLoginFailure(loginId, now, Policy.LOGIN_MAX_FAIL,
-                now.plusMinutes(Policy.LOGIN_LOCK_MINUTES));
+        if (memberMapper.updateLoginFailure(loginId, now, Policy.LOGIN_MAX_FAIL,
+                now.plusMinutes(Policy.LOGIN_LOCK_MINUTES)) == 0) {
+            return false; // 없는 아이디이거나 이미 잠긴 동안 (잠긴 동안은 보통 LockedException이 먼저 난다)
+        }
+        Member member = memberMapper.findByLoginId(loginId);
+        return member != null && member.getLockedUntil() != null && member.getLockedUntil().isAfter(now);
     }
 
     private LocalDateTime now() {

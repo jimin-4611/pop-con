@@ -40,11 +40,26 @@ public class MemberSuspensionService {
         this.sessionEpochs = sessionEpochs;
     }
 
+    public static final String INVALID_STATUS_MESSAGE = "회원 상태는 ACTIVE, SUSPENDED, WITHDRAWN 중 하나로 골라 주세요.";
+    public static final String INVALID_ROLE_MESSAGE = "권한은 ROLE_USER, ROLE_PARTNER, ROLE_ADMIN 중 하나로 골라 주세요.";
+
+    /** status·role이 비면 전체, 모르는 값이면 400 (BBE-12, 티켓팅 심사 목록과 같게) */
     public PageResponse<AdminMemberRow> findMembers(String status, String role, String keyword, PageRequest page) {
-        String s = status != null && STATUSES.contains(status) ? status : null;
-        String r = role != null && ROLES.contains(role) ? role : null;
+        String s = filterValue(status, STATUSES, INVALID_STATUS_MESSAGE);
+        String r = filterValue(role, ROLES, INVALID_ROLE_MESSAGE);
         String k = keyword == null || keyword.isBlank() ? null : keyword.trim();
         return new PageResponse<>(memberMapper.findAdminPage(s, r, k, page), memberMapper.countAdminPage(s, r, k), page);
+    }
+
+    private static String filterValue(String value, Set<String> allowed, String message) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String v = value.trim();
+        if (!allowed.contains(v)) {
+            throw new AdminActionException(HttpStatus.BAD_REQUEST, message);
+        }
+        return v;
     }
 
     public List<SuspensionHistoryRow> findHistory(Long memberId) {

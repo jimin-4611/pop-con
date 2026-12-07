@@ -126,8 +126,30 @@ class AdminServiceTest {
                 () -> partnerRequestService.approve(REQUEST_ID, ADMIN_ID));
 
         assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(e.getMessage()).contains("이미 처리된");
         verify(requestMapper, never()).insertApprovedTypes(anyLong(), any());
         verify(memberMapper, never()).updateRoleToPartner(anyLong());
+    }
+
+    @Test
+    void 정지되거나_탈퇴한_회원의_신청은_승인하지_않는다() {
+        for (String memberStatus : new String[]{"SUSPENDED", "WITHDRAWN"}) {
+            PartnerRequestRow row = request("PENDING");
+            row.setMemberStatus(memberStatus);
+            when(requestMapper.findById(REQUEST_ID)).thenReturn(row);
+            when(requestMapper.countRequestedTypes(REQUEST_ID)).thenReturn(1);
+            // updateApproved는 회원이 ACTIVE일 때만 바꾼다 (PartnerRequestMapper.xml)
+            when(requestMapper.updateApproved(eq(REQUEST_ID), eq(ADMIN_ID), any())).thenReturn(0);
+
+            AdminActionException e = catchThrowableOfType(AdminActionException.class,
+                    () -> partnerRequestService.approve(REQUEST_ID, ADMIN_ID));
+
+            assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(e.getMessage()).contains("승인할 수 없습니다");
+        }
+        verify(requestMapper, never()).insertApprovedTypes(anyLong(), any());
+        verify(memberMapper, never()).updateRoleToPartner(anyLong());
+        verify(sessionEpochs, never()).revokeAfterCommit(MEMBER_ID);
     }
 
     @Test
@@ -151,6 +173,7 @@ class AdminServiceTest {
         r.setRequestId(REQUEST_ID);
         r.setMemberId(MEMBER_ID);
         r.setStatus(status);
+        r.setMemberStatus("ACTIVE");
         return r;
     }
 }

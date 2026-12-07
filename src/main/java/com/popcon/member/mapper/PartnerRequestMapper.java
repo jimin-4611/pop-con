@@ -14,7 +14,7 @@ import java.util.List;
 @Mapper
 public interface PartnerRequestMapper {
 
-    // ===== [M-08] 신청 (회원가입 때 행사 주최사로 가입하면 같이 저장) =====
+    // ===== [M-08] 신청 (회원가입 때 행사 주최사로 가입하거나, 가입한 뒤 내 정보에서 신청) =====
 
     /** 신청 저장. 대기 중(PENDING) 신청이 이미 있으면 uk_partner_request_pending 위반 */
     int insert(PartnerRequest request);
@@ -28,6 +28,9 @@ public interface PartnerRequestMapper {
     /** [M-08] 회원의 가장 최근 승인된 신청 (관계자 정보 표시용). 없으면 null */
     PartnerRequest findLatestApprovedByMemberId(Long memberId);
 
+    /** [M-08] 신청 하나에 담긴 유형 (partner_request_type), 이름순 */
+    List<String> findTypesByRequestId(Long requestId);
+
     /** [M-08] 회원이 승인받은 관계자 유형 (member_partner_type) */
     List<PartnerTypeRow> findApprovedTypes(Long memberId);
 
@@ -40,7 +43,7 @@ public interface PartnerRequestMapper {
 
     long countPage(@Param("status") String status);
 
-    /** PENDING일 때만 승인. 0행이면 이미 처리됐거나 없는 신청 */
+    /** PENDING이고 신청 회원이 ACTIVE일 때만 승인. 0행이면 이미 처리됐거나, 없는 신청이거나, 회원이 정지·탈퇴 상태 */
     int updateApproved(@Param("requestId") Long requestId,
                        @Param("adminId") Long adminId,
                        @Param("now") LocalDateTime now);
@@ -55,4 +58,9 @@ public interface PartnerRequestMapper {
     int insertApprovedTypes(@Param("requestId") Long requestId, @Param("now") LocalDateTime now);
 
     int countRequestedTypes(Long requestId);
+
+    /** [M-05] 탈퇴한 회원의 심사 중(PENDING) 신청을 반려로 닫는다. 처리한 관리자(reviewed_by)는 비운다 */
+    int rejectPendingByMember(@Param("memberId") Long memberId,
+                              @Param("reason") String reason,
+                              @Param("now") LocalDateTime now);
 }

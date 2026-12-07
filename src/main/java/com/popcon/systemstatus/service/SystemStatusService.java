@@ -1,6 +1,7 @@
 package com.popcon.systemstatus.service;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import com.popcon.member.config.SocialLoginRegistrations;
 import com.popcon.systemstatus.dto.SystemStatus;
 import com.popcon.systemstatus.dto.SystemStatus.Instance;
 import com.popcon.systemstatus.dto.SystemStatus.Link;
@@ -18,7 +19,6 @@ import org.springframework.core.env.Profiles;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
-import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.stereotype.Service;
 
 import java.net.InetSocketAddress;
@@ -61,7 +61,7 @@ public class SystemStatusService {
     private final RedisConnectionFactory redis;
     private final ObjectProvider<ElasticsearchClient> elasticsearch;
     private final ObjectProvider<ConnectionFactory> rabbit;
-    private final ObjectProvider<ClientRegistrationRepository> socialLogins;
+    private final SocialLoginRegistrations socialLogins;
     private final boolean cluster;
     private final String paymentUrl;
     private final String mockPgUrl;
@@ -84,7 +84,7 @@ public class SystemStatusService {
                                TrafficCounter traffic,
                                ObjectProvider<ElasticsearchClient> elasticsearch,
                                ObjectProvider<ConnectionFactory> rabbit,
-                               ObjectProvider<ClientRegistrationRepository> socialLogins,
+                               SocialLoginRegistrations socialLogins,
                                Environment environment,
                                @Value("${popcon.payment.base-url:}") String paymentUrl,
                                @Value("${popcon.system-status.mock-pg-url:http://mock-pg:8082}") String mockPgUrl,
@@ -234,12 +234,9 @@ public class SystemStatusService {
         }
     }
 
-    private Node social() {
-        ClientRegistrationRepository repository = socialLogins.getIfAvailable();
-        List<ClientRegistration> registered = new ArrayList<>();
-        if (repository instanceof Iterable<?> all) {
-            for (Object one : all) if (one instanceof ClientRegistration registration) registered.add(registration);
-        }
+    /** SecurityConfig와 같은 등록 정보를 본다. ClientRegistrationRepository는 빈으로 등록되지 않는다 */
+    Node social() {
+        List<ClientRegistration> registered = socialLogins.list();
         if (registered.isEmpty()) return off("social", "등록된 소셜 로그인이 없어요 (버튼은 \"준비 중\")");
         Node worst = null;
         List<String> names = new ArrayList<>();

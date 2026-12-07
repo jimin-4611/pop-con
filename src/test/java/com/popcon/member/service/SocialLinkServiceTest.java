@@ -2,6 +2,7 @@ package com.popcon.member.service;
 
 import com.popcon.member.domain.Member;
 import com.popcon.member.domain.MemberSocial;
+import com.popcon.member.mapper.EmailVerificationMapper;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.mapper.MemberSocialMapper;
 import com.popcon.member.security.SocialProfile;
@@ -37,7 +38,8 @@ class SocialLinkServiceTest {
     void setUp() {
         memberMapper = mock(MemberMapper.class);
         socialMapper = mock(MemberSocialMapper.class);
-        service = new SocialLoginService(memberMapper, socialMapper, mock(EmailVerificationService.class));
+        service = new SocialLoginService(memberMapper, socialMapper, mock(EmailVerificationMapper.class),
+                mock(EmailVerificationService.class));
         member = new Member();
         member.setMemberId(1L);
         member.setPassword("hash");

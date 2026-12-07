@@ -223,6 +223,13 @@ class AccountRecoveryServiceTest {
     }
 
     @Test
+    void 비밀번호가_72바이트를_넘으면_해시를_만들기_전에_거절한다() {
+        assertThat(service.resetPassword(TOKEN, "가".repeat(24) + "1!")).isEqualTo(ResetResult.WEAK_PASSWORD);
+        verify(verificationMapper, never()).markUsed(anyLong(), any());
+        verify(encoder, never()).encode(anyString());
+    }
+
+    @Test
     void 링크_확인은_토큰을_쓰지_않는다() {
         when(verificationMapper.findByToken(TOKEN)).thenReturn(token(EmailVerification.RESET, null, 10));
         when(memberMapper.findById(1L)).thenReturn(member("old"));

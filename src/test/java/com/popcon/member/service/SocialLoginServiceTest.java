@@ -1,7 +1,9 @@
 package com.popcon.member.service;
 
+import com.popcon.member.domain.EmailVerification;
 import com.popcon.member.domain.Member;
 import com.popcon.member.domain.MemberSocial;
+import com.popcon.member.mapper.EmailVerificationMapper;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.mapper.MemberSocialMapper;
 import com.popcon.member.security.SocialProfile;
@@ -9,6 +11,7 @@ import com.popcon.member.service.SocialLoginService.SocialLoginException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -16,6 +19,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -26,6 +30,7 @@ class SocialLoginServiceTest {
 
     private MemberMapper memberMapper;
     private MemberSocialMapper socialMapper;
+    private EmailVerificationMapper verificationMapper;
     private EmailVerificationService verificationService;
     private SocialLoginService service;
 
@@ -33,8 +38,9 @@ class SocialLoginServiceTest {
     void setUp() {
         memberMapper = mock(MemberMapper.class);
         socialMapper = mock(MemberSocialMapper.class);
+        verificationMapper = mock(EmailVerificationMapper.class);
         verificationService = mock(EmailVerificationService.class);
-        service = new SocialLoginService(memberMapper, socialMapper, verificationService);
+        service = new SocialLoginService(memberMapper, socialMapper, verificationMapper, verificationService);
         // 가입 시 AUTO_INCREMENT 흉내
         doAnswer(inv -> {
             inserted = inv.getArgument(0);
@@ -151,6 +157,31 @@ class SocialLoginServiceTest {
     }
 
     @Test
+    void 이메일을_새로_받으면_이전_주소로_보낸_가입_인증_링크를_먼저_만료시킨다() {
+        Member social = socialMember("old@mail.com", false);
+        when(memberMapper.findById(7L)).thenReturn(social);
+        when(memberMapper.updateSocialProfile(any())).thenReturn(1);
+
+        service.completeProfile(7L, form("new@mail.com"));
+
+        InOrder order = inOrder(verificationMapper, verificationService);
+        order.verify(verificationMapper).expireUnused(eq(7L), eq(EmailVerification.SIGNUP), any());
+        order.verify(verificationService).issueSignupVerification(social);
+    }
+
+    @Test
+    void 정지된_회원은_추가_정보를_바꿀_수_없다() {
+        Member suspended = socialMember(null, false);
+        suspended.setStatus("SUSPENDED");
+        when(memberMapper.findById(7L)).thenReturn(suspended);
+
+        assertThatThrownBy(() -> service.completeProfile(7L, form("new@mail.com")))
+                .isInstanceOf(SocialLoginException.class);
+        verify(memberMapper, never()).updateSocialProfile(any());
+        verify(verificationService, never()).issueSignupVerification(any());
+    }
+
+    @Test
     void 소셜에서_인증된_이메일은_바꾸지_않고_인증_메일도_보내지_않는다() {
         Member social = socialMember("park@gmail.com", true);
         when(memberMapper.findById(7L)).thenReturn(social);
@@ -161,6 +192,7 @@ class SocialLoginServiceTest {
         assertThat(social.getEmail()).isEqualTo("park@gmail.com");
         assertThat(social.isEmailVerified()).isTrue();
         verify(verificationService, never()).issueSignupVerification(any());
+        verify(verificationMapper, never()).expireUnused(any(), any(), any());
     }
 
     @Test

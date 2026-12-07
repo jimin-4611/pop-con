@@ -12,6 +12,7 @@ import com.popcon.member.dto.MyInfoDtos.Withdrawal;
 import com.popcon.member.mapper.EmailVerificationMapper;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.mapper.MemberSocialMapper;
+import com.popcon.member.mapper.PartnerRequestMapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -37,26 +38,31 @@ public class MyInfoService {
      * TODO(확인 필요): 탈퇴 회원 표시 이름. 설계서에 정해진 값이 없다
      */
     static final String WITHDRAWN_NICKNAME = "탈퇴한 회원";
+    /** 탈퇴로 정리한 관계자 신청(PENDING → REJECTED)의 반려 사유 */
+    static final String WITHDRAWN_PARTNER_REQUEST_REASON = "회원 탈퇴로 신청이 취소되었습니다.";
+    /** 같은 계정의 탈퇴 요청이 동시에 들어와 다른 요청이 먼저 처리한 경우 */
+    static final String ALREADY_WITHDRAWN_MESSAGE =
+            "이미 처리된 탈퇴 요청이에요. 탈퇴가 끝났거나 계정 상태가 바뀌었으니 새로고침해 주세요.";
 
     /** SignupForm과 같은 형식 규칙 */
     private static final Pattern PHONE = Pattern.compile("^01[016789][0-9]{7,8}$");
-    private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
     private static final int NICKNAME_MAX = 30;
-    private static final int EMAIL_MAX = 100;
 
     private final MemberMapper memberMapper;
     private final MemberSocialMapper socialMapper;
     private final EmailVerificationMapper verificationMapper;
     private final EmailVerificationService verificationService;
+    private final PartnerRequestMapper partnerRequestMapper;
     private final PasswordEncoder passwordEncoder;
 
     public MyInfoService(MemberMapper memberMapper, MemberSocialMapper socialMapper,
                          EmailVerificationMapper verificationMapper, EmailVerificationService verificationService,
-                         PasswordEncoder passwordEncoder) {
+                         PartnerRequestMapper partnerRequestMapper, PasswordEncoder passwordEncoder) {
         this.memberMapper = memberMapper;
         this.socialMapper = socialMapper;
         this.verificationMapper = verificationMapper;
         this.verificationService = verificationService;
+        this.partnerRequestMapper = partnerRequestMapper;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -99,8 +105,9 @@ public class MyInfoService {
     public MyProfile changeEmail(long memberId, EmailChange request) {
         Member m = active(memberId);
         String email = request.email() == null ? "" : request.email().trim().toLowerCase(Locale.ROOT);
-        if (email.isEmpty() || email.length() > EMAIL_MAX || !EMAIL.matcher(email).matches()) {
-            throw new MyAccountException(HttpStatus.BAD_REQUEST, "email", "이메일 형식이 아닙니다.");
+        String formatError = MemberFormat.emailError(email);
+        if (formatError != null) {
+            throw new MyAccountException(HttpStatus.BAD_REQUEST, "email", formatError);
         }
         if (email.equals(m.getEmail())) {
             throw new MyAccountException(HttpStatus.BAD_REQUEST, "email", "지금 쓰는 이메일과 같아요.");
@@ -122,6 +129,8 @@ public class MyInfoService {
         }
         m.setEmail(email);
         m.setEmailVerified(false);
+        // 이전 주소로 보낸 비밀번호 재설정 링크는 이제 내 주소가 아니므로 쓰지 못하게 한다
+        verificationMapper.expireUnused(memberId, EmailVerification.RESET, now());
         verificationService.issueEmailChangeVerification(m);
         return profile(memberId);
     }
@@ -137,7 +146,7 @@ public class MyInfoService {
         checkCurrentPassword(m, request.currentPassword());
         String next = request.newPassword();
         if (!PasswordRule.isStrong(next)) {
-            throw new MyAccountException(HttpStatus.BAD_REQUEST, "newPassword", PasswordRule.MESSAGE);
+            throw new MyAccountException(HttpStatus.BAD_REQUEST, "newPassword", PasswordRule.messageFor(next));
         }
         if (!next.equals(request.newPasswordConfirm())) {
             throw new MyAccountException(HttpStatus.BAD_REQUEST, "newPasswordConfirm", "새 비밀번호가 서로 다릅니다.");
@@ -156,6 +165,7 @@ public class MyInfoService {
     /**
      * 탈퇴. 아직 끝나지 않은 행사의 티켓(사용 가능·양도 중)이나 받는 중인 양도가 있으면 막는다.
      * 탈퇴하면 개인정보 컬럼을 비우고(status = WITHDRAWN), 소셜 연결과 남은 인증·재설정 링크도 지운다.
+     * 심사 중인 관계자 신청은 반려로 정리한다 (탈퇴 회원이 승인되지 않게, A-03).
      * 예매·결제 기록(reservation, payment)은 정산·분쟁 대비로 그대로 둔다.
      */
     @Transactional
@@ -185,11 +195,13 @@ public class MyInfoService {
         //                  탈퇴 처리. 다른 파트 기능이 생기면 여기서 함께 막거나 정리한다.
         // TODO(확인 필요): 탈퇴와 동시에 들어온 예매(결제 완료 직전)는 막지 못한다. 예매 쪽에서 회원 상태를 다시 보는지 확인
         if (memberMapper.updateWithdrawn(memberId, WITHDRAWN_NICKNAME, now) == 0) {
-            throw new MyAccountException(HttpStatus.CONFLICT, "탈퇴를 처리하지 못했어요. 다시 시도해 주세요.");
+            // 위에서 ACTIVE를 확인했으니, 0행이면 그사이 다른 요청(동시에 누른 탈퇴, 정지)이 먼저 상태를 바꾼 것이다
+            throw new MyAccountException(HttpStatus.CONFLICT, ALREADY_WITHDRAWN_MESSAGE);
         }
         socialMapper.deleteByMemberId(memberId);
         verificationMapper.expireUnused(memberId, EmailVerification.SIGNUP, now);
         verificationMapper.expireUnused(memberId, EmailVerification.RESET, now);
+        partnerRequestMapper.rejectPendingByMember(memberId, WITHDRAWN_PARTNER_REQUEST_REASON, now);
     }
 
     private void checkCurrentPassword(Member m, String currentPassword) {

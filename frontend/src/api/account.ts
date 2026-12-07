@@ -1,8 +1,9 @@
 import { apiFetch } from './http';
-import type { SocialProvider } from './auth';
+import type { OrganizerApplicationInput, SocialProvider } from './auth';
 
 /**
- * [M-03] 아이디 찾기·비밀번호 재설정, [M-05] 내 정보·비밀번호 변경·탈퇴, [M-09] 소셜 계정 연결.
+ * [M-03] 아이디 찾기·비밀번호 재설정, [M-05] 내 정보·비밀번호 변경·탈퇴, [M-09] 소셜 계정 연결,
+ * [M-08] 내 정보에서 관계자 신청.
  * 입력 칸 오류는 ApiError.body.fieldErrors 에 칸 이름별로 온다.
  */
 
@@ -122,3 +123,53 @@ export const SOCIAL_LABEL: Record<LinkedSocial['provider'], string> = {
   NAVER: '네이버',
   GOOGLE: '구글',
 };
+
+/** [M-08] 관계자 유형 (AGENTS.md 7장) */
+export type PartnerType = 'ORGANIZER' | 'STAY' | 'SELLER';
+
+export const PARTNER_TYPE_LABEL: Record<PartnerType, string> = {
+  ORGANIZER: '행사 주최',
+  STAY: '숙소',
+  SELLER: '판매처',
+};
+
+/** [M-08] 가장 최근 관계자 신청 */
+export interface MyPartnerRequest {
+  requestId: number;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  types: PartnerType[];
+  rejectReason: string | null;
+  requestedAt: string;
+  reviewedAt: string | null;
+  organization: string;
+  managerName: string | null;
+  contactEmail: string | null;
+  contact: string;
+  plannedEventName: string | null;
+  expectedDailyVisitors: number | null;
+  introduction: string | null;
+}
+
+/** [M-08] 내 관계자 신청 현황 (/api/my/partner-request) */
+export interface MyPartnerStatus {
+  approvedTypes: { partnerType: PartnerType; approvedAt: string }[];
+  /** 아직 승인받지 않은 유형 */
+  requestableTypes: PartnerType[];
+  canApply: boolean;
+  /** canApply가 false인 이유 (심사 중, 정지 계정 등) */
+  applyBlockedReason: string | null;
+  latest: MyPartnerRequest | null;
+}
+
+export interface PartnerApplicationInput extends OrganizerApplicationInput {
+  types: PartnerType[];
+}
+
+export function fetchMyPartnerStatus(signal?: AbortSignal): Promise<MyPartnerStatus> {
+  return apiFetch<MyPartnerStatus>('/api/my/partner-request', { signal });
+}
+
+/** [M-08] 관계자 신청. 입력 오류는 ApiError.body.fieldErrors, 심사 중 신청이 있으면 409 */
+export function applyPartner(input: PartnerApplicationInput): Promise<MyPartnerStatus> {
+  return apiFetch<MyPartnerStatus>('/api/my/partner-request', { method: 'POST', body: JSON.stringify(input) });
+}

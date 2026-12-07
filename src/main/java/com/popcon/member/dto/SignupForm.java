@@ -1,5 +1,6 @@
 package com.popcon.member.dto;
 
+import com.popcon.member.service.MemberFormat;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
@@ -26,8 +27,8 @@ public class SignupForm {
     private String memberType = TYPE_USER;
 
     /** DDL 주석: 영문·숫자 4~20자 */
-    @NotBlank(message = "아이디를 입력하세요.")
-    @Pattern(regexp = "^[A-Za-z0-9]{4,20}$", message = "아이디는 영문·숫자 4~20자입니다.")
+    @NotBlank(message = MemberFormat.LOGIN_ID_REQUIRED_MESSAGE)
+    @Pattern(regexp = MemberFormat.LOGIN_ID_REGEX, message = MemberFormat.LOGIN_ID_MESSAGE)
     private String loginId;
 
     // 비밀번호 세부 규칙(영문·숫자·특수문자 중 2종)은 AuthApiController에서 검사
@@ -46,9 +47,9 @@ public class SignupForm {
     @Size(max = 30, message = "닉네임은 30자 이내입니다.")
     private String nickname;
 
-    @NotBlank(message = "이메일을 입력하세요.")
-    @Email(message = "이메일 형식이 아닙니다.")
-    @Size(max = 100, message = "이메일은 100자 이내입니다.")
+    @NotBlank(message = MemberFormat.EMAIL_REQUIRED_MESSAGE)
+    @Email(regexp = MemberFormat.EMAIL_REGEX, message = MemberFormat.EMAIL_MESSAGE)
+    @Size(max = MemberFormat.EMAIL_MAX, message = MemberFormat.EMAIL_TOO_LONG_MESSAGE)
     private String email;
 
     /** 휴대폰 번호. DB에는 숫자만 저장 ('-'는 setter에서 지움). 본인인증은 범위 밖이라 형식만 검사 */
@@ -56,9 +57,9 @@ public class SignupForm {
     @Pattern(regexp = "^01[016789][0-9]{7,8}$", message = "휴대폰 번호를 정확히 입력하세요. (예: 010-1234-5678)")
     private String phone;
 
-    /** 생년월일 (화면의 YYMMDD를 yyyy-MM-dd로 바꿔 보낸다). 만 14세 검사는 AuthApiController */
+    /** 생년월일 (화면의 YYMMDD를 yyyy-MM-dd로 바꿔 보낸다). 하한·만 14세 검사는 AuthApiController (MemberFormat) */
     @NotNull(message = "생년월일을 입력하세요.")
-    @Past(message = "생년월일을 확인하세요.")
+    @Past(message = MemberFormat.BIRTH_DATE_MESSAGE)
     private LocalDate birthDate;
 
     @NotBlank(message = "성별을 선택하세요.")

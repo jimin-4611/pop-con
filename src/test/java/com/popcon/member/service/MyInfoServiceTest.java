@@ -9,6 +9,7 @@ import com.popcon.member.dto.MyInfoDtos.Withdrawal;
 import com.popcon.member.mapper.EmailVerificationMapper;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.mapper.MemberSocialMapper;
+import com.popcon.member.mapper.PartnerRequestMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
@@ -36,6 +37,7 @@ class MyInfoServiceTest {
     private MemberSocialMapper socialMapper;
     private EmailVerificationMapper verificationMapper;
     private EmailVerificationService verificationService;
+    private PartnerRequestMapper partnerRequestMapper;
     private PasswordEncoder encoder;
     private MyInfoService service;
     private Member member;
@@ -46,12 +48,14 @@ class MyInfoServiceTest {
         socialMapper = mock(MemberSocialMapper.class);
         verificationMapper = mock(EmailVerificationMapper.class);
         verificationService = mock(EmailVerificationService.class);
+        partnerRequestMapper = mock(PartnerRequestMapper.class);
         encoder = mock(PasswordEncoder.class);
         when(encoder.matches(anyString(), anyString()))
                 .thenAnswer(inv -> ("hash:" + inv.getArgument(0)).equals(inv.getArgument(1)));
         when(encoder.encode(anyString())).thenAnswer(inv -> "hash:" + inv.getArgument(0));
         when(socialMapper.findByMemberId(anyLong())).thenReturn(List.of());
-        service = new MyInfoService(memberMapper, socialMapper, verificationMapper, verificationService, encoder);
+        service = new MyInfoService(memberMapper, socialMapper, verificationMapper, verificationService,
+                partnerRequestMapper, encoder);
 
         member = new Member();
         member.setMemberId(1L);
@@ -109,6 +113,8 @@ class MyInfoServiceTest {
         verify(memberMapper).updateEmail(1L, "new@example.test");
         verify(verificationService).issueEmailChangeVerification(
                 org.mockito.ArgumentMatchers.argThat(m -> "new@example.test".equals(m.getEmail()) && !m.isEmailVerified()));
+        // 이전 주소로 보낸 비밀번호 재설정 링크도 무효로 한다
+        verify(verificationMapper).expireUnused(eq(1L), eq(EmailVerification.RESET), any());
     }
 
     @Test
@@ -144,6 +150,18 @@ class MyInfoServiceTest {
         assertThatThrownBy(() -> service.changePassword(1L, new PasswordChange("current1!", "short", "short")))
                 .isInstanceOf(MyAccountException.class)
                 .extracting("field").isEqualTo("newPassword");
+    }
+
+    @Test
+    void 새_비밀번호가_72바이트를_넘으면_해시를_만들기_전에_거절한다() {
+        String longKorean = "가".repeat(25) + "1!"; // 27자, 77바이트
+
+        assertThatThrownBy(() -> service.changePassword(1L, new PasswordChange("current1!", longKorean, longKorean)))
+                .isInstanceOf(MyAccountException.class)
+                .hasMessage(PasswordRule.TOO_LONG_MESSAGE)
+                .extracting("status").isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(encoder, never()).encode(anyString());
+        verify(memberMapper, never()).updatePassword(anyLong(), anyString());
     }
 
     @Test
@@ -184,6 +202,8 @@ class MyInfoServiceTest {
         verify(socialMapper).deleteByMemberId(1L);
         verify(verificationMapper).expireUnused(eq(1L), eq(EmailVerification.SIGNUP), any());
         verify(verificationMapper).expireUnused(eq(1L), eq(EmailVerification.RESET), any());
+        // 심사 중인 관계자 신청은 반려로 닫는다 (탈퇴 회원이 승인되지 않게)
+        verify(partnerRequestMapper).rejectPendingByMember(eq(1L), eq(MyInfoService.WITHDRAWN_PARTNER_REQUEST_REASON), any());
     }
 
     @Test
@@ -203,6 +223,36 @@ class MyInfoServiceTest {
         service.withdraw(1L, new Withdrawal(null, MyInfoService.WITHDRAW_CONFIRM_TEXT));
 
         verify(memberMapper).updateWithdrawn(eq(1L), anyString(), any());
+    }
+
+    @Test
+    void 이메일이_100자를_넘으면_형식이_아니라_길이를_알린다() {
+        String over100 = "a".repeat(60) + "@" + "b".repeat(36) + ".com";
+
+        assertThatThrownBy(() -> service.changeEmail(1L, new EmailChange(over100, "current1!")))
+                .isInstanceOf(MyAccountException.class)
+                .hasMessage("이메일은 100자 이내입니다.");
+        verify(memberMapper, never()).updateEmail(anyLong(), anyString());
+    }
+
+    @Test
+    void 새_비밀번호가_64자를_넘으면_글자_수를_알린다() {
+        String ascii65 = "a1" + "x".repeat(63);
+
+        assertThatThrownBy(() -> service.changePassword(1L, new PasswordChange("current1!", ascii65, ascii65)))
+                .isInstanceOf(MyAccountException.class)
+                .hasMessage("비밀번호는 8~64자입니다.");
+    }
+
+    @Test
+    void 동시에_누른_탈퇴가_먼저_처리됐으면_이미_처리됐다고_알린다() {
+        when(memberMapper.updateWithdrawn(eq(1L), anyString(), any())).thenReturn(0);
+
+        assertThatThrownBy(() -> service.withdraw(1L, new Withdrawal("current1!", null)))
+                .isInstanceOf(MyAccountException.class)
+                .hasMessage(MyInfoService.ALREADY_WITHDRAWN_MESSAGE)
+                .extracting("status").isEqualTo(HttpStatus.CONFLICT);
+        verify(socialMapper, never()).deleteByMemberId(anyLong());
     }
 
     @Test

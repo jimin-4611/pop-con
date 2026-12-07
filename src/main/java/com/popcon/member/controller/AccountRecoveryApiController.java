@@ -4,6 +4,7 @@ import com.popcon.member.security.ClientIpLimiter;
 import com.popcon.member.service.AccountRecoveryService;
 import com.popcon.member.service.AccountRecoveryService.ResetResult;
 import com.popcon.member.service.AccountRecoveryService.TokenStatus;
+import com.popcon.member.service.MemberFormat;
 import com.popcon.member.service.PasswordRule;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
@@ -52,6 +53,10 @@ public class AccountRecoveryApiController {
         if (blank(body.email())) {
             return error(HttpStatus.BAD_REQUEST, "가입할 때 쓴 이메일을 입력하세요.");
         }
+        String emailError = MemberFormat.emailError(body.email().trim());
+        if (emailError != null) {
+            return error(HttpStatus.BAD_REQUEST, emailError);
+        }
         if (!ipLimiter.tryAcquireRecovery(request.getRemoteAddr())) {
             return error(HttpStatus.TOO_MANY_REQUESTS, ClientIpLimiter.recoveryBlockedMessage());
         }
@@ -64,6 +69,10 @@ public class AccountRecoveryApiController {
     public ResponseEntity<Map<String, String>> requestReset(@RequestBody ResetRequest body, HttpServletRequest request) {
         if (blank(body.loginId()) || blank(body.email())) {
             return error(HttpStatus.BAD_REQUEST, "아이디와 가입한 이메일을 입력하세요.");
+        }
+        String emailError = MemberFormat.emailError(body.email().trim());
+        if (emailError != null) {
+            return error(HttpStatus.BAD_REQUEST, emailError);
         }
         if (!ipLimiter.tryAcquireRecovery(request.getRemoteAddr())) {
             return error(HttpStatus.TOO_MANY_REQUESTS, ClientIpLimiter.recoveryBlockedMessage());
@@ -82,13 +91,23 @@ public class AccountRecoveryApiController {
     /** 새 비밀번호 저장 */
     @PostMapping("/password-reset/confirm")
     public ResponseEntity<Map<String, String>> confirm(@RequestBody ResetConfirmRequest body) {
-        if (body.password() == null || !body.password().equals(body.passwordConfirm())) {
+        // 빠진 값부터 알린다 (빈 본문에 "서로 다릅니다"라고 하지 않게)
+        if (blank(body.token())) {
+            return error(HttpStatus.BAD_REQUEST, "재설정 링크 정보가 없어요. 메일의 링크를 다시 눌러 주세요.");
+        }
+        if (body.password() == null || body.password().isEmpty()) {
+            return error(HttpStatus.BAD_REQUEST, "새 비밀번호를 입력하세요.");
+        }
+        if (body.passwordConfirm() == null || body.passwordConfirm().isEmpty()) {
+            return error(HttpStatus.BAD_REQUEST, "새 비밀번호 확인을 입력하세요.");
+        }
+        if (!body.password().equals(body.passwordConfirm())) {
             return error(HttpStatus.BAD_REQUEST, "비밀번호가 서로 다릅니다.");
         }
         ResetResult result = recoveryService.resetPassword(body.token(), body.password());
         return switch (result) {
             case DONE -> ok(Map.of("result", result.name(), "message", "비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요."));
-            case WEAK_PASSWORD -> error(HttpStatus.BAD_REQUEST, PasswordRule.MESSAGE);
+            case WEAK_PASSWORD -> error(HttpStatus.BAD_REQUEST, PasswordRule.messageFor(body.password()));
             case EXPIRED -> error(HttpStatus.GONE, "링크 유효 시간이 지났어요. 재설정 메일을 다시 받아 주세요.");
             case INVALID -> error(HttpStatus.GONE, "이미 사용했거나 쓸 수 없는 링크예요. 재설정 메일을 다시 받아 주세요.");
         };

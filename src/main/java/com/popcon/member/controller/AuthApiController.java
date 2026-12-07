@@ -18,8 +18,10 @@ import org.springframework.security.oauth2.client.authentication.OAuth2Authentic
 import com.popcon.member.service.EmailVerificationService;
 import com.popcon.member.service.EmailVerificationService.ResendResult;
 import com.popcon.member.service.EmailVerificationService.VerifyResult;
+import com.popcon.member.service.MemberFormat;
 import com.popcon.member.service.MemberService;
 import com.popcon.member.service.PartnerRequestService;
+import com.popcon.member.service.PasswordRule;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -49,7 +51,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
-import java.time.Period;
+import java.util.Locale;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,9 +75,6 @@ public class AuthApiController {
     private final SocialLoginService socialLoginService;
     private final SocialLoginSession socialSession;
     private final ClientIpLimiter ipLimiter;
-
-    /** "만 14세 이상 이용 동의" 약관과 맞춘 가입 가능 나이 */
-    private static final int MIN_SIGNUP_AGE = 14;
 
     public AuthApiController(AuthenticationConfiguration authenticationConfiguration,
                              MemberService memberService,
@@ -222,15 +221,16 @@ public class AuthApiController {
                     UsernamePasswordAuthenticationToken.unauthenticated(loginId, body.password()));
         } catch (LockedException e) {
             ipLimiter.recordLoginFailure(clientIp);
-            return error(HttpStatus.UNAUTHORIZED, "로그인 " + Policy.LOGIN_MAX_FAIL + "회 실패로 "
-                    + Policy.LOGIN_LOCK_MINUTES + "분간 잠겼습니다. 잠시 후 다시 시도하세요.");
+            return error(HttpStatus.UNAUTHORIZED, MemberService.LOCKED_MESSAGE);
         } catch (DisabledException e) {
             ipLimiter.recordLoginFailure(clientIp);
             return error(HttpStatus.UNAUTHORIZED, "탈퇴했거나 사용할 수 없는 계정입니다.");
         } catch (BadCredentialsException e) {
-            memberService.recordLoginFailure(loginId);
+            boolean lockedNow = memberService.recordLoginFailure(loginId);
             ipLimiter.recordLoginFailure(clientIp);
-            return error(HttpStatus.UNAUTHORIZED, "아이디 또는 비밀번호가 맞지 않습니다.");
+            // 이번 실패로 잠겼으면 그 자리에서 알린다 (다음 시도에서야 알게 되지 않게)
+            return error(HttpStatus.UNAUTHORIZED,
+                    lockedNow ? MemberService.LOCKED_MESSAGE : "아이디 또는 비밀번호가 맞지 않습니다.");
         } catch (AuthenticationException e) {
             ipLimiter.recordLoginFailure(clientIp);
             return error(HttpStatus.UNAUTHORIZED, "아이디 또는 비밀번호가 맞지 않습니다.");
@@ -260,12 +260,9 @@ public class AuthApiController {
             fieldErrors.putIfAbsent(fe.getField(), fe.getDefaultMessage());
         }
         if (!fieldErrors.containsKey("password") && !isStrongPassword(form.getPassword())) {
-            fieldErrors.put("password", "비밀번호는 8자 이상, 영문·숫자·특수문자 중 2종 이상이어야 합니다.");
+            fieldErrors.put("password", PasswordRule.messageFor(form.getPassword()));
         }
-        if (form.getBirthDate() != null && !fieldErrors.containsKey("birthDate")
-                && Period.between(form.getBirthDate(), LocalDate.now(Policy.ZONE)).getYears() < MIN_SIGNUP_AGE) {
-            fieldErrors.put("birthDate", "만 " + MIN_SIGNUP_AGE + "세 이상만 가입할 수 있습니다.");
-        }
+        putBirthDateError(fieldErrors, form.getBirthDate());
         if (form.isOrganizer() && form.getOrganizer() == null) {
             fieldErrors.put("organizer", "행사 주최사 신청 정보를 입력하세요.");
         }
@@ -377,10 +374,7 @@ public class AuthApiController {
         for (FieldError fe : binding.getFieldErrors()) {
             fieldErrors.putIfAbsent(fe.getField(), fe.getDefaultMessage());
         }
-        if (form.getBirthDate() != null && !fieldErrors.containsKey("birthDate")
-                && Period.between(form.getBirthDate(), LocalDate.now(Policy.ZONE)).getYears() < MIN_SIGNUP_AGE) {
-            fieldErrors.put("birthDate", "만 " + MIN_SIGNUP_AGE + "세 이상만 가입할 수 있습니다.");
-        }
+        putBirthDateError(fieldErrors, form.getBirthDate());
         if (!fieldErrors.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("message", "입력값을 확인해 주세요.", "fieldErrors", fieldErrors));
         }
@@ -395,14 +389,35 @@ public class AuthApiController {
         }
     }
 
+    /** [M-01] 아이디 중복확인. 가입 규칙에 맞지 않는 값은 "사용 가능"이라고 하지 않고 400으로 이유를 알린다 */
     @GetMapping("/check-login-id")
-    public Map<String, Boolean> checkLoginId(@RequestParam("loginId") String loginId) {
-        return Map.of("available", !memberService.isLoginIdTaken(loginId.trim()));
+    public ResponseEntity<?> checkLoginId(@RequestParam(value = "loginId", required = false) String loginId) {
+        String value = loginId == null ? "" : loginId.trim();
+        String formatError = MemberFormat.loginIdError(value);
+        if (formatError != null) {
+            return error(HttpStatus.BAD_REQUEST, formatError);
+        }
+        return ResponseEntity.ok(Map.of("available", !memberService.isLoginIdTaken(value)));
     }
 
+    /** [M-01] 이메일 중복확인. 형식·길이 규칙은 가입과 같다 */
     @GetMapping("/check-email")
-    public Map<String, Boolean> checkEmail(@RequestParam("email") String email) {
-        return Map.of("available", !memberService.isEmailTaken(email.trim().toLowerCase()));
+    public ResponseEntity<?> checkEmail(@RequestParam(value = "email", required = false) String email) {
+        String value = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+        String formatError = MemberFormat.emailError(value);
+        if (formatError != null) {
+            return error(HttpStatus.BAD_REQUEST, formatError);
+        }
+        return ResponseEntity.ok(Map.of("available", !memberService.isEmailTaken(value)));
+    }
+
+    /** [M-01][M-09] 생년월일 하한(MemberFormat.MIN_BIRTH_DATE)·만 14세. 이미 다른 오류가 있으면 그대로 둔다 */
+    private static void putBirthDateError(Map<String, String> fieldErrors, LocalDate birthDate) {
+        if (fieldErrors.containsKey("birthDate")) return;
+        String message = MemberFormat.birthDateError(birthDate, LocalDate.now(Policy.ZONE));
+        if (message != null) {
+            fieldErrors.put("birthDate", message);
+        }
     }
 
     /**
@@ -451,7 +466,7 @@ public class AuthApiController {
 
     /** M-01 비밀번호 규칙: 8자 이상, 영문·숫자·특수문자 중 2종 이상 (기능설계서 5-1). 재설정·변경과 같은 규칙 */
     static boolean isStrongPassword(String password) {
-        return com.popcon.member.service.PasswordRule.isStrong(password);
+        return PasswordRule.isStrong(password);
     }
 
     private static ResponseEntity<Map<String, String>> error(HttpStatus status, String message) {

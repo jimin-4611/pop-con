@@ -20,10 +20,12 @@ import {
   ExternalLink,
   Menu,
   UserCog,
-  HandCoins
+  HandCoins,
+  BedDouble
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
 import { HEADER_ICON_BUTTON, NotificationBell } from './NotificationBell';
+import { FEATURES } from '../featureFlags';
 
 export type MainNavTab = 'explore' | 'calendar' | 'map' | 'ticketing' | 'general-booking' | 'event-registration' | 'gatherings' | 'ticketbook' | 'taste' | 'waitlist' | 'wishlist' | 'search' | 'aisearch' | 'admin' | 'partner' | 'my-tickets' | 'checkin'
   // [M-05] 내 정보
@@ -51,6 +53,8 @@ interface NavbarProps {
   onSelectEventById: (id: number) => void;
   /** [R-02] 내 관심사 설정 창 */
   onOpenPreferences?: () => void;
+  /** [N-01] 알림 링크 중 상세 화면(티켓팅 회차·펀딩)으로 가는 링크를 열었으면 true */
+  onOpenLink?: (params: URLSearchParams) => boolean;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -66,6 +70,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenTicketPocket,
   onSelectEventById,
   onOpenPreferences,
+  onOpenLink,
 }) => {
   const [isMegaMenuOpen, setIsMegaMenuOpen] = useState(false);
   const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -127,13 +132,15 @@ export const Navbar: React.FC<NavbarProps> = ({
           
           {/* Left: Brand Logo & Interactive Top Navigation (글자 줄바꿈 방지: whitespace-nowrap) */}
           <div className="flex items-center gap-4 sm:gap-7 xl:gap-8 min-w-0 flex-shrink-0">
-            <div 
+            <button
+              type="button"
               onClick={() => handleNavigate('explore')}
               className="cursor-pointer flex-shrink-0 group flex items-center"
               title="팝콘 홈으로 이동"
+              aria-label="팝콘 홈으로 이동"
             >
               <PopcornLogo size="md" />
-            </div>
+            </button>
 
             {/* Top Primary Navigation Links with Expand Trigger on Hover (항상 한 줄 고정) */}
             <nav 
@@ -192,6 +199,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button type="button"
               onClick={() => setIsMegaMenuOpen((open) => !open)}
               aria-expanded={isMegaMenuOpen}
+              aria-haspopup="true"
               className="hidden md:inline-flex xl:hidden cursor-pointer items-center gap-1 rounded-xl px-2 py-2 text-xs font-bold">
               전체 서비스 <ChevronDown className="size-3.5" />
             </button>
@@ -228,9 +236,14 @@ export const Navbar: React.FC<NavbarProps> = ({
             <NotificationBell
               signedIn={Boolean(currentUser)}
               onLogin={() => onOpenAuth('login')}
-              onNavigateTab={(tab) => {
-                const target = NOTIFICATION_TABS.find((t) => t === tab);
-                if (target) handleNavigate(target);
+              onNavigateLink={(params) => {
+                if (onOpenLink?.(params)) return true;
+                // 탭 말고 다른 값이 든 링크는 페이지를 새로 열어 App이 주소 전체를 읽게 한다
+                if ([...params.keys()].some((key) => key !== 'tab')) return false;
+                const target = NOTIFICATION_TABS.find((t) => t === params.get('tab'));
+                if (!target) return false;
+                handleNavigate(target);
+                return true;
               }}
             />
 
@@ -239,8 +252,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={onOpenTicketPocket}
               className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
               title="모바일 QR 티켓 지갑 열기"
+              aria-label="내 티켓"
             >
-              <Ticket className="w-3.5 h-3.5 text-amber-300" />
+              <Ticket className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
               <span className="hidden lg:inline">내 티켓</span>
             </button>
 
@@ -257,7 +271,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             ) : (
               <div ref={userMenuRef} className="relative flex-shrink-0">
                 <button
+                  type="button"
                   onClick={() => setUserMenuOpen(!userMenuOpen)}
+                  aria-haspopup="menu"
+                  aria-expanded={userMenuOpen}
+                  aria-label={`${currentUser.name} 님 메뉴`}
                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-300 text-stone-800 text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
                 >
                   <div className="w-5 h-5 rounded-full bg-amber-400 text-stone-900 flex items-center justify-center font-black text-[11px]">
@@ -305,6 +323,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <Heart className="w-3.5 h-3.5 text-rose-500" />
                         <span>찜목록 ({wishlistCount})</span>
                       </button>
+                      {/* [L-04][L-05] 내 추첨 응모 · 당첨 결제 ([W] 취소표 대기가 열리면 함께) */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleNavigate('waitlist');
+                          setUserMenuOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-stone-100 flex items-center gap-2 font-bold text-stone-700 cursor-pointer"
+                      >
+                        <Clock className="w-3.5 h-3.5 text-purple-600" />
+                        <span>{FEATURES.waitlist ? '취소표 대기 · 추첨 응모' : '내 추첨 응모'}</span>
+                      </button>
                       {onOpenPreferences && (
                         <button
                           type="button"
@@ -329,6 +359,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                       >
                         <HandCoins className="w-3.5 h-3.5 text-amber-600" />
                         <span>내 펀딩 후원</span>
+                      </button>
+                      {/* [B-04][E-04] 내 숙소 예약 · 찜한 상품 */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleNavigate('my-stays');
+                          setUserMenuOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-stone-100 flex items-center gap-2 font-bold text-stone-700 cursor-pointer"
+                      >
+                        <BedDouble className="w-3.5 h-3.5 text-sky-600" />
+                        <span>내 숙소 예약 · 찜한 상품</span>
                       </button>
                     </div>
                     <div className="pt-1 border-t border-stone-100">
@@ -615,6 +657,29 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </span>
                     <span className={`text-[11px] ${activeTab === 'my' ? 'text-stone-300' : 'text-stone-500'}`}>
                       정보 수정 · 비밀번호 · 소셜 연결 · 탈퇴
+                    </span>
+                  </button>
+                </li>
+                )}
+                {/* [B-04][E-04] 내 숙소 예약 · 찜한 상품 */}
+                {currentUser && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('my-stays')}
+                    aria-current={activeTab === 'my-stays' ? 'page' : undefined}
+                    className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
+                      activeTab === 'my-stays'
+                        ? 'bg-stone-900 text-white font-bold'
+                        : 'hover:bg-stone-100 text-stone-800'
+                    }`}
+                  >
+                    <span className="font-bold flex items-center justify-between">
+                      내 숙소 예약 · 찜한 상품
+                      <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                    </span>
+                    <span className={`text-[11px] ${activeTab === 'my-stays' ? 'text-stone-300' : 'text-stone-500'}`}>
+                      숙소 예약 내역 · 관련 상품 찜
                     </span>
                   </button>
                 </li>

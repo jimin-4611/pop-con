@@ -1,9 +1,11 @@
 package com.popcon.member.service;
 
 import com.popcon.common.constant.Policy;
+import com.popcon.member.domain.EmailVerification;
 import com.popcon.member.domain.Member;
 import com.popcon.member.domain.MemberSocial;
 import com.popcon.member.dto.SocialProfileForm;
+import com.popcon.member.mapper.EmailVerificationMapper;
 import com.popcon.member.mapper.MemberMapper;
 import com.popcon.member.mapper.MemberSocialMapper;
 import com.popcon.member.security.SocialProfile;
@@ -39,13 +41,16 @@ public class SocialLoginService {
 
     private final MemberMapper memberMapper;
     private final MemberSocialMapper socialMapper;
+    private final EmailVerificationMapper verificationMapper;
     private final EmailVerificationService emailVerificationService;
     private final SecureRandom random = new SecureRandom();
 
     public SocialLoginService(MemberMapper memberMapper, MemberSocialMapper socialMapper,
+                              EmailVerificationMapper verificationMapper,
                               EmailVerificationService emailVerificationService) {
         this.memberMapper = memberMapper;
         this.socialMapper = socialMapper;
+        this.verificationMapper = verificationMapper;
         this.emailVerificationService = emailVerificationService;
     }
 
@@ -136,7 +141,7 @@ public class SocialLoginService {
      * [M-09] 소셜 가입 회원의 추가 정보(이름·닉네임·이메일·휴대폰·생년월일·성별·약관)를 저장한다.
      * 소셜 서비스가 인증한 이메일이 있으면 그대로 두고, 아니면 입력한 이메일로 인증 메일을 보낸다 (M-10).
      *
-     * @throws SocialLoginException 대상이 아닌 경우
+     * @throws SocialLoginException 대상이 아니거나 이용이 제한된(ACTIVE가 아닌) 경우
      * @throws MemberService.DuplicateMemberException 이메일이 이미 쓰이는 경우
      */
     @Transactional
@@ -144,6 +149,10 @@ public class SocialLoginService {
         Member member = memberMapper.findById(memberId);
         if (!isProfileRequired(member)) {
             throw new SocialLoginException("추가 정보를 입력할 대상이 아닙니다.");
+        }
+        // 정지 회원은 인터셉터가 먼저 막지만 서비스에서도 다시 본다 (AGENTS.md 7장)
+        if (!"ACTIVE".equals(member.getStatus())) {
+            throw new SocialLoginException("이용이 제한된 계정은 정보를 바꿀 수 없어요.");
         }
         boolean keepEmail = member.isEmailVerified() && member.getEmail() != null;
         if (!keepEmail) {
@@ -169,6 +178,9 @@ public class SocialLoginService {
             throw new MemberService.DuplicateMemberException("이미 가입된 이메일입니다.", e);
         }
         if (!member.isEmailVerified()) {
+            // 이전 주소로 보낸 링크가 남아 있으면 그 링크로 새 주소까지 인증된다 (verifySignup은 받는 주소를 보지 않는다)
+            verificationMapper.expireUnused(memberId, EmailVerification.SIGNUP,
+                    LocalDateTime.now(Policy.ZONE).withNano(0));
             emailVerificationService.issueSignupVerification(member);
         }
         return memberMapper.findById(memberId);

@@ -6,6 +6,8 @@ import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.ApplicationEventPublisherAware;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -27,7 +29,7 @@ import java.util.function.LongSupplier;
  * </ul>
  */
 @Component
-public class SessionEpochService {
+public class SessionEpochService implements ApplicationEventPublisherAware {
 
     /** 세션에 찍는 로그인(또는 본인 확인) 시각. epoch millis (Long) */
     public static final String SESSION_ATTRIBUTE = "popcon.session.verifiedAt";
@@ -39,6 +41,8 @@ public class SessionEpochService {
     private final LongSupplier clock;
     private final ConcurrentHashMap<Long, Cached> cache = new ConcurrentHashMap<>();
     private volatile long lastWarnedAt;
+    /** 세션을 끊었다고 알릴 곳 (알림 SSE 닫기). 스프링 밖에서 만든 객체(테스트)는 없다 */
+    private ApplicationEventPublisher events;
 
     private record Cached(long epoch, long loadedAt) {
     }
@@ -51,6 +55,11 @@ public class SessionEpochService {
     SessionEpochService(StringRedisTemplate redis, LongSupplier clock) {
         this.redis = redis;
         this.clock = clock;
+    }
+
+    @Override
+    public void setApplicationEventPublisher(ApplicationEventPublisher events) {
+        this.events = events;
     }
 
     static String key(long memberId) {
@@ -152,6 +161,15 @@ public class SessionEpochService {
             redis.opsForValue().set(key(memberId), Long.toString(epoch), TTL);
         } catch (RuntimeException e) {
             warn("적지", e);
+        }
+        // 요청마다 검사하는 필터로는 이미 열린 SSE 연결을 끊을 수 없어 이벤트로 알린다 (이 서버의 연결만)
+        // TODO(확인 필요): 서버가 여러 대면 다른 서버에 붙은 SSE는 연결 유효 시간이 끝날 때까지 남는다
+        if (events != null) {
+            try {
+                events.publishEvent(new MemberSessionsRevokedEvent(memberId));
+            } catch (RuntimeException e) {
+                log.warn("[M] 세션 무효화 이벤트를 처리하지 못했습니다 memberId={}: {}", memberId, e.toString());
+            }
         }
     }
 

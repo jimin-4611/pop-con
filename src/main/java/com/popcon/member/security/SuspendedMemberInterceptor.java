@@ -18,9 +18,9 @@ import java.util.Set;
  * [A-02] 정지(SUSPENDED) 계정 제한 (AGENTS.md 7장: 로그인은 되지만 기존 예매 조회·티켓 표시·취소만 가능).
  * <ul>
  *   <li>조회(GET·HEAD·OPTIONS)는 모두 둔다: 내 예매 조회(GET /api/my/**), 티켓 QR 표시, 행사 둘러보기</li>
- *   <li>상태를 바꾸는 요청은 {@link #ALLOWED_WRITES}만 통과: 로그인·로그아웃·인증(/api/auth/**),
- *       예매 취소(POST /api/my/reservations/{id}/cancel, T-10)</li>
- *   <li>나머지(새 예매·양도·찜·내 정보 수정·탈퇴 등)는 403</li>
+ *   <li>상태를 바꾸는 요청은 {@link #ALLOWED_WRITES}만 통과: 로그인·로그아웃, 이메일 인증, 아이디 찾기·비밀번호 재설정,
+ *       그리고 이미 가진 예매·대기·응모의 취소·포기</li>
+ *   <li>나머지(새 예매·양도·찜·내 정보 수정·소셜 추가 정보 입력·탈퇴 등)는 403</li>
  * </ul>
  * 세션의 상태는 로그인 시점 값이라 DB로 다시 본다.
  * TODO(확인 필요): 진행 중인 양도 철회·거절(POST /api/my/transfers/{id}/cancel, decline)도 정지 회원에게 열어 줄지.
@@ -31,10 +31,37 @@ public class SuspendedMemberInterceptor implements HandlerInterceptor {
 
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS");
 
-    /** 정지 회원도 할 수 있는 쓰기 요청 (메서드, 경로 패턴) */
+    /**
+     * 정지 회원도 할 수 있는 쓰기 요청 (메서드, 경로 패턴).
+     * /api/auth/**를 통째로 열면 POST /api/auth/social/profile(이름·이메일·휴대폰 변경)까지 열려서 하나씩 적는다.
+     */
     static final List<Rule> ALLOWED_WRITES = List.of(
-            new Rule(null, "/api/auth/**"),
-            new Rule("POST", "/api/my/reservations/{reservationId}/cancel"));
+            // [M-02] 로그인·로그아웃 (로그아웃은 보통 보안 필터가 먼저 처리해 여기까지 오지 않는다)
+            new Rule("POST", "/api/auth/login"),
+            new Rule("POST", "/api/auth/logout"),
+            // [M-09] 소셜 로그인 확인 (예/아니오)
+            new Rule("POST", "/api/auth/social/pending/confirm"),
+            new Rule("POST", "/api/auth/social/pending/cancel"),
+            // [M-01] 가입: 이 계정이 아니라 새 계정을 만드는 요청이다
+            new Rule("POST", "/api/auth/signup"),
+            // [M-10] 이메일 인증
+            new Rule("POST", "/api/auth/verify-email"),
+            new Rule("POST", "/api/auth/verify-email/resend"),
+            // [M-03] 아이디 찾기·비밀번호 재설정
+            new Rule("POST", "/api/auth/find-id"),
+            new Rule("POST", "/api/auth/password-reset"),
+            new Rule("POST", "/api/auth/password-reset/check"),
+            new Rule("POST", "/api/auth/password-reset/confirm"),
+            // [T-10] 예매 취소
+            new Rule("POST", "/api/my/reservations/{reservationId}/cancel"),
+            // [P] 입장권 구매 취소
+            new Rule("POST", "/api/my/entry-purchases/{holdId}/cancel"),
+            // [W] 대기 취소·구매권 포기. 막으면 구매권이 그대로 만료돼 만료 제재 횟수가 쌓인다
+            new Rule("POST", "/api/my/waitlists/{waitlistId}/cancel"),
+            new Rule("POST", "/api/my/waitlists/{waitlistId}/decline"),
+            // [L] 응모 취소·당첨 포기. 막으면 당첨 좌석이 결제 기한(24시간) 동안 묶인다
+            new Rule("POST", "/api/my/lottery-entries/{entryId}/cancel"),
+            new Rule("POST", "/api/my/lottery-entries/{entryId}/forfeit"));
 
     record Rule(String method, String pattern) {
         boolean matches(String requestMethod, String path) {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, History, RefreshCw, Search, X } from 'lucide-react';
 import { ApiError } from '../api/http';
 import { formatPhone } from '../utils/phone';
@@ -90,7 +90,7 @@ function StatusBadge({ status }: { status: MemberStatus }) {
         ? 'bg-amber-100 text-amber-900 border-amber-400'
         : 'bg-stone-100 text-stone-500 border-stone-300';
   const label = status === 'ACTIVE' ? '정상' : status === 'SUSPENDED' ? '정지' : '탈퇴';
-  return <span className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold border ${style}`}>{label}</span>;
+  return <span className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap ${style}`}>{label}</span>;
 }
 
 function Pager<T>({ page, onMove }: { page: Page<T>; onMove: (next: number) => void }) {
@@ -149,44 +149,56 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ view, onToas
   const [historyMember, setHistoryMember] = useState<AdminMemberRow | null>(null);
   const [history, setHistory] = useState<SuspensionHistoryRow[] | null>(null);
 
-  const loadMembers = useCallback(async () => {
+  // 필터를 빨리 바꾸면 늦게 온 이전 응답이 지금 목록을 덮지 않게 마지막 요청의 응답만 반영한다
+  const memberRequestNo = useRef(0);
+  const partnerRequestNo = useRef(0);
+
+  const loadMembers = useCallback(async (signal?: AbortSignal) => {
+    const requestNo = ++memberRequestNo.current;
     try {
-      setMembers(
-        await fetchAdminMembers({
-          status: memberFilter === 'ALL' || memberFilter === 'ROLE_PARTNER' ? undefined : memberFilter,
-          role: memberFilter === 'ROLE_PARTNER' ? 'ROLE_PARTNER' : undefined,
-          keyword,
-          page: memberPageNo,
-          size: PAGE_SIZE,
-        }),
-      );
+      const page = await fetchAdminMembers({
+        status: memberFilter === 'ALL' || memberFilter === 'ROLE_PARTNER' ? undefined : memberFilter,
+        role: memberFilter === 'ROLE_PARTNER' ? 'ROLE_PARTNER' : undefined,
+        keyword,
+        page: memberPageNo,
+        size: PAGE_SIZE,
+      }, signal);
+      if (requestNo !== memberRequestNo.current) return;
+      setMembers(page);
       setLoadError(null);
     } catch (error) {
+      if (signal?.aborted || requestNo !== memberRequestNo.current) return;
       setLoadError(errorMessage(error));
     }
   }, [memberFilter, keyword, memberPageNo]);
 
-  const loadRequests = useCallback(async () => {
+  const loadRequests = useCallback(async (signal?: AbortSignal) => {
+    const requestNo = ++partnerRequestNo.current;
     try {
-      setRequests(
-        await fetchPartnerRequests({
-          status: requestFilter === 'ALL' ? undefined : requestFilter,
-          page: requestPageNo,
-          size: PAGE_SIZE,
-        }),
-      );
+      const page = await fetchPartnerRequests({
+        status: requestFilter === 'ALL' ? undefined : requestFilter,
+        page: requestPageNo,
+        size: PAGE_SIZE,
+      }, signal);
+      if (requestNo !== partnerRequestNo.current) return;
+      setRequests(page);
       setLoadError(null);
     } catch (error) {
+      if (signal?.aborted || requestNo !== partnerRequestNo.current) return;
       setLoadError(errorMessage(error));
     }
   }, [requestFilter, requestPageNo]);
 
   useEffect(() => {
-    void loadMembers();
+    const controller = new AbortController();
+    void loadMembers(controller.signal);
+    return () => controller.abort();
   }, [loadMembers]);
 
   useEffect(() => {
-    void loadRequests();
+    const controller = new AbortController();
+    void loadRequests(controller.signal);
+    return () => controller.abort();
   }, [loadRequests]);
 
   const openReason = (action: ReasonAction) => {
@@ -302,12 +314,13 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ view, onToas
 
           <div className="border-2 border-stone-900 rounded-2xl overflow-hidden bg-white">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              {/* 좁은 화면에서는 칸을 줄여 글자가 끊기지 않게, 표 전체를 옆으로 넘긴다 */}
+              <table className="w-full min-w-[760px] text-left text-xs">
                 <thead className="bg-stone-900 text-white font-bold text-[11px]">
                   <tr>
                     <th className="px-3 py-2">회원</th>
                     <th className="px-3 py-2">이메일</th>
-                    <th className="px-3 py-2">상태</th>
+                    <th className="px-3 py-2 whitespace-nowrap">상태</th>
                     <th className="px-3 py-2">권한</th>
                     <th className="px-3 py-2">가입 / 최근 로그인</th>
                     <th className="px-3 py-2 text-center">조치</th>
@@ -322,20 +335,26 @@ export const AdminMemberPanel: React.FC<AdminMemberPanelProps> = ({ view, onToas
                     </tr>
                   )}
                   {members?.content.map((m) => (
-                    <tr key={m.memberId} className={m.status === 'SUSPENDED' ? 'bg-amber-50/40' : ''}>
+                    <tr
+                      key={m.memberId}
+                      className={m.status === 'SUSPENDED' ? 'bg-amber-50/40' : m.status === 'WITHDRAWN' ? 'bg-stone-50' : ''}
+                    >
                       <td className="px-3 py-2">
                         <div className="font-bold text-stone-900">
                           {m.name ?? '-'} <span className="font-normal text-stone-500">({m.nickname})</span>
                         </div>
+                        {/* 탈퇴하면 아이디·이메일을 지운다(NULL). 아이디가 없다고 소셜 계정으로 보이지 않게 탈퇴를 먼저 본다 */}
                         <div className="text-[10px] text-stone-400 font-mono mt-0.5">
-                          #{m.memberId} · {m.loginId ?? '소셜 계정'}
+                          #{m.memberId} · {m.status === 'WITHDRAWN' ? '탈퇴 회원' : (m.loginId ?? '소셜 계정')}
                         </div>
                       </td>
                       <td className="px-3 py-2">
                         <div className="font-mono text-[11px] text-stone-700">{m.email ?? '-'}</div>
-                        {!m.emailVerified && <div className="text-[10px] text-orange-700 font-bold">이메일 미인증</div>}
+                        {m.status !== 'WITHDRAWN' && !m.emailVerified && (
+                          <div className="text-[10px] text-orange-700 font-bold">이메일 미인증</div>
+                        )}
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2 whitespace-nowrap">
                         <StatusBadge status={m.status} />
                       </td>
                       <td className="px-3 py-2">

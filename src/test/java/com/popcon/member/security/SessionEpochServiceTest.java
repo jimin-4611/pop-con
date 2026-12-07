@@ -4,6 +4,7 @@ import com.popcon.common.constant.Policy;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -159,5 +160,16 @@ class SessionEpochServiceTest {
         service.revokeAfterCommit(MEMBER);
 
         verify(values).set(KEY, Long.toString(now.get()), Duration.ofMinutes(Policy.SESSION_EPOCH_TTL_MINUTES));
+    }
+
+    @Test
+    void 세션을_끊으면_열린_실시간_연결도_닫도록_알린다() {
+        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+        service.setApplicationEventPublisher(events);
+
+        service.revoke(MEMBER);
+        service.revokeKeepingCurrent(MEMBER, new MockHttpSession());
+
+        verify(events, times(2)).publishEvent(new MemberSessionsRevokedEvent(MEMBER));
     }
 }

@@ -1,18 +1,22 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, KeyRound, Link2, Loader2, Mail, ShieldAlert, Unlink, UserRound } from 'lucide-react';
+import { AlertCircle, Briefcase, CheckCircle2, KeyRound, Link2, Loader2, Mail, ShieldAlert, Unlink, UserRound } from 'lucide-react';
 import { ApiError } from '../api/http';
 import { fetchSocialProviders, resendVerification, type SocialProvider } from '../api/auth';
 import {
-  changeMyEmail, changeMyPassword, fetchMyProfile, SOCIAL_LABEL, startSocialLink, unlinkSocial, updateMyProfile,
-  withdrawMe, type LinkedSocial, type MyProfile,
+  applyPartner, changeMyEmail, changeMyPassword, fetchMyPartnerStatus, fetchMyProfile, PARTNER_TYPE_LABEL,
+  SOCIAL_LABEL, startSocialLink, unlinkSocial, updateMyProfile, withdrawMe, type LinkedSocial, type MyPartnerStatus,
+  type MyProfile, type PartnerType,
 } from '../api/account';
 import { formatPhone, phoneDigits } from '../utils/phone';
+import { emailError } from '../utils/memberFormat';
 import { isStrongPassword } from './AccountRecovery';
 import type { CurrentUser } from '../types';
+import type { SocialLinkResult } from '../utils/socialResult';
 
 /**
  * [M-05] 내 정보 (화면 05 /my/profile): 닉네임·휴대폰·이메일 변경, 비밀번호 변경, 탈퇴.
  * [M-09] 소셜 계정 연결·해제. 연결은 소셜 동의 화면에 다녀오며, 로그인 상태는 바뀌지 않는다.
+ * [M-08] 관계자 신청: 가입한 뒤에도 행사 주최·숙소·판매처 중 없는 유형을 신청하고, 심사 결과(반려 사유)를 본다.
  * 정지 계정은 보기만 된다 (AGENTS.md 7장).
  */
 
@@ -26,22 +30,20 @@ const fieldErrorsOf = (e: unknown): FieldErrors => {
   return {};
 };
 
-/** 소셜 연결에서 돌아온 결과 (?socialLinked= / ?socialLinkError=). 앱이 곧 주소를 바꾸므로 처음에 읽어 둔다 */
-const INITIAL_LINK_RESULT: { ok: boolean; text: string } | null = (() => {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const linked = params.get('socialLinked');
-    const failed = params.get('socialLinkError');
-    if (linked) {
-      const label = SOCIAL_LABEL[linked as LinkedSocial['provider']] ?? linked;
-      return { ok: true, text: `${label} 계정을 연결했어요. 이제 ${label} 로그인으로도 들어올 수 있어요.` };
-    }
-    if (failed) return { ok: false, text: failed };
-  } catch {
-    // 주소를 못 읽으면 안내 없이 연다
-  }
-  return null;
-})();
+/** 서버 오류를 보여 준다. 칸 오류가 있으면 그 칸 아래에만 보여 주고(같은 문구를 두 번 띄우지 않게), 없으면 아래 안내로 */
+const showError = (
+  err: unknown,
+  setErrors: (errors: FieldErrors) => void,
+  setResult: (result: { ok: boolean; text: string }) => void,
+) => {
+  const fieldErrors = fieldErrorsOf(err);
+  setErrors(fieldErrors);
+  if (Object.keys(fieldErrors).length === 0) setResult({ ok: false, text: errorText(err) });
+};
+
+/** 휴대폰 번호 규칙 (가입·서버와 같다) */
+const PHONE_RULE = /^01[016789]\d{7,8}$/;
+const PHONE_MESSAGE = '휴대폰 번호를 정확히 입력하세요. (예: 010-1234-5678)';
 
 const PROVIDERS: SocialProvider[] = ['kakao', 'naver', 'google'];
 const WITHDRAW_CONFIRM_TEXT = '탈퇴합니다';
@@ -75,16 +77,23 @@ const ReadOnly: React.FC<{ label: string; value: string }> = ({ label, value }) 
   </div>
 );
 
-export function MyInfoPage({ user, onProfileChanged, onWithdrawn }: {
+export function MyInfoPage({ user, onProfileChanged, onWithdrawn, initialLinkResult = null, onLinkResultShown }: {
   user: CurrentUser;
   /** 닉네임·이메일이 바뀌면 헤더의 로그인 정보도 다시 읽는다 */
   onProfileChanged: () => void;
   onWithdrawn: (message: string) => void;
+  /** 소셜 연결에서 돌아온 결과. 주소는 App이 곧 바꾸므로 App이 처음에 읽어 넘긴다 */
+  initialLinkResult?: SocialLinkResult | null;
+  /** 연결 결과를 받아 보여 줬을 때 (App이 지워 다른 화면에 다녀와도 다시 뜨지 않게) */
+  onLinkResultShown?: () => void;
 }) {
   const [profile, setProfile] = useState<MyProfile | null>(null);
   const [loadError, setLoadError] = useState('');
   const [providers, setProviders] = useState<SocialProvider[]>([]);
-  const [linkResult, setLinkResult] = useState(INITIAL_LINK_RESULT);
+  const [linkResult, setLinkResult] = useState(initialLinkResult);
+  useEffect(() => {
+    if (initialLinkResult) onLinkResultShown?.();
+  }, [initialLinkResult, onLinkResultShown]);
 
   const load = useCallback((signal?: AbortSignal) => {
     fetchMyProfile(signal)
@@ -142,6 +151,7 @@ export function MyInfoPage({ user, onProfileChanged, onWithdrawn }: {
       <EmailSection profile={profile} locked={locked} onSaved={changed} />
       {profile.hasPassword && <PasswordSection locked={locked} />}
       <SocialSection profile={profile} providers={providers} locked={locked} onChanged={setProfile} />
+      {profile.role !== 'ROLE_ADMIN' && <PartnerRequestSection memberId={user.memberId} onApplied={onProfileChanged} />}
       <WithdrawSection profile={profile} locked={locked} onWithdrawn={onWithdrawn} />
     </article>
   );
@@ -159,8 +169,12 @@ function BasicInfoSection({ profile, locked, onSaved }: { profile: MyProfile; lo
     e.preventDefault();
     setErrors({});
     setResult(null);
-    if (!nickname.trim()) {
-      setErrors({ nickname: '닉네임을 입력하세요.' });
+    const errs: FieldErrors = {};
+    if (!nickname.trim()) errs.nickname = '닉네임을 입력하세요.';
+    // 서버(MyInfoService)와 같은 규칙. 비워 두면 지금 번호를 그대로 둔다
+    if (phone && !PHONE_RULE.test(phoneDigits(phone))) errs.phone = PHONE_MESSAGE;
+    if (Object.keys(errs).length > 0) {
+      setErrors(errs);
       return;
     }
     setSaving(true);
@@ -173,8 +187,7 @@ function BasicInfoSection({ profile, locked, onSaved }: { profile: MyProfile; lo
       onSaved(next);
       setResult({ ok: true, text: '저장했어요.' });
     } catch (err) {
-      setErrors(fieldErrorsOf(err));
-      setResult({ ok: false, text: errorText(err) });
+      showError(err, setErrors, setResult);
     } finally {
       setSaving(false);
     }
@@ -229,6 +242,11 @@ function EmailSection({ profile, locked, onSaved }: { profile: MyProfile; locked
       setErrors({ email: '새 이메일을 입력하세요.' });
       return;
     }
+    const formatError = emailError(email);
+    if (formatError) {
+      setErrors({ email: formatError });
+      return;
+    }
     if (profile.hasPassword && !password) {
       setErrors({ currentPassword: '현재 비밀번호를 입력하세요.' });
       return;
@@ -241,8 +259,7 @@ function EmailSection({ profile, locked, onSaved }: { profile: MyProfile; locked
       setPassword('');
       setResult({ ok: true, text: `${next.email} 로 인증 메일을 보냈어요. 30분 안에 메일의 링크를 눌러 주세요. 인증 전에는 예매할 수 없어요.` });
     } catch (err) {
-      setErrors(fieldErrorsOf(err));
-      setResult({ ok: false, text: errorText(err) });
+      showError(err, setErrors, setResult);
     } finally {
       setBusy(false);
     }
@@ -307,7 +324,8 @@ function PasswordSection({ locked }: { locked: boolean }) {
     setResult(null);
     const errs: FieldErrors = {};
     if (!current) errs.currentPassword = '현재 비밀번호를 입력하세요.';
-    if (!isStrongPassword(next)) errs.newPassword = '비밀번호는 8자 이상, 영문·숫자·특수문자 중 2종 이상이어야 합니다.';
+    if (next.length > 64) errs.newPassword = '비밀번호는 8~64자입니다.';
+    else if (!isStrongPassword(next)) errs.newPassword = '비밀번호는 8자 이상, 영문·숫자·특수문자 중 2종 이상이어야 합니다.';
     if (next !== confirm) errs.newPasswordConfirm = '새 비밀번호가 서로 다릅니다.';
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
@@ -318,8 +336,7 @@ function PasswordSection({ locked }: { locked: boolean }) {
       setNext('');
       setConfirm('');
     } catch (err) {
-      setErrors(fieldErrorsOf(err));
-      setResult({ ok: false, text: errorText(err) });
+      showError(err, setErrors, setResult);
     } finally {
       setBusy(false);
     }
@@ -411,6 +428,233 @@ function SocialSection({ profile, providers, locked, onChanged }: {
         <p className="text-[11px] text-stone-500">소셜 계정으로 가입한 회원은 마지막 연결을 끊을 수 없어요 (로그인할 방법이 없어져요).</p>
       )}
       {result && <Message ok={result.ok}>{result.text}</Message>}
+    </section>
+  );
+}
+
+const REQUEST_STATUS: Record<'PENDING' | 'APPROVED' | 'REJECTED', { label: string; tone: string }> = {
+  PENDING: { label: '심사 중', tone: 'bg-amber-100 text-amber-900' },
+  APPROVED: { label: '승인', tone: 'bg-emerald-100 text-emerald-900' },
+  REJECTED: { label: '반려', tone: 'bg-rose-100 text-rose-800' },
+};
+
+const typeNames = (types: PartnerType[]) => types.map((t) => PARTNER_TYPE_LABEL[t]).join(', ');
+
+interface PartnerFormState {
+  types: PartnerType[];
+  organization: string;
+  managerName: string;
+  contactEmail: string;
+  /** 숫자만 */
+  contact: string;
+  plannedEventName: string;
+  expectedDailyVisitors: string;
+  introduction: string;
+  privacyAgreed: boolean;
+}
+
+/** [M-08] 관계자 신청 현황과 신청 양식. 입력 칸은 가입 때 행사 주최사 신청과 같다 */
+function PartnerRequestSection({ memberId, onApplied }: { memberId: number; onApplied: () => void }) {
+  const [status, setStatus] = useState<MyPartnerStatus | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [form, setForm] = useState<PartnerFormState | null>(null);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback((signal?: AbortSignal) => {
+    fetchMyPartnerStatus(signal)
+      .then((s) => { setStatus(s); setLoadError(''); })
+      .catch((e) => { if (!signal?.aborted) setLoadError(errorText(e)); });
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load, memberId]);
+
+  if (loadError) {
+    return (
+      <section aria-labelledby="partner-title" className={card}>
+        <h2 id="partner-title" className="flex items-center gap-2 text-base font-bold"><Briefcase size={18} /> 관계자 신청</h2>
+        <Message ok={false}>{loadError}</Message>
+        <button type="button" onClick={() => load()} className={primaryButton}>다시 불러오기</button>
+      </section>
+    );
+  }
+  if (!status) return null;
+
+  const latest = status.latest;
+  const open = () => {
+    // 반려된 뒤 다시 신청할 때는 지난 신청 내용을 채워 둔다
+    setForm({
+      types: [],
+      organization: latest?.organization ?? '',
+      managerName: latest?.managerName ?? '',
+      contactEmail: latest?.contactEmail ?? '',
+      contact: latest?.contact ?? '',
+      plannedEventName: latest?.plannedEventName ?? '',
+      expectedDailyVisitors: latest?.expectedDailyVisitors != null ? String(latest.expectedDailyVisitors) : '',
+      introduction: latest?.introduction ?? '',
+      privacyAgreed: false,
+    });
+    setErrors({});
+    setResult(null);
+  };
+  const edit = <K extends keyof PartnerFormState>(key: K, value: PartnerFormState[K]) => {
+    setForm((f) => (f ? { ...f, [key]: value } : f));
+    setErrors((e) => {
+      const { [key]: _removed, ...rest } = e;
+      return rest;
+    });
+  };
+  const toggleType = (type: PartnerType, checked: boolean) => {
+    if (!form) return;
+    edit('types', checked ? [...form.types, type] : form.types.filter((t) => t !== type));
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form) return;
+    setResult(null);
+    // 가입 화면(AuthModal)·서버(SignupForm.OrganizerApplication)와 같은 규칙
+    const errs: FieldErrors = {};
+    if (form.types.length === 0) errs.types = '신청할 관계자 유형을 하나 이상 골라 주세요.';
+    if (!form.organization.trim()) errs.organization = '회사명을 입력하세요.';
+    if (!form.managerName.trim()) errs.managerName = '담당자명을 입력하세요.';
+    if (!form.contactEmail.includes('@')) errs.contactEmail = '답변을 받을 이메일을 입력하세요.';
+    if (!/^\d{8,11}$/.test(form.contact)) errs.contact = '연락처를 확인하세요. (예: 010-0000-0000, 02-123-4567)';
+    if (!form.introduction.trim()) errs.introduction = '문의 내용을 입력하세요.';
+    if (!form.privacyAgreed) errs.privacyAgreed = '개인정보처리방침에 동의해 주세요.';
+    setErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+    const organizer = form.types.includes('ORGANIZER');
+    setBusy(true);
+    try {
+      const next = await applyPartner({
+        types: form.types,
+        organization: form.organization.trim(),
+        managerName: form.managerName.trim(),
+        contactEmail: form.contactEmail.trim(),
+        contact: form.contact,
+        // 팝업 이름·예상 방문자 수는 행사 주최 신청에만 쓴다
+        plannedEventName: organizer ? form.plannedEventName.trim() : '',
+        expectedDailyVisitors: organizer && form.expectedDailyVisitors ? Number(form.expectedDailyVisitors) : null,
+        introduction: form.introduction.trim(),
+        privacyAgreed: form.privacyAgreed,
+      });
+      setStatus(next);
+      setForm(null);
+      setResult({ ok: true, text: '관계자 신청을 보냈어요. 관리자 승인 후 다시 로그인하면 관계자 센터에서 쓸 수 있어요.' });
+      onApplied();
+    } catch (err) {
+      showError(err, setErrors, setResult);
+      load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section aria-labelledby="partner-title" className={card}>
+      <h2 id="partner-title" className="flex items-center gap-2 text-base font-bold"><Briefcase size={18} /> 관계자 신청</h2>
+      <p className="text-xs text-stone-500">행사 주최·숙소·판매처 관계자가 되려면 신청해 주세요. 관리자가 승인하면 다시 로그인한 뒤 관계자 센터에서 쓸 수 있어요.</p>
+
+      <div>
+        <ReadOnly label="승인받은 유형"
+                  value={status.approvedTypes.length > 0
+                    ? status.approvedTypes.map((t) => `${PARTNER_TYPE_LABEL[t.partnerType]} (${t.approvedAt.slice(0, 10)})`).join(', ')
+                    : '없음'} />
+        {latest && (
+          <div className="flex justify-between gap-3 border-b border-stone-100 py-2 text-xs">
+            <span className="text-stone-500 flex-shrink-0">최근 신청</span>
+            <span className="text-right space-x-1.5">
+              <span className="font-semibold text-stone-800">{typeNames(latest.types)} · {latest.requestedAt.slice(0, 10)}</span>
+              <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${REQUEST_STATUS[latest.status].tone}`}>
+                {REQUEST_STATUS[latest.status].label}
+              </span>
+            </span>
+          </div>
+        )}
+      </div>
+      {latest?.status === 'REJECTED' && latest.rejectReason && (
+        <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+          <strong className="font-bold">반려 사유</strong> {latest.rejectReason}
+        </p>
+      )}
+      {result && <Message ok={result.ok}>{result.text}</Message>}
+
+      {!status.canApply ? (
+        status.applyBlockedReason && <p className="text-xs font-bold text-stone-600">{status.applyBlockedReason}</p>
+      ) : !form ? (
+        <button type="button" onClick={open} className={primaryButton}>
+          {latest?.status === 'REJECTED' ? '다시 신청하기' : '관계자 신청하기'}
+        </button>
+      ) : (
+        <form onSubmit={submit} className="space-y-3" noValidate>
+          <fieldset className="space-y-1 text-xs">
+            <legend className="font-bold text-stone-700">신청할 유형</legend>
+            <div className="flex flex-wrap gap-3 pt-1">
+              {status.requestableTypes.map((type) => (
+                <label key={type} className="flex items-center gap-1.5 font-bold text-stone-700 cursor-pointer">
+                  <input type="checkbox" checked={form.types.includes(type)} onChange={(e) => toggleType(type, e.target.checked)}
+                         className="w-4 h-4 accent-stone-900" />
+                  {PARTNER_TYPE_LABEL[type]}
+                </label>
+              ))}
+            </div>
+            {errors.types && <span className="block text-[11px] font-bold text-rose-600">{errors.types}</span>}
+          </fieldset>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="회사명" error={errors.organization}>
+              <input value={form.organization} maxLength={100} onChange={(e) => edit('organization', e.target.value)} className={input} />
+            </Field>
+            <Field label="담당자명" error={errors.managerName}>
+              <input value={form.managerName} maxLength={50} onChange={(e) => edit('managerName', e.target.value)} className={input} />
+            </Field>
+            <Field label="답변 받을 이메일" error={errors.contactEmail}>
+              <input type="email" value={form.contactEmail} maxLength={100} autoComplete="email"
+                     onChange={(e) => edit('contactEmail', e.target.value)} className={input} />
+            </Field>
+            <Field label="연락처" error={errors.contact}>
+              <input type="tel" value={formatPhone(form.contact)} placeholder="010-0000-0000"
+                     onChange={(e) => edit('contact', phoneDigits(e.target.value))} className={input} />
+            </Field>
+            {form.types.includes('ORGANIZER') && (
+              <>
+                <Field label="팝업(행사) 이름 (선택)" error={errors.plannedEventName}>
+                  <input value={form.plannedEventName} maxLength={100} onChange={(e) => edit('plannedEventName', e.target.value)} className={input} />
+                </Field>
+                <Field label="일일 예상 방문자 수 (선택)" error={errors.expectedDailyVisitors}>
+                  <input inputMode="numeric" value={form.expectedDailyVisitors}
+                         onChange={(e) => edit('expectedDailyVisitors', e.target.value.replace(/[^0-9]/g, '').slice(0, 8))}
+                         className={input} />
+                </Field>
+              </>
+            )}
+          </div>
+          <Field label="문의 내용" error={errors.introduction}>
+            <textarea value={form.introduction} maxLength={1000} rows={4} onChange={(e) => edit('introduction', e.target.value)}
+                      className={input + ' resize-none'} />
+          </Field>
+          <label className="flex items-center gap-2 text-xs font-bold text-stone-700 w-fit cursor-pointer">
+            <input type="checkbox" checked={form.privacyAgreed} onChange={(e) => edit('privacyAgreed', e.target.checked)}
+                   className="w-4 h-4 accent-stone-900" />
+            [필수] 관계자 신청 정보 개인정보처리방침에 동의합니다.
+          </label>
+          {errors.privacyAgreed && <span className="block text-[11px] font-bold text-rose-600">{errors.privacyAgreed}</span>}
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" disabled={busy} className={primaryButton}>
+              {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} 신청 보내기
+            </button>
+            <button type="button" onClick={() => { setForm(null); setErrors({}); }}
+                    className="px-4 py-2.5 rounded-xl border border-stone-300 bg-white text-xs font-bold text-stone-700">
+              그만두기
+            </button>
+          </div>
+        </form>
+      )}
     </section>
   );
 }

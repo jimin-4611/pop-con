@@ -104,6 +104,7 @@ export function PartnerConsole({ user, onOpenRegistration, onOpenEvent, onEditTi
       return (
         <Notice icon={XCircle} title="관계자 신청이 반려됐어요">
           {request.rejectReason && <p className="font-bold text-rose-700 break-words">사유: {request.rejectReason}</p>}
+          <p>내 정보의 '관계자 신청'에서 다시 신청할 수 있어요.</p>
         </Notice>
       );
     }
@@ -116,7 +117,7 @@ export function PartnerConsole({ user, onOpenRegistration, onOpenEvent, onEditTi
     }
     return (
       <Notice icon={Store} title="관계자 센터">
-        <p>관계자 계정에서만 쓸 수 있어요. 회원가입할 때 '행사 주최사'를 고르면 관계자 신청이 함께 접수됩니다.</p>
+        <p>관계자 계정에서만 쓸 수 있어요. 내 정보의 '관계자 신청'에서 행사 주최·숙소·판매처 유형을 신청할 수 있어요.</p>
       </Notice>
     );
   }
@@ -212,7 +213,7 @@ export function PartnerConsole({ user, onOpenRegistration, onOpenEvent, onEditTi
                 </div>
               </div>
               {profile && !canRegister && (
-                <p className="text-xs font-bold text-stone-600 px-1">'행사 주최' 유형을 승인받은 계정만 행사를 등록할 수 있어요.</p>
+                <p className="text-xs font-bold text-stone-600 px-1">'행사 주최' 유형을 승인받은 계정만 행사를 등록할 수 있어요. 내 정보의 '관계자 신청'에서 유형을 더 신청할 수 있어요.</p>
               )}
             </div>
           )}
@@ -235,6 +236,9 @@ export function PartnerConsole({ user, onOpenRegistration, onOpenEvent, onEditTi
                 </h2>
                 {profile === null && !loadError && <p className="text-sm text-stone-400 py-3">불러오는 중…</p>}
                 {profile && profile.types.length === 0 && <p className="text-sm text-stone-500 py-3">승인받은 유형이 없습니다.</p>}
+                {profile && profile.types.length < 3 && (
+                  <p className="text-xs text-stone-500">다른 유형(행사 주최·숙소·판매처)은 내 정보의 '관계자 신청'에서 더 신청할 수 있어요.</p>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {profile?.types.map((type) => {
                     const info = TYPE_INFO[type.partnerType] ?? { label: type.partnerType, opens: '-', ready: false, section: 'profile' as SectionId };

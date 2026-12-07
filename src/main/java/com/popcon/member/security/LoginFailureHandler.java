@@ -41,7 +41,9 @@ public class LoginFailureHandler extends SimpleUrlAuthenticationFailureHandler {
                 // 기본 로그인 폼(대기실 실습)은 username, 예전 화면은 loginId 파라미터를 쓴다
                 String loginId = request.getParameter("loginId") != null
                         ? request.getParameter("loginId") : request.getParameter("username");
-                memberService.recordLoginFailure(loginId);
+                if (memberService.recordLoginFailure(loginId)) {
+                    reason = "locked"; // 이번 실패로 잠겼으면 바로 알린다
+                }
             }
         }
         getRedirectStrategy().sendRedirect(request, response, "/login?error=" + reason);

@@ -4,6 +4,8 @@ import { ApiError } from '../api/http';
 import {
   checkResetToken, confirmPasswordReset, requestLoginIdMail, requestPasswordReset, type ResetTokenStatus,
 } from '../api/account';
+import { emailError } from '../utils/memberFormat';
+import { useBlockBackground, useEscapeToClose } from '../utils/modalBackground';
 
 /**
  * [M-03] 아이디 찾기 · 비밀번호 재설정 (화면 03 /find-account).
@@ -85,6 +87,11 @@ export const AccountRecoveryDialog: React.FC<{
     setError(null);
     if (!email.trim() || (mode === 'reset' && !loginId.trim())) {
       setError(mode === 'reset' ? '아이디와 가입한 이메일을 입력하세요.' : '가입할 때 쓴 이메일을 입력하세요.');
+      return;
+    }
+    const formatError = emailError(email);
+    if (formatError) {
+      setError(formatError);
       return;
     }
     setSubmitting(true);
@@ -181,6 +188,9 @@ export const PasswordResetDialog: React.FC<{ onOpenLogin: () => void }> = ({ onO
   const [done, setDone] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const checked = useRef(false);
+  // App 바깥 줄에 그려지는 창: 떠 있는 동안 뒤쪽 화면을 막고 Esc로 닫는다
+  useBlockBackground(token !== null);
+  useEscapeToClose(token !== null, () => setToken(null));
 
   useEffect(() => {
     if (!token || checked.current) return;

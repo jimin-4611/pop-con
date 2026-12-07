@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   X, Check, Mail, Lock, User, Phone, Building2, ShieldCheck, Eye, EyeOff,
-  AlertCircle, CheckCircle2, Gift, ArrowRight, MailCheck, IdCard,
+  AlertCircle, CheckCircle2, ArrowRight, MailCheck, IdCard,
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
 import { CurrentUser } from '../types';
@@ -11,6 +11,7 @@ import {
 } from '../api/auth';
 import { formatPhone, phoneDigits } from '../utils/phone';
 import { AccountRecoveryDialog, type RecoveryMode } from './AccountRecovery';
+import { emailError, LOGIN_ID_MESSAGE, LOGIN_ID_RULE } from '../utils/memberFormat';
 
 /**
  * [M-01] 회원가입, [M-02] 로그인 모달. 서버 /api/auth 를 호출한다.
@@ -18,12 +19,14 @@ import { AccountRecoveryDialog, type RecoveryMode } from './AccountRecovery';
  * 저장하는 항목: 아이디, 비밀번호, 이름, 닉네임, 이메일, 휴대폰, 생년월일, 성별, 약관 동의 (member)
  * 행사 주최사를 고르면 관계자 신청(M-08, partner_request)도 함께 저장한다. 승인(A-03) 전까지는 일반 회원이다.
  *
- * [M-09] 소셜 로그인: 카카오·네이버·구글 중 서버에 키가 설정된 것만 켠다. Apple은 준비 중
+ * [M-09] 소셜 로그인: 카카오·네이버·구글 중 서버에 키가 설정된 것만 보여 준다. 하나도 없으면 칸째 숨긴다
  *
- * 비활성(준비 중)으로 남긴 항목
- *  - 휴대폰 "인증요청": 본인인증은 범위 밖 (AGENTS.md 12장). 번호는 형식만 검사한다
- *  - 가입 혜택 배너(포인트): 포인트 기능 없음
- *  - 사업자등록번호: 화면만 두고 입력은 막음
+ * 없는 기능은 화면에 두지 않는다 (준비 중 표시 대신 뺌)
+ *  - 휴대폰 본인인증: 범위 밖 (AGENTS.md 12장). 번호는 형식만 검사한다
+ *  - 가입 혜택(포인트·쿠폰), Apple 로그인, 약관 전문 보기, 사업자등록번호 입력
+ *
+ * 로그인 창과 가입 창은 아이디·비밀번호 칸을 같이 쓰므로, 창을 열거나 탭을 바꿀 때 비운다
+ * (로그인 창에 친 값이 가입 양식에 들어가지 않게). 값을 고치면 그 칸의 이전 오류 문구는 지운다.
  */
 export interface AuthModalProps {
   isOpen: boolean;
@@ -36,18 +39,6 @@ export interface AuthModalProps {
 
 type MemberType = 'USER' | 'ORGANIZER';
 type FieldErrors = Record<string, string | undefined>;
-
-const LOGIN_ID_RULE = /^[A-Za-z0-9]{4,20}$/;
-
-/** 비활성 항목 옆에 붙는 표시 */
-const Soon: React.FC<{ text?: string }> = ({ text = '준비 중' }) => (
-  <span className="ml-1 px-1.5 py-0.5 rounded-md bg-stone-200 text-stone-500 text-[9.5px] font-black align-middle">
-    {text}
-  </span>
-);
-
-const disabledInput =
-  'w-full bg-stone-100 border border-stone-200 rounded-xl px-3.5 py-2.5 text-xs text-stone-400 cursor-not-allowed outline-none';
 
 /** YYMMDD → yyyy-MM-dd. 올해 연도 뒤 두 자리보다 크면 1900년대로 본다. 잘못된 날짜면 null */
 export function toBirthDate(yymmdd: string): string | null {
@@ -72,9 +63,9 @@ const FIELD_ORDER = [
 
 export const TERMS = [
   { key: 'agreeAge', label: '만 14세 이상 이용 동의', required: true },
-  { key: 'agreeTerms', label: 'POP-CON 서비스 이용약관', required: true, doc: true },
-  { key: 'agreePrivacy', label: '개인정보 수집 및 이용 동의', required: true, doc: true },
-  { key: 'agreeIdentity', label: '모바일 티켓 본인확인 서비스 동의', required: true, doc: true },
+  { key: 'agreeTerms', label: 'POP-CON 서비스 이용약관', required: true },
+  { key: 'agreePrivacy', label: '개인정보 수집 및 이용 동의', required: true },
+  { key: 'agreeIdentity', label: '모바일 티켓 본인확인 서비스 동의', required: true },
   { key: 'agreeMarketing', label: '티켓팅 오픈 D-1 및 취소표 알림톡/SMS 수신', required: false },
 ] as const;
 type TermKey = (typeof TERMS)[number]['key'];
@@ -141,6 +132,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   // [M-03] 아이디 찾기 / 비밀번호 재설정 창
   const [recovery, setRecovery] = useState<RecoveryMode | null>(null);
 
+  /**
+   * 로그인·가입이 같이 쓰는 아이디·비밀번호 칸을 비운다. 로그인 창이면 저장해 둔 아이디만 채운다.
+   * 로그인 창에 친 아이디·비밀번호가 가입 양식에 그대로 들어가지 않게 한다.
+   */
+  function resetCredentials(next: 'login' | 'signup', savedId: string | null = readSavedLoginId()) {
+    setLoginId(next === 'login' ? savedId ?? '' : '');
+    setLoginIdChecked(null);
+    setPassword('');
+    setPasswordConfirm('');
+    setShowPassword(false);
+  }
+
+  /** 값을 고친 칸의 이전 오류 문구를 지운다 (고친 뒤에도 옛 오류가 남아 있지 않게) */
+  const clearErrors = (...keys: string[]) => {
+    setFieldErrors((current) => {
+      if (!keys.some((k) => current[k])) return current;
+      const next = { ...current };
+      for (const k of keys) delete next[k];
+      return next;
+    });
+  };
+
+  const editOrg = <K extends keyof typeof org>(key: K, value: (typeof org)[K]) => {
+    setOrg((current) => ({ ...current, [key]: value }));
+    clearErrors(`organizer.${key}`);
+  };
+
   // 칸 이름 → 입력 요소. 빠진 칸으로 커서를 보낼 때 쓴다
   const fieldRefs = useRef<Record<string, HTMLElement | null>>({});
   const reg = (key: string) => (el: HTMLElement | null) => {
@@ -173,10 +191,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         .then(setSocialProviders)
         .catch(() => setSocialProviders([]));
       const savedId = readSavedLoginId();
-      if (savedId) {
-        setRememberId(true);
-        setLoginId((current) => current || savedId);
-      }
+      if (savedId) setRememberId(true);
+      resetCredentials(initialTab, savedId);
     }
   }, [isOpen, initialTab, initialError]);
 
@@ -203,49 +219,57 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const allAgreed = TERMS.every((t) => terms[t.key]);
 
   const switchTab = (next: 'login' | 'signup') => {
+    if (next === tab) return;
     setTab(next);
     setFormError(null);
     setFieldErrors({});
+    resetCredentials(next);
   };
 
   const checkLoginId = async () => {
-    if (!LOGIN_ID_RULE.test(loginId)) {
-      setFieldErrors((f) => ({ ...f, loginId: '아이디는 영문·숫자 4~20자입니다.' }));
+    const value = loginId.trim();
+    if (!LOGIN_ID_RULE.test(value)) {
+      setFieldErrors((f) => ({ ...f, loginId: LOGIN_ID_MESSAGE }));
       return;
     }
     try {
-      const ok = await isLoginIdAvailable(loginId);
+      const ok = await isLoginIdAvailable(value);
       setLoginIdChecked(ok);
       setFieldErrors((f) => ({ ...f, loginId: ok ? undefined : '이미 사용 중인 아이디입니다.' }));
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : '확인하지 못했어요.');
+      // 형식 오류(400)는 서버가 가입과 같은 규칙으로 알려 준다
+      if (e instanceof ApiError && e.status === 400) setFieldErrors((f) => ({ ...f, loginId: e.message }));
+      else setFormError(e instanceof Error ? e.message : '확인하지 못했어요.');
     }
   };
 
   const checkEmail = async () => {
-    if (!email.includes('@')) {
-      setFieldErrors((f) => ({ ...f, email: '이메일 형식이 아닙니다.' }));
+    const formatError = emailError(email);
+    if (formatError) {
+      setFieldErrors((f) => ({ ...f, email: formatError }));
       return;
     }
     try {
-      const ok = await isEmailAvailable(email);
+      const ok = await isEmailAvailable(email.trim());
       setEmailChecked(ok);
       setFieldErrors((f) => ({ ...f, email: ok ? undefined : '이미 가입된 이메일입니다.' }));
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : '확인하지 못했어요.');
+      if (e instanceof ApiError && e.status === 400) setFieldErrors((f) => ({ ...f, email: e.message }));
+      else setFormError(e instanceof Error ? e.message : '확인하지 못했어요.');
     }
   };
 
   /** 서버에 보내기 전 화면에서 먼저 확인 (서버도 같은 규칙으로 다시 검사) */
   const validateSignup = (birthDate: string | null): FieldErrors => {
     const errs: FieldErrors = {};
-    if (!LOGIN_ID_RULE.test(loginId.trim())) errs.loginId = '아이디는 영문·숫자 4~20자입니다.';
+    if (!LOGIN_ID_RULE.test(loginId.trim())) errs.loginId = LOGIN_ID_MESSAGE;
     // 중복확인: 확인을 안 했거나(입력을 바꾸면 다시 해야 함) 이미 쓰는 값이면 막는다
     else if (loginIdChecked === false) errs.loginId = '이미 사용 중인 아이디입니다.';
     else if (loginIdChecked !== true) errs.loginId = '아이디 중복확인을 해 주세요.';
     if (!name.trim()) errs.name = '이름을 입력하세요.';
     if (!nickname.trim()) errs.nickname = '닉네임을 입력하세요.';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errs.email = '이메일을 정확히 입력하세요.';
+    const emailFormatError = emailError(email);
+    if (emailFormatError) errs.email = emailFormatError;
     else if (emailChecked === false) errs.email = '이미 가입된 이메일입니다.';
     else if (emailChecked !== true) errs.email = '이메일 중복확인을 해 주세요.';
     if (password.length < 8 || [/[A-Za-z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((r) => r.test(password)).length < 2) {
@@ -368,14 +392,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     fieldErrors[key] ? <p className="text-[11px] font-bold text-rose-600">{fieldErrors[key]}</p> : null;
   const required = <span className="text-rose-500 ml-0.5">*</span>;
 
-  const socialButtons: { key: SocialProvider | 'apple'; label: string; cls: string }[] = [
+  const socialButtons: { key: SocialProvider; label: string; cls: string }[] = [
     { key: 'kakao', label: '카카오로 시작', cls: 'bg-[#fee500] text-[#191919]' },
     { key: 'naver', label: '네이버로 시작', cls: 'bg-[#03c75a] text-white' },
-    { key: 'apple', label: 'Apple', cls: 'bg-stone-900 text-white' },
     { key: 'google', label: 'Google', cls: 'bg-stone-100 text-stone-800 border border-stone-300' },
   ];
-  const isSocialEnabled = (key: SocialProvider | 'apple'): key is SocialProvider =>
-    key !== 'apple' && socialProviders.includes(key);
+  const enabledSocialButtons = socialButtons.filter((b) => socialProviders.includes(b.key));
 
   return (
     <div className="fixed inset-0 z-50 bg-stone-950/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
@@ -402,17 +424,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 ? '가입 후 이메일 인증을 마치면 예매와 추첨 응모를 할 수 있어요.'
                 : '문화 행사 통합 예매와 실시간 동행 플랫폼으로 로그인합니다.'}
             </p>
-
-            {/* 신규 가입 혜택 배너 (포인트 기능이 없어 비활성) */}
-            {tab === 'signup' && (
-              <div className="mt-2.5 p-3 rounded-2xl bg-stone-100 border-2 border-stone-200 flex items-center gap-2.5 text-xs text-stone-400 font-bold" aria-disabled="true">
-                <Gift className="w-4 h-4 flex-shrink-0" />
-                <span>
-                  가입 즉시 3,000P 적립 + 티켓팅 예매수수료 0원 쿠폰 증정
-                  <Soon />
-                </span>
-              </div>
-            )}
           </div>
 
           {/* 3. Tab Switcher */}
@@ -429,47 +440,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             ))}
           </div>
 
-          {/* 4. SNS 간편 가입·로그인 버튼 (M-09). 서버에 키가 없는 서비스는 꺼 둔다 */}
-          <div className="space-y-2">
-            <span className="text-[11px] font-bold text-stone-500 block">
-              {tab === 'signup' ? 'SNS 계정으로 1초 만에 가입' : 'SNS 계정으로 간편 로그인'}
-              {socialProviders.length === 0 && <Soon />}
-            </span>
-            <div className="grid grid-cols-2 gap-2">
-              {socialButtons.map((b) => {
-                const enabled = isSocialEnabled(b.key);
-                return (
-                  <button
-                    key={b.key}
-                    type="button"
-                    disabled={!enabled}
-                    onClick={() => { if (isSocialEnabled(b.key)) startSocialLogin(b.key, tab); }}
-                    title={enabled ? `${b.label}` : '준비 중이에요'}
-                    className={`py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 ${
-                      enabled ? 'hover:brightness-95' : 'opacity-40 cursor-not-allowed'
-                    } ${b.cls}`}
-                  >
-                    {b.label}
-                  </button>
-                );
-              })}
-            </div>
-            {socialProviders.length > 0 && (
-              <p className="text-[10.5px] text-stone-500 font-medium leading-relaxed">
-                {tab === 'signup'
-                  ? '가입 후 약관 동의와 추가 정보(이름·휴대폰·생년월일 등)를 입력해요. 이미 가입한 계정이면 로그인할지 물어봐요.'
-                  : '가입하지 않은 SNS 계정이면 가입할지 물어봐요.'}
-              </p>
-            )}
-          </div>
+          {/* 4. SNS 간편 가입·로그인 버튼 (M-09). 서버에 키가 있는 서비스만 보여 주고, 하나도 없으면 칸째 숨긴다 */}
+          {enabledSocialButtons.length > 0 && (
+            <>
+              <div className="space-y-2">
+                <span className="text-[11px] font-bold text-stone-500 block">
+                  {tab === 'signup' ? 'SNS 계정으로 1초 만에 가입' : 'SNS 계정으로 간편 로그인'}
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {enabledSocialButtons.map((b) => (
+                    <button
+                      key={b.key}
+                      type="button"
+                      onClick={() => startSocialLogin(b.key, tab)}
+                      className={`py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 hover:brightness-95 ${b.cls}`}
+                    >
+                      {b.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[10.5px] text-stone-500 font-medium leading-relaxed">
+                  {tab === 'signup'
+                    ? '가입 후 약관 동의와 추가 정보(이름·휴대폰·생년월일 등)를 입력해요. 이미 가입한 계정이면 로그인할지 물어봐요.'
+                    : '가입하지 않은 SNS 계정이면 가입할지 물어봐요.'}
+                </p>
+              </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex-1 h-px bg-stone-200" />
-            <span className="text-[11px] font-bold text-stone-400">
-              {tab === 'signup' ? '또는 직접 정보 입력 가입' : '또는 아이디 로그인'}
-            </span>
-            <div className="flex-1 h-px bg-stone-200" />
-          </div>
+              <div className="flex items-center gap-3">
+                <div className="flex-1 h-px bg-stone-200" />
+                <span className="text-[11px] font-bold text-stone-400">
+                  {tab === 'signup' ? '또는 직접 정보 입력 가입' : '또는 아이디 로그인'}
+                </span>
+                <div className="flex-1 h-px bg-stone-200" />
+              </div>
+            </>
+          )}
 
           {notice && (
             <div className="p-3 rounded-2xl bg-emerald-50 border-2 border-emerald-300 flex gap-2 text-xs text-emerald-900 font-bold">
@@ -544,6 +549,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     onChange={(e) => {
                       setLoginId(e.target.value);
                       setLoginIdChecked(null);
+                      clearErrors('loginId');
                     }}
                     ref={reg('loginId')}
                     autoComplete="username"
@@ -568,7 +574,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-stone-700">이름{required}</label>
                   <div className="relative">
-                    <input ref={reg('name')} type="text" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={50} placeholder="예: 홍길동" className={inputClass} />
+                    <input ref={reg('name')} type="text" value={name} onChange={(e) => { setName(e.target.value); clearErrors('name'); }} autoComplete="name" maxLength={50} placeholder="예: 홍길동" className={inputClass} />
                     <IdCard className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
                   </div>
                   {errorText('name')}
@@ -576,7 +582,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-stone-700">닉네임{required}</label>
                   <div className="relative">
-                    <input ref={reg('nickname')} type="text" value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={30} placeholder="리뷰·결산에 표시" className={inputClass} />
+                    <input ref={reg('nickname')} type="text" value={nickname} onChange={(e) => { setNickname(e.target.value); clearErrors('nickname'); }} maxLength={30} placeholder="리뷰·결산에 표시" className={inputClass} />
                     <User className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
                   </div>
                   {errorText('nickname')}
@@ -584,31 +590,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             )}
 
-            {/* 휴대폰 번호 (필수). 인증요청은 범위 밖이라 비활성 */}
+            {/* 휴대폰 번호 (필수). 본인인증은 범위 밖이라 형식만 검사한다 */}
             {tab === 'signup' && (
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-stone-700">휴대폰 번호 (모바일 티켓팅 본인확인용){required}</label>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      ref={reg('phone')}
-                      type="tel"
-                      value={formatPhone(phone)}
-                      onChange={(e) => setPhone(phoneDigits(e.target.value))}
-                      autoComplete="tel"
-                      placeholder="010-1234-5678 (숫자만 입력하면 - 자동)"
-                      className={inputClass + ' font-mono'}
-                    />
-                    <Phone className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
-                  </div>
-                  <button
-                    type="button"
-                    disabled
-                    title="휴대폰 본인인증은 준비 중이에요"
-                    className="px-3 py-2.5 rounded-xl bg-stone-200 text-stone-400 font-bold text-xs flex-shrink-0 cursor-not-allowed"
-                  >
-                    인증요청
-                  </button>
+                <div className="relative">
+                  <input
+                    ref={reg('phone')}
+                    type="tel"
+                    value={formatPhone(phone)}
+                    onChange={(e) => { setPhone(phoneDigits(e.target.value)); clearErrors('phone'); }}
+                    autoComplete="tel"
+                    placeholder="010-1234-5678 (숫자만 입력하면 - 자동)"
+                    className={inputClass + ' font-mono'}
+                  />
+                  <Phone className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
                 </div>
                 {errorText('phone')}
               </div>
@@ -634,6 +630,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       onChange={(e) => {
                         setEmail(e.target.value);
                         setEmailChecked(null);
+                        clearErrors('email');
                       }}
                       autoComplete="email"
                       maxLength={100}
@@ -665,7 +662,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   ref={reg('password')}
                   type={showPassword ? 'text' : 'password'}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => { setPassword(e.target.value); clearErrors('password', 'passwordConfirm'); }}
                   autoComplete={tab === 'signup' ? 'new-password' : 'current-password'}
                   maxLength={64}
                   placeholder={tab === 'signup' ? '8자 이상 영문, 숫자, 특수문자 조합' : '비밀번호'}
@@ -732,7 +729,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     ref={reg('passwordConfirm')}
                     type={showPassword ? 'text' : 'password'}
                     value={passwordConfirm}
-                    onChange={(e) => setPasswordConfirm(e.target.value)}
+                    onChange={(e) => { setPasswordConfirm(e.target.value); clearErrors('passwordConfirm'); }}
                     autoComplete="new-password"
                     maxLength={64}
                     placeholder="비밀번호를 한 번 더 입력하세요"
@@ -756,7 +753,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     type="text"
                     inputMode="numeric"
                     value={birth}
-                    onChange={(e) => setBirth(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                    onChange={(e) => { setBirth(e.target.value.replace(/[^0-9]/g, '').slice(0, 6)); clearErrors('birthDate'); }}
                     placeholder="YYMMDD (예: 981225)"
                     className="w-full bg-stone-50 border border-stone-300 rounded-xl px-3 py-2 text-xs font-mono text-stone-900 outline-none focus:ring-2 focus:ring-amber-400"
                   />
@@ -773,7 +770,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         key={value}
                         ref={value === 'M' ? reg('gender') : undefined}
                         type="button"
-                        onClick={() => setGender(value)}
+                        onClick={() => { setGender(value); clearErrors('gender'); }}
                         className={`py-2 rounded-xl border text-xs font-bold transition-all ${
                           gender === value ? 'border-amber-400 bg-amber-50 text-amber-950 font-black' : 'border-stone-200 text-stone-600'
                         }`}
@@ -796,28 +793,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-stone-700">회사명{required}</label>
-                    <input ref={reg('organizer.organization')} value={org.organization} onChange={(e) => setOrg({ ...org, organization: e.target.value })} maxLength={100} placeholder="회사명을 입력해주세요" className={plainInput} />
+                    <input ref={reg('organizer.organization')} value={org.organization} onChange={(e) => editOrg('organization', e.target.value)} maxLength={100} placeholder="회사명을 입력해주세요" className={plainInput} />
                     {errorText('organizer.organization')}
                   </div>
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-stone-700">담당자명{required}</label>
-                    <input ref={reg('organizer.managerName')} value={org.managerName} onChange={(e) => setOrg({ ...org, managerName: e.target.value })} maxLength={50} placeholder="담당자명을 입력해주세요" className={plainInput} />
+                    <input ref={reg('organizer.managerName')} value={org.managerName} onChange={(e) => editOrg('managerName', e.target.value)} maxLength={50} placeholder="담당자명을 입력해주세요" className={plainInput} />
                     {errorText('organizer.managerName')}
                   </div>
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-stone-700">이메일{required}</label>
-                    <input ref={reg('organizer.contactEmail')} type="email" value={org.contactEmail} onChange={(e) => setOrg({ ...org, contactEmail: e.target.value })} maxLength={100} placeholder="답변을 받을 이메일을 입력해주세요" className={plainInput} />
+                    <input ref={reg('organizer.contactEmail')} type="email" value={org.contactEmail} onChange={(e) => editOrg('contactEmail', e.target.value)} maxLength={100} placeholder="답변을 받을 이메일을 입력해주세요" className={plainInput} />
                     {errorText('organizer.contactEmail')}
                   </div>
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-stone-700">연락처{required}</label>
-                    <input ref={reg('organizer.contact')} type="tel" value={formatPhone(org.contact)} onChange={(e) => setOrg({ ...org, contact: phoneDigits(e.target.value) })} placeholder="010-0000-0000" className={plainInput + ' font-mono'} />
+                    <input ref={reg('organizer.contact')} type="tel" value={formatPhone(org.contact)} onChange={(e) => editOrg('contact', phoneDigits(e.target.value))} placeholder="010-0000-0000" className={plainInput + ' font-mono'} />
                     {errorText('organizer.contact')}
                   </div>
                 </div>
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-stone-700">팝업 이름</label>
-                  <input ref={reg('organizer.plannedEventName')} value={org.plannedEventName} onChange={(e) => setOrg({ ...org, plannedEventName: e.target.value })} maxLength={100} placeholder="팝업 이름을 입력해주세요" className={plainInput} />
+                  <input ref={reg('organizer.plannedEventName')} value={org.plannedEventName} onChange={(e) => editOrg('plannedEventName', e.target.value)} maxLength={100} placeholder="팝업 이름을 입력해주세요" className={plainInput} />
                   {errorText('organizer.plannedEventName')}
                 </div>
                 <div className="space-y-1">
@@ -826,25 +823,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     ref={reg('organizer.expectedDailyVisitors')}
                     inputMode="numeric"
                     value={org.expectedDailyVisitors}
-                    onChange={(e) => setOrg({ ...org, expectedDailyVisitors: e.target.value.replace(/[^0-9]/g, '').slice(0, 8) })}
+                    onChange={(e) => editOrg('expectedDailyVisitors', e.target.value.replace(/[^0-9]/g, '').slice(0, 8))}
                     placeholder="일일 예상 방문자 수를 입력해주세요"
                     className={plainInput + ' font-mono'}
                   />
                   {errorText('organizer.expectedDailyVisitors')}
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-stone-400">
-                    사업자등록번호 (선택)
-                    <Soon />
-                  </label>
-                  <input disabled placeholder="사업자등록번호 입력은 준비 중이에요" className={disabledInput} />
-                </div>
-                <div className="space-y-1">
                   <label className="text-[11px] font-bold text-stone-700">문의 내용{required}</label>
                   <textarea
                     ref={reg('organizer.introduction')}
                     value={org.introduction}
-                    onChange={(e) => setOrg({ ...org, introduction: e.target.value })}
+                    onChange={(e) => editOrg('introduction', e.target.value)}
                     maxLength={1000}
                     rows={4}
                     placeholder="문의하실 내용을 입력해주세요"
@@ -858,7 +848,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     ref={reg('organizer.privacyAgreed')}
                     type="checkbox"
                     checked={org.privacyAgreed}
-                    onChange={(e) => setOrg({ ...org, privacyAgreed: e.target.checked })}
+                    onChange={(e) => editOrg('privacyAgreed', e.target.checked)}
                     className="w-4 h-4 rounded border-stone-300 accent-purple-600"
                   />
                   <span>
@@ -876,9 +866,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <input
                     type="checkbox"
                     checked={allAgreed}
-                    onChange={(e) =>
-                      setTerms(Object.fromEntries(TERMS.map((t) => [t.key, e.target.checked])) as Record<TermKey, boolean>)
-                    }
+                    onChange={(e) => {
+                      setTerms(Object.fromEntries(TERMS.map((t) => [t.key, e.target.checked])) as Record<TermKey, boolean>);
+                      clearErrors('terms');
+                    }}
                     className="w-4 h-4 rounded border-stone-300 accent-amber-500"
                   />
                   <span>약관 전체 동의 (선택 항목 포함)</span>
@@ -887,25 +878,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   {TERMS.map((t) => (
                     <label
                       key={t.key}
-                      className={`flex items-center justify-between cursor-pointer ${!t.required ? 'pt-1 border-t border-stone-200/60 text-stone-500' : ''}`}
+                      className={`flex items-center gap-2 cursor-pointer ${!t.required ? 'pt-1 border-t border-stone-200/60 text-stone-500' : ''}`}
                     >
-                      <div className="flex items-center gap-2">
-                        <input
-                          ref={reg(t.key)}
-                          type="checkbox"
-                          checked={terms[t.key]}
-                          onChange={(e) => setTerms({ ...terms, [t.key]: e.target.checked })}
-                          className="w-3.5 h-3.5 rounded border-stone-300 accent-amber-500"
-                        />
-                        <span>
-                          {t.required ? <strong className="text-amber-800">[필수]</strong> : '[선택]'} {t.label}
-                        </span>
-                      </div>
-                      {'doc' in t && t.doc && (
-                        <span className="text-[10px] text-stone-400" title="약관 전문은 준비 중이에요">
-                          전문
-                        </span>
-                      )}
+                      <input
+                        ref={reg(t.key)}
+                        type="checkbox"
+                        checked={terms[t.key]}
+                        onChange={(e) => {
+                          setTerms({ ...terms, [t.key]: e.target.checked });
+                          clearErrors('terms', t.key);
+                        }}
+                        className="w-3.5 h-3.5 rounded border-stone-300 accent-amber-500"
+                      />
+                      <span>
+                        {t.required ? <strong className="text-amber-800">[필수]</strong> : '[선택]'} {t.label}
+                      </span>
                     </label>
                   ))}
                 </div>
