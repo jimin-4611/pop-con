@@ -29,7 +29,7 @@ public class AdmissionRateRepository {
         this.redis = redis;
     }
 
-    /** 조절 결과. rooms: 지금 줄 선 사람이 있는 회차 수 (입장 속도를 나눠 쓴다). lastDecreaseAt: 마지막으로 속도를 낮춘 시각 */
+    /** 조절 결과. rooms: 입장 대상 회차 수, 판매 중이고 줄 선 사람이 있는 회차 (입장 속도를 나눠 쓴다). lastDecreaseAt: 마지막으로 속도를 낮춘 시각 */
     public record RateState(int rate, String verdict, String reason, int rooms, long updatedAt, long lastDemandAt,
                             long lastDecreaseAt) {}
 

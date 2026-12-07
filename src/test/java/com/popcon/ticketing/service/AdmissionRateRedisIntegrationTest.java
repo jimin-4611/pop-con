@@ -2,6 +2,8 @@ package com.popcon.ticketing.service;
 
 import com.popcon.common.constant.Policy;
 import com.popcon.ticketing.domain.ServerLoad;
+import com.popcon.ticketing.mapper.TicketingWaitingRoomMapper;
+import com.popcon.ticketing.mapper.TicketingWaitingRoomMapper.Room;
 import com.popcon.ticketing.repository.AdmissionRateRepository;
 import com.popcon.ticketing.repository.AdmissionRateRepository.RateState;
 import com.popcon.ticketing.repository.TicketingWaitingRoomRepository;
@@ -16,9 +18,13 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 
 import javax.sql.DataSource;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * [T-18] 실제 Redis로 입장 속도 조절을 확인한다: 서버 여러 대의 보고를 모아 속도를 바꾸고,
@@ -35,6 +41,7 @@ class AdmissionRateRedisIntegrationTest {
     private StringRedisTemplate redis;
     private AdmissionRateRepository rates;
     private TicketingWaitingRoomRepository rooms;
+    private TicketingWaitingRoomMapper mapper;
     private AdmissionRateService service;
 
     @BeforeEach
@@ -52,7 +59,10 @@ class AdmissionRateRedisIntegrationTest {
         redis.execute((org.springframework.data.redis.core.RedisCallback<Object>) c -> { c.serverCommands().flushDb(); return null; });
         rates = new AdmissionRateRepository(redis);
         rooms = new TicketingWaitingRoomRepository(redis);
-        service = new AdmissionRateService(new ServerLoadMonitor(mock(ObjectProvider.class)), rates, rooms, 0);
+        mapper = mock(TicketingWaitingRoomMapper.class);
+        LocalDateTime now = LocalDateTime.now(Policy.ZONE);
+        when(mapper.findOpenRooms(any())).thenReturn(List.of(new Room(TICKETING, now.minusHours(1), now.plusHours(1), 99L)));
+        service = new AdmissionRateService(new ServerLoadMonitor(mock(ObjectProvider.class)), rates, rooms, mapper, 0);
     }
 
     @AfterEach
@@ -100,7 +110,7 @@ class AdmissionRateRedisIntegrationTest {
         assertThat(lowered.rate()).isEqualTo((int) Math.floor(beforeOverload * Policy.ADMISSION_RATE_DECREASE));
         assertThat(lowered.verdict()).isEqualTo("OVERLOADED");
         assertThat(lowered.reason()).contains("spring-b");
-        assertThat(service.batchPerRoom()).isEqualTo(lowered.rate());
+        assertThat(service.pace().batch()).isEqualTo(lowered.rate());
     }
 
     @Test
@@ -119,9 +129,9 @@ class AdmissionRateRedisIntegrationTest {
         long now = System.currentTimeMillis();
         queue(100, now);
         report("spring-a", 2_000, now);
-        var fixed = new AdmissionRateService(mock(ServerLoadMonitor.class), rates, rooms, 10);
+        var fixed = new AdmissionRateService(mock(ServerLoadMonitor.class), rates, rooms, mapper, 10);
 
-        assertThat(fixed.batchPerRoom()).isEqualTo(10);
+        assertThat(fixed.pace().batch()).isEqualTo(10);
         assertThat(fixed.adjust(now).verdict()).isEqualTo("FIXED");
         assertThat(fixed.status().rate()).isEqualTo(10);
 
@@ -170,6 +180,21 @@ class AdmissionRateRedisIntegrationTest {
         assertThat(rooms.isAdmitted(TICKETING, 2, beforeDeadline + 1)).isFalse();
         assertThat(rooms.isAdmitted(TICKETING, 3, beforeDeadline + 1)).isTrue();
         assertThat(rooms.waitingCount(TICKETING)).isZero();
+    }
+
+    @Test
+    void aSecondServerDoesNotAdjustBeforeTheControlIntervalEvenAfterTheLockExpires() {
+        long now = System.currentTimeMillis();
+        queue(10, now);
+        report("spring-a", 100, now);
+
+        assertThat(service.control(now)).isTrue();
+        int rate = rates.rate().rate();
+        redis.delete("popcon:ticketing:waiting-room:admission-rate:lock");
+
+        assertThat(service.control(now + Policy.ADMISSION_CONTROL_INTERVAL_MILLIS - 200)).isFalse();
+        assertThat(rates.rate().rate()).isEqualTo(rate);
+        assertThat(service.control(now + Policy.ADMISSION_CONTROL_INTERVAL_MILLIS)).isTrue();
     }
 
     @Test

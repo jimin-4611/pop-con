@@ -122,4 +122,19 @@ class AdmissionRatePolicyTest {
         assertThat(d.rate()).isEqualTo(12);
         assertThat(d.verdict()).isEqualTo(Verdict.NO_REPORT);
     }
+
+    @Test
+    void paceSplitsTheRateAcrossRoomsWithoutExceedingIt() {
+        assertThat(AdmissionRatePolicy.pace(60, 1)).isEqualTo(new AdmissionRatePolicy.Pace(60, 1_000));
+        // 60명을 7개 회차에: 회차당 8명 (합 56명, 60명을 넘지 않는다)
+        assertThat(AdmissionRatePolicy.pace(60, 7)).isEqualTo(new AdmissionRatePolicy.Pace(8, 1_000));
+    }
+
+    @Test
+    void moreRoomsThanTheRateStretchTheIntervalInsteadOfAdmittingOneEach() {
+        // 초당 4명을 10개 회차에: 회차마다 3초에 1명 (합 초당 약 3.3명, 예전에는 초당 10명)
+        assertThat(AdmissionRatePolicy.pace(4, 10)).isEqualTo(new AdmissionRatePolicy.Pace(1, 3_000));
+        assertThat(AdmissionRatePolicy.pace(1, 2)).isEqualTo(new AdmissionRatePolicy.Pace(1, 2_000));
+        assertThat(AdmissionRatePolicy.pace(5, 0)).isEqualTo(new AdmissionRatePolicy.Pace(5, 1_000));
+    }
 }

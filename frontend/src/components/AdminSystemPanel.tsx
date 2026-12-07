@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/http';
 import AdminServerControl from './AdminServerControl';
+import { AdminAdmissionCard } from './AdminAdmissionCard';
 import { SystemLink, SystemNode, SystemState, SystemStatus, fetchSystemStatus } from '../api/systemStatus';
 
 /** 상태를 다시 묻는 간격 */
@@ -379,6 +380,8 @@ export function AdminSystemPanel() {
                 );
               })}
           </section>
+
+          <AdminAdmissionCard />
         </div>
       </div>
 

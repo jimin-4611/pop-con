@@ -13,7 +13,8 @@ for _, member in ipairs(redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', staleBefore
     redis.call('ZREM', KEYS[1], member)
     redis.call('ZREM', KEYS[2], member)
 end
-redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', now)
+-- Expired admissions stay one more TTL so a late hold can say "admission expired" instead of "enter first".
+redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', now - ttl)
 
 local initialAdmitted = tonumber(redis.call('HGET', KEYS[4], 'initialAdmitted')) or 0
 local initial = initialAdmitted < initialLimit

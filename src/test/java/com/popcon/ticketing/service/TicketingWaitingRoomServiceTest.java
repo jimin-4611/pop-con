@@ -1,6 +1,7 @@
 package com.popcon.ticketing.service;
 
 import com.popcon.common.constant.Policy;
+import com.popcon.ticketing.domain.AdmissionRatePolicy.Pace;
 import com.popcon.ticketing.dto.TicketingWaitingStatus;
 import com.popcon.ticketing.dto.TicketingWaitingStatus.State;
 import com.popcon.ticketing.mapper.TicketingWaitingRoomMapper;
@@ -44,7 +45,7 @@ class TicketingWaitingRoomServiceTest {
         LocalDateTime now = LocalDateTime.now(Policy.ZONE);
         when(mapper.findRoom(TICKETING)).thenReturn(new Room(TICKETING, now.minusHours(1), now.plusHours(1), 99L));
         admissionRate = mock(AdmissionRateService.class);
-        when(admissionRate.batchPerRoom()).thenReturn(8);
+        when(admissionRate.pace()).thenReturn(new Pace(8, Policy.WAITING_ROOM_ADMIT_INTERVAL_MILLIS));
         service = new TicketingWaitingRoomService(mapper, repository, hooks, admissionRate);
     }
 
@@ -98,34 +99,31 @@ class TicketingWaitingRoomServiceTest {
     }
 
     @Test
-    void schedulerSkipsTheDatabaseWhenNoActiveRoomHasAnyoneWaiting() {
-        when(repository.activeRoomIds(anyLong())).thenReturn(java.util.Set.of("11", "12"));
-        when(repository.waitingCount(anyLong())).thenReturn(0L);
+    void schedulerDoesNothingWhenNoRoomIsAdmittable() {
+        when(admissionRate.admittableRooms(anyLong())).thenReturn(java.util.List.of());
 
         service.admitQueuedMembers();
 
-        verify(mapper, never()).findOpenRooms(org.mockito.ArgumentMatchers.any());
         verify(repository, never()).admit(anyLong(), anyLong(), anyInt(), anyInt(), anyLong(), anyLong(), anyLong(), anyLong());
     }
 
     @Test
-    void schedulerAdmitsOnlyRoomsWithPeopleWaiting() {
+    void schedulerAdmitsEachAdmittableRoomAtTheCurrentPace() {
         LocalDateTime now = LocalDateTime.now(Policy.ZONE);
-        when(repository.activeRoomIds(anyLong())).thenReturn(java.util.Set.of("11", "12"));
-        when(repository.waitingCount(11L)).thenReturn(3L);
-        when(repository.waitingCount(12L)).thenReturn(0L);
-        when(mapper.findOpenRooms(org.mockito.ArgumentMatchers.any())).thenReturn(java.util.List.of(
-                new Room(11L, now.minusHours(1), now.plusHours(1), 99L), new Room(12L, now.minusHours(1), now.plusHours(1), 99L)));
+        when(admissionRate.admittableRooms(anyLong())).thenReturn(java.util.List.of(
+                new Room(11L, now.minusHours(1), now.plusHours(1), 99L)));
+        when(admissionRate.pace()).thenReturn(new Pace(1, 3_000));
 
         service.admitQueuedMembers();
 
-        verify(repository).admit(eq(11L), anyLong(), anyInt(), anyInt(), anyLong(), anyLong(), anyLong(), anyLong());
+        verify(repository).admit(eq(11L), anyLong(), eq(Policy.WAITING_ROOM_INITIAL_ADMISSION), eq(1), eq(3_000L),
+                anyLong(), anyLong(), anyLong());
         verify(repository, never()).admit(eq(12L), anyLong(), anyInt(), anyInt(), anyLong(), anyLong(), anyLong(), anyLong());
     }
 
     @Test
     void admissionUsesTheBatchSizeFromTheLoadBasedRate() {
-        when(admissionRate.batchPerRoom()).thenReturn(30);
+        when(admissionRate.pace()).thenReturn(new Pace(30, Policy.WAITING_ROOM_ADMIT_INTERVAL_MILLIS));
         joinReturns(new Snapshot(State.WAITING, 0, 50, 0, 0));
         when(repository.status(eq(TICKETING), eq(MEMBER), anyLong(), eq(false), anyLong(), anyLong(), anyLong()))
                 .thenReturn(new Snapshot(State.ADMITTED, 0, 0, 0, 0));
@@ -138,12 +136,22 @@ class TicketingWaitingRoomServiceTest {
 
     @Test
     void estimatedWaitFollowsTheCurrentAdmissionRate() {
-        when(admissionRate.batchPerRoom()).thenReturn(30);
+        when(admissionRate.pace()).thenReturn(new Pace(30, Policy.WAITING_ROOM_ADMIT_INTERVAL_MILLIS));
         when(repository.status(eq(TICKETING), eq(MEMBER), anyLong(), anyBoolean(), anyLong(), anyLong(), anyLong()))
                 .thenReturn(new Snapshot(State.WAITING, 300, 50, System.currentTimeMillis(), 0));
 
         // 300번째, 배치당 30명, 1초 간격 → 약 10초 (+ 스케줄러 지연 1초)
         assertThat(service.status(TICKETING, MEMBER).estimatedWaitSeconds()).isBetween(10L, 12L);
+    }
+
+    @Test
+    void estimatedWaitUsesTheLongerIntervalWhenManyRoomsShareASlowRate() {
+        when(admissionRate.pace()).thenReturn(new Pace(1, 3_000));
+        when(repository.status(eq(TICKETING), eq(MEMBER), anyLong(), anyBoolean(), anyLong(), anyLong(), anyLong()))
+                .thenReturn(new Snapshot(State.WAITING, 9, 50, System.currentTimeMillis(), 0));
+
+        // 10번째(순번 9), 3초마다 1명 → 약 27초 (+ 스케줄러 지연 1초)
+        assertThat(service.status(TICKETING, MEMBER).estimatedWaitSeconds()).isBetween(27L, 29L);
     }
 
     @Test
@@ -198,13 +206,72 @@ class TicketingWaitingRoomServiceTest {
         assertThat(service.join(12L, MEMBER).state()).isEqualTo(State.NOT_OPEN);
     }
 
+    /** 정책: 오픈 10분 전부터 줄을 서고, 입장은 오픈 시각부터 (TKT-9) */
     @Test
-    void aMissingRoomIsCachedAsClosed() {
+    void joinBeforeOpenWithinTheEntryWindowQueuesButIsNotAdmitted() {
+        LocalDateTime now = LocalDateTime.now(Policy.ZONE);
+        when(mapper.findRoom(12L)).thenReturn(new Room(12L, now.plusMinutes(5), now.plusHours(2), 99L));
+        // 첫 입장 몫이 비어 있는 맨 앞 순번이라도 오픈 전에는 입장시키지 않는다
+        when(repository.status(eq(12L), eq(MEMBER), anyLong(), eq(true), anyLong(), anyLong(), anyLong()))
+                .thenReturn(new Snapshot(State.WAITING, 0, 0, 0, 0));
+
+        TicketingWaitingStatus status = service.join(12L, MEMBER);
+
+        assertThat(status.state()).isEqualTo(State.WAITING);
+        assertThat(status.estimatedWaitSeconds()).isBetween(295L, 302L);
+        assertThat(status.pollAfterSeconds()).isEqualTo(5);
+        verify(repository).rememberRoom(eq(12L), anyLong());
+        verify(repository, never()).admit(anyLong(), anyLong(), anyInt(), anyInt(), anyLong(), anyLong(), anyLong(), anyLong());
+    }
+
+    @Test
+    void joinEarlierThanTheEntryWindowIsStillNotOpen() {
+        LocalDateTime now = LocalDateTime.now(Policy.ZONE);
+        when(mapper.findRoom(12L)).thenReturn(new Room(12L,
+                now.plusMinutes(Policy.WAITING_ROOM_ENTRY_BEFORE_MINUTES).plusMinutes(1), now.plusHours(2), 99L));
+
+        assertThat(service.join(12L, MEMBER).state()).isEqualTo(State.NOT_OPEN);
+        verify(repository, never()).status(anyLong(), anyLong(), anyLong(), anyBoolean(), anyLong(), anyLong(), anyLong());
+    }
+
+    @Test
+    void statusBeforeOpenEstimatesFromTheOpeningTime() {
+        LocalDateTime now = LocalDateTime.now(Policy.ZONE);
+        when(mapper.findRoom(12L)).thenReturn(new Room(12L, now.plusMinutes(5), now.plusHours(2), 99L));
+        when(repository.status(eq(12L), eq(MEMBER), anyLong(), eq(false), anyLong(), anyLong(), anyLong()))
+                .thenReturn(new Snapshot(State.WAITING, 0, 0, 0, 0));
+
+        TicketingWaitingStatus status = service.status(12L, MEMBER);
+
+        assertThat(status.estimatedWaitSeconds()).isBetween(295L, 302L);
+        assertThat(status.pollAfterSeconds()).isEqualTo(5);
+    }
+
+    /** 공개된 일반예매 회차(대기실 없음)는 CLOSED이고 캐시한다 */
+    @Test
+    void aPublishedRoundWithoutWaitingRoomIsCachedAsClosed() {
         when(mapper.findRoom(13L)).thenReturn(null);
+        when(mapper.existsPublishedTicketing(13L)).thenReturn(true);
 
         assertThat(service.join(13L, MEMBER).state()).isEqualTo(State.CLOSED);
         assertThat(service.join(13L, MEMBER).state()).isEqualTo(State.CLOSED);
         verify(mapper).findRoom(13L);
+        verify(mapper).existsPublishedTicketing(13L);
+    }
+
+    /** [T-18] BBC-2: 없거나 공개되지 않은 회차의 대기실 입장은 200 CLOSED가 아니라 404 (캐시한다) */
+    @Test
+    void aMissingOrUnpublishedRoundIsNotFound() {
+        when(mapper.findRoom(14L)).thenReturn(null);
+        when(mapper.existsPublishedTicketing(14L)).thenReturn(false);
+
+        for (int i = 0; i < 2; i++) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.join(14L, MEMBER))
+                    .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode().value()).isEqualTo(404));
+        }
+        verify(mapper).findRoom(14L);
+        verify(mapper).existsPublishedTicketing(14L);
     }
 
     @Test

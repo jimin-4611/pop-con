@@ -16,7 +16,23 @@ public final class AdmissionRatePolicy {
 
     public record Decision(int rate, Verdict verdict, String reason) {}
 
+    /** 회차 하나가 intervalMillis마다 batch명씩 들여보낸다 */
+    public record Pace(int batch, long intervalMillis) {}
+
     private AdmissionRatePolicy() {}
+
+    /**
+     * 전체 속도(명/초)를 회차들에 나눈다. 회차마다 내림하므로 합이 속도를 넘지 않는다.
+     * 한 명도 안 돌아가는 회차는 1명씩 들여보내는 대신 간격을 늘린다 (회차가 많을 때 속도를 넘지 않게)
+     */
+    public static Pace pace(int rate, int rooms) {
+        long base = Policy.WAITING_ROOM_ADMIT_INTERVAL_MILLIS;
+        long perBaseTimesRooms = (long) clamp(rate) * base;
+        long roomsTimesSecond = 1_000L * Math.max(1, rooms);
+        int batch = (int) (perBaseTimesRooms / roomsTimesSecond);
+        if (batch >= 1) return new Pace(batch, base);
+        return new Pace(1, base * Math.ceilDiv(roomsTimesSecond, perBaseTimesRooms));
+    }
 
     /** sinceDecreaseMillis: 마지막으로 속도를 낮춘 뒤 지난 시간 */
     public static Decision next(int currentRate, List<ServerLoad> loads, boolean demand, long idleMillis,

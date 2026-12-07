@@ -73,6 +73,15 @@ public class TicketingWaitingRoomRepository {
         return untilAt != null && now < untilAt;
     }
 
+    /**
+     * [T-18] 입장 허용을 받았지만 유효시간이 지났는지 (선점 거부 안내를 "입장 시간 지남"과 "먼저 입장"으로 나눈다).
+     * 지난 입장 기록은 admit 스크립트가 유효시간만큼 더 남겨 둔 뒤 지운다. 그 뒤에는 입장한 적 없는 것으로 본다
+     */
+    public boolean hasExpiredAdmission(long ticketingId, long memberId, long now) {
+        Double untilAt = redis.opsForZSet().score(keys(ticketingId).get(2), arg(memberId));
+        return untilAt != null && now >= untilAt;
+    }
+
     private static long number(List<?> values, int index) {
         return ((Number) values.get(index)).longValue();
     }

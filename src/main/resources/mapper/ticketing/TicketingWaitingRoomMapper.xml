@@ -14,6 +14,14 @@
            AND t.ticketing_id = #{ticketingId}
     </select>
 
+    <select id="existsPublishedTicketing" resultType="boolean">
+        SELECT EXISTS (SELECT 1
+                         FROM ticketing t
+                         JOIN event e ON e.event_id = t.event_id
+                        WHERE t.ticketing_id = #{ticketingId}
+                          AND e.status = 'APPROVED' AND e.sale_type = 'SEAT')
+    </select>
+
     <select id="findOpenRooms" resultType="com.popcon.ticketing.mapper.TicketingWaitingRoomMapper$Room">
         <include refid="room"/>
            AND t.booking_opens_at &lt;= #{now} AND t.booking_closes_at &gt; #{now}
