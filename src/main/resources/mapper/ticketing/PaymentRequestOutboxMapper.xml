@@ -7,18 +7,45 @@
         VALUES (#{orderId}, 'PAYMENT_REQUEST', #{payload})
     </insert>
 
-    <select id="existsRequest" resultType="int">
-        SELECT COUNT(*)
+    <!--
+      거절 표시는 payload의 rejectReason에 둔다 (전용 컬럼이 없다).
+      PUBLISHED라도 거절 표시가 없으면 아직 큐에 있거나 처리 중인 요청이라 되돌리지 않는다 (같은 주문 승인이 두 번 시작되지 않게).
+      결제 기록이 있으면 이미 승인이 시작된 주문이라 되돌리지 않는다.
+    -->
+    <update id="resetRejectedRequest">
+        UPDATE payment_outbox
+           SET status = 'PENDING', payload = #{payload}, attempt_count = 0, last_error = NULL, published_at = NULL
+         WHERE order_id = #{orderId}
+           AND event_type = 'PAYMENT_REQUEST'
+           AND status = 'PUBLISHED'
+           AND JSON_EXTRACT(payload, '$.rejectReason') IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM payment p WHERE p.order_type = 'RESERVATION' AND p.order_id = #{orderId})
+    </update>
+
+    <update id="markRejected">
+        UPDATE payment_outbox
+           SET payload = JSON_SET(payload, '$.rejectReason', #{reason})
+         WHERE order_id = #{orderId}
+           AND event_type = 'PAYMENT_REQUEST'
+           AND status = 'PUBLISHED'
+           <if test="requestId != null">
+           AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.requestId')) = #{requestId}
+           </if>
+    </update>
+
+    <select id="findRequest" resultType="com.popcon.ticketing.mapper.PaymentRequestOutboxMapper$RequestState">
+        SELECT status, JSON_UNQUOTE(JSON_EXTRACT(payload, '$.rejectReason')) AS reject_reason
           FROM payment_outbox
          WHERE order_id = #{orderId}
            AND event_type = 'PAYMENT_REQUEST'
     </select>
 
     <select id="lockPendingRequests" resultType="com.popcon.ticketing.mapper.PaymentRequestOutboxMapper$RequestOutboxRow">
-        SELECT outbox_id, order_id, CAST(payload AS CHAR) AS payload
+        SELECT outbox_id, order_id, CAST(payload AS CHAR) AS payload, attempt_count
           FROM payment_outbox
          WHERE status = 'PENDING'
            AND event_type = 'PAYMENT_REQUEST'
+           AND attempt_count &lt; #{maxAttempts}
          ORDER BY outbox_id
          LIMIT #{limit}
            FOR UPDATE SKIP LOCKED

@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -18,12 +19,14 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * [T-07][T-10] 토스페이먼츠 테스트 모드. API 개별 연동 키(test_ck / test_sk)와 결제위젯 키(test_gck / test_gsk) 모두 쓴다.
  * 시크릿 키는 환경변수로만 받는다. 테스트 키가 아니면 서버를 띄우지 않는다 (AGENTS.md 12장: PG 테스트 모드까지만).
  * PG 거래 ID(payment.pg_tid)는 토스 paymentKey다. 위젯 키로는 주문번호 조회가 안 돼서 조회·취소는 paymentKey로 한다.
- * - 승인: POST /v1/payments/confirm. 4xx(카드 거절·인증 만료·이미 처리됨)면 조회로 실제 상태를 확인해 정한다
+ * - 승인: POST /v1/payments/confirm. 4xx(카드 거절·인증 만료·이미 처리됨)면 조회로 실제 상태를 확인해 정한다.
+ *   조회가 승인 → 승인, 실패로 끝남(ABORTED·EXPIRED)·결제 없음 → 거절, 그 밖(처리 중·조회 실패)은 결과 불명확으로 남긴다
  * - 조회: GET /v1/payments/{paymentKey} (paymentKey를 모르면 GET /v1/payments/orders/{orderId})
  * - 취소: POST /v1/payments/{paymentKey}/cancel (Idempotency-Key = 환불 취소 키)
  */
@@ -32,16 +35,23 @@ import java.util.Map;
 @ConditionalOnProperty(name = "popcon.pg.provider", havingValue = "toss")
 public class TossPgClient implements PgClient {
     private static final Logger log = LoggerFactory.getLogger(TossPgClient.class);
+    static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
+    static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
+    /** 승인 한 번이 걸릴 수 있는 최대 시간: 승인 요청 + (4xx면) 조회 요청. 결과 재확인은 이보다 늦게 시작해야 한다 */
+    public static final Duration MAX_CONFIRM_DURATION = CONNECT_TIMEOUT.plus(READ_TIMEOUT).multipliedBy(2);
+    /** 조회가 이 코드로 거절되면 결제가 없거나 키가 틀린 것이라 승인될 수 없다. 429 같은 나머지 4xx는 결과 불명확 */
+    private static final Set<HttpStatusCode> DEFINITE_INQUIRY_REJECTIONS = Set.of(
+            HttpStatus.BAD_REQUEST, HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN, HttpStatus.NOT_FOUND);
 
     private final RestClient rest;
     private final String clientKey;
 
     @Autowired
     public TossPgClient(RestClient.Builder builder, Environment env) {
-        // 승인은 보통 몇 초 안에 끝난다. 결과 재확인(PaymentService)이 이 시간보다 늦게 시작해야 겹치지 않는다
+        // 승인은 보통 몇 초 안에 끝난다. 결과 재확인(PaymentService)이 MAX_CONFIRM_DURATION보다 늦게 시작해야 겹치지 않는다
         this(builder.requestFactory(ClientHttpRequestFactoryBuilder.detect().build(ClientHttpRequestFactorySettings.defaults()
-                        .withConnectTimeout(Duration.ofSeconds(3))
-                        .withReadTimeout(Duration.ofSeconds(10)))),
+                        .withConnectTimeout(CONNECT_TIMEOUT)
+                        .withReadTimeout(READ_TIMEOUT))),
                 env.getProperty("popcon.pg.toss.client-key", ""),
                 env.getProperty("popcon.pg.toss.secret-key", ""),
                 env.getProperty("popcon.pg.toss.base-url", "https://api.tosspayments.com"));
@@ -83,15 +93,24 @@ public class TossPgClient implements PgClient {
         } catch (HttpClientErrorException e) {
             String reason = errorMessage(e);
             log.info("[T-07] 토스 승인 거절 order={} : {}", orderKey, reason);
-            // ALREADY_PROCESSED_PAYMENT처럼 이미 승인된 경우가 있어 실제 상태를 확인한다. 5xx·네트워크 오류는 그대로 던진다
+            // ALREADY_PROCESSED_PAYMENT처럼 이미 승인됐거나 앞선 승인 요청이 아직 처리 중일 수 있어 실제 상태를 확인한다.
+            // 거절로 닫으면 메인 앱이 좌석을 반환하므로, 승인될 수 없다고 확실할 때만 거절로 닫는다. 5xx·네트워크 오류는 그대로 던진다
+            PgResult now;
             try {
-                PgResult now = inquire(orderKey, paymentKey);
-                if (now.status() == Status.APPROVED || now.status() == Status.PROCESSING) return now;
+                now = inquire(orderKey, paymentKey);
             } catch (HttpClientErrorException inquiryRejected) {
-                // 키가 틀린 경우처럼 조회도 거절되면 승인될 수 없으므로 거절로 닫는다 (결과 불명확으로 남기지 않는다)
+                if (!DEFINITE_INQUIRY_REJECTIONS.contains(inquiryRejected.getStatusCode())) {
+                    throw new IllegalStateException("토스 승인 거절 뒤 조회 실패, 결과 불명확: " + errorMessage(inquiryRejected),
+                            inquiryRejected);
+                }
                 log.warn("[T-07] 토스 조회도 거절 order={} : {}", orderKey, errorMessage(inquiryRejected));
+                return new PgResult(Status.DECLINED, paymentKey, paymentKey, reason, orderKey);
             }
-            return new PgResult(Status.DECLINED, paymentKey, paymentKey, reason, orderKey);
+            return switch (now.status()) {
+                case DECLINED, NOT_FOUND -> new PgResult(Status.DECLINED, paymentKey, paymentKey, reason, orderKey);
+                // IN_PROGRESS(AUTHORIZED)·처리 중은 결과를 정하지 않는다 → 재확인이 다시 묻는다
+                case APPROVED, PROCESSING, AUTHORIZED -> now;
+            };
         }
     }
 

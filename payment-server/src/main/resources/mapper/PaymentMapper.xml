@@ -100,11 +100,46 @@
         UPDATE payment SET status = 'UNKNOWN' WHERE payment_id = #{paymentId} AND status = 'REQUESTED'
     </update>
 
+    <select id="lockPaymentStatus" resultType="string">
+        SELECT status FROM payment WHERE payment_id = #{paymentId} FOR UPDATE
+    </select>
+
+    <update id="recordLateApprovalTid">
+        UPDATE payment SET pg_tid = #{pgTid} WHERE payment_id = #{paymentId} AND status = 'FAILED'
+    </update>
+
+    <!-- 재확인이 끝나면 정해지지 않은 건도 updated_at을 올리므로(touchUnresolved) updated_at 순서로 돌아가며 고른다 -->
     <select id="findUnresolved" resultType="com.popcon.payment.mapper.PaymentMapper$PaymentRow">
         SELECT <include refid="paymentColumns"/>
           FROM payment p
          WHERE p.status IN ('REQUESTED', 'UNKNOWN') AND p.updated_at &lt;= #{before}
+           AND p.requested_at &gt; #{giveUpBefore}
+         ORDER BY p.updated_at, p.payment_id
+         LIMIT #{limit}
+    </select>
+
+    <!-- 재확인 기간이 지난 건은 마지막으로 한 번만 고른다: 그 뒤 markGivenUp이 updated_at을 요청 시각 + 기간 이후로 둔다.
+         그 전의 수정(touchUnresolved·UNKNOWN 표시)은 요청 시각 + 기간 전 값이므로 이 조건으로 "아직 알리지 않은 건"을 가린다 -->
+    <select id="findExpiredUnresolved" resultType="com.popcon.payment.mapper.PaymentMapper$PaymentRow">
+        SELECT <include refid="paymentColumns"/>
+          FROM payment p
+         WHERE p.status IN ('REQUESTED', 'UNKNOWN') AND p.requested_at &lt;= #{giveUpBefore}
+           AND p.updated_at &lt; p.requested_at + INTERVAL #{maxUnresolvedSeconds} SECOND
          ORDER BY p.payment_id
          LIMIT #{limit}
     </select>
+
+    <!-- 재확인이 오래 걸려 기간을 넘긴 뒤에 올려도 마지막 재확인·알림을 건너뛰지 않게 요청 시각 + 기간 1초 전까지만 올린다 -->
+    <update id="touchUnresolved">
+        UPDATE payment
+           SET updated_at = LEAST(CURRENT_TIMESTAMP(3),
+                                  requested_at + INTERVAL #{maxUnresolvedSeconds} SECOND - INTERVAL 1 SECOND)
+         WHERE payment_id = #{paymentId} AND status IN ('REQUESTED', 'UNKNOWN')
+    </update>
+
+    <update id="markGivenUp">
+        UPDATE payment
+           SET updated_at = GREATEST(CURRENT_TIMESTAMP(3), requested_at + INTERVAL #{maxUnresolvedSeconds} SECOND)
+         WHERE payment_id = #{paymentId} AND status IN ('REQUESTED', 'UNKNOWN')
+    </update>
 </mapper>

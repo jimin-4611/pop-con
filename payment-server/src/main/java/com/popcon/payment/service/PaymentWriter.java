@@ -8,6 +8,9 @@ import com.popcon.payment.mapper.PaymentMapper.HeldOrderRow;
 import com.popcon.payment.mapper.PaymentMapper.OrderRow;
 import com.popcon.payment.mapper.PaymentMapper.PaymentRow;
 import com.popcon.payment.mapper.PaymentMapper.TransferRow;
+import com.popcon.payment.mapper.RefundMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -23,16 +26,20 @@ import java.util.Map;
 @Service
 @Profile("payment")
 public class PaymentWriter {
+    private static final Logger log = LoggerFactory.getLogger(PaymentWriter.class);
     static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter KEY_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private final PaymentMapper paymentMapper;
     private final OutboxMapper outboxMapper;
+    private final RefundMapper refundMapper;
     private final ObjectMapper objectMapper;
 
-    public PaymentWriter(PaymentMapper paymentMapper, OutboxMapper outboxMapper, ObjectMapper objectMapper) {
+    public PaymentWriter(PaymentMapper paymentMapper, OutboxMapper outboxMapper, RefundMapper refundMapper,
+                         ObjectMapper objectMapper) {
         this.paymentMapper = paymentMapper;
         this.outboxMapper = outboxMapper;
+        this.refundMapper = refundMapper;
         this.objectMapper = objectMapper;
     }
 
@@ -147,12 +154,18 @@ public class PaymentWriter {
         return new Prepared(prepared, null);
     }
 
-    /** 승인·거절 결과와 발행할 메시지(아웃박스)를 같은 트랜잭션에 저장한다. 이미 확정된 결과면 아무것도 안 한다 */
+    /**
+     * 승인·거절 결과와 발행할 메시지(아웃박스)를 같은 트랜잭션에 저장한다. 이미 확정된 결과면 아무것도 안 한다.
+     * 단, 실패로 닫은 결제가 PG에서 승인됐으면 전액 환불을 남긴다 (refundLateApproval)
+     */
     @Transactional
     public boolean complete(PaymentRow payment, boolean approved, String pgTid, String failReason) {
         String status = approved ? "APPROVED" : "FAILED";
         String reason = failReason == null ? null : failReason.substring(0, Math.min(failReason.length(), 200));
-        if (paymentMapper.completePayment(payment.paymentId(), status, pgTid, reason) == 0) return false;
+        if (paymentMapper.completePayment(payment.paymentId(), status, pgTid, reason) == 0) {
+            if (approved) refundLateApproval(payment, pgTid);
+            return false;
+        }
         Map<String, Object> message = new LinkedHashMap<>();
         message.put("type", payment.orderType());
         message.put("orderId", payment.orderId());
@@ -162,6 +175,28 @@ public class PaymentWriter {
         message.put("pgTid", pgTid);
         outboxMapper.insertOutbox(payment.orderId(), OrderType.valueOf(payment.orderType()).eventType(), toJson(message));
         return true;
+    }
+
+    /**
+     * 실패로 이미 닫은 결제에 PG 승인이 늦게 온 경우 (승인 응답이 재확인의 실패 처리보다 늦게 온 경우 등).
+     * 메인 앱은 실패 메시지를 받고 좌석을 반환했으므로 주문을 살리지 않고, 결제 금액 전액을 ORDER_VOID로 환불 요청한다
+     * (RefundProcessor가 PG 취소). 결제 행을 잠가 같은 결제의 늦은 승인이 동시에 와도 환불 요청은 한 건만 남긴다.
+     */
+    private void refundLateApproval(PaymentRow payment, String pgTid) {
+        if (!"FAILED".equals(paymentMapper.lockPaymentStatus(payment.paymentId()))) return;
+        log.error("[T-07] 실패로 닫은 결제가 PG에서 승인됨, 전액 환불 요청 paymentId={} order={} amount={}",
+                payment.paymentId(), orderKey(payment), payment.amount());
+        String tid = pgTid != null ? pgTid : payment.pgTid();
+        if (tid == null) {
+            // PG 거래 ID가 없는 환불은 RefundProcessor가 PG 취소 없이 끝내 버리므로 환불 요청을 남기지 않는다
+            // TODO(확인 필요): 거래 ID 없이 승인된 경우의 처리 방법 (토스·모의 PG 승인은 늘 거래 ID를 준다)
+            log.error("[T-07] PG 거래 ID가 없어 환불 요청을 남기지 못함, 관리자 확인 필요 paymentId={}", payment.paymentId());
+            return;
+        }
+        paymentMapper.recordLateApprovalTid(payment.paymentId(), tid);
+        if (refundMapper.insertVoidRefund(payment.paymentId()) == 0) {
+            log.warn("[T-07] 이미 환불 요청이 있는 결제 paymentId={}", payment.paymentId());
+        }
     }
 
     @Transactional

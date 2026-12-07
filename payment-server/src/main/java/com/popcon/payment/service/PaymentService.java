@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 /**
@@ -20,13 +21,22 @@ import java.time.LocalDateTime;
  * 1) REQUESTED 기록 커밋 → 2) PG 승인 요청(트랜잭션 밖) → 3) 결과 + 아웃박스 커밋.
  * 2)에서 응답을 못 받거나 3) 전에 서버가 꺼지면, 재확인 스케줄러가 주문 키로 PG에 결과를 다시 묻는다.
  * 결과가 불명확한 동안 결제 기록이 REQUESTED/UNKNOWN으로 남아 있어 메인 앱은 좌석을 재판매하지 않는다.
+ * 요청 후 MAX_UNRESOLVED가 지나도 정해지지 않은 결제는 마지막으로 한 번 더 묻고, 그래도 모르면 오류 로그를 한 번 남기고
+ * 자동 재확인을 멈춘다 (상태는 그대로, 관리자 확인 대상).
  */
 @Service
 @Profile("payment")
 public class PaymentService {
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
-    /** PG 응답 대기(모의 5초, 토스 10초)보다 충분히 긴 시간이 지난 건만 재확인한다 → 진행 중인 요청과 겹치지 않는다 */
-    private static final int RECHECK_AFTER_SECONDS = 15;
+    /**
+     * 승인 한 번의 최대 소요 시간(토스: 승인 13초 + 거절 뒤 조회 13초 = 약 26초, TossPgClient.MAX_CONFIRM_DURATION)보다
+     * 충분히 긴 시간이 지난 건만 재확인한다 → 진행 중인 승인과 겹쳐 같은 결제를 다시 승인하지 않는다.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값
+     */
+    static final int RECHECK_AFTER_SECONDS = 40;
+    /** TODO(확인 필요): 기능설계서 9장에 없는 값. 결과 불명확 결제를 자동으로 재확인하는 최대 시간 (결제 요청 시각부터) */
+    static final Duration MAX_UNRESOLVED = Duration.ofMinutes(30);
+    static final int RECHECK_BATCH_SIZE = 50;
 
     private final PaymentWriter writer;
     private final PaymentMapper paymentMapper;
@@ -98,25 +108,45 @@ public class PaymentService {
 
     @Scheduled(fixedDelay = 5_000, initialDelay = 5_000)
     public void recheckUnresolved() {
-        LocalDateTime before = LocalDateTime.now(PaymentWriter.ZONE).minusSeconds(RECHECK_AFTER_SECONDS);
-        for (PaymentRow payment : paymentMapper.findUnresolved(before, 50)) {
-            String key = PaymentWriter.orderKey(payment);
-            try {
-                PgResult result = pgClient.inquire(key, payment.pgTid());
-                if (result.status() == PgClient.Status.AUTHORIZED) {
-                    // 고객 인증은 끝났는데 승인 요청이 PG에 닿지 못했다 → 같은 결제 키로 승인을 다시 요청한다
-                    result = pgClient.confirm(key, result.paymentKey(), payment.amount());
-                }
-                if (result.status() == PgClient.Status.NOT_FOUND) {
-                    // PG가 요청을 받은 적이 없다 → 돈이 나가지 않았으므로 실패로 닫고 좌석을 반환하게 한다
-                    writer.complete(payment, false, null, "PG에 승인 요청 기록 없음");
-                    log.info("[T-07] 재확인: PG 기록 없음 → 실패 처리 order={}", key);
-                } else if (apply(payment, result)) {
-                    log.info("[T-07] 재확인으로 결과 확정 order={} status={}", key, result.status());
-                }
-            } catch (RuntimeException e) {
-                log.warn("[T-07] 재확인 실패, 다음에 다시 시도 order={} : {}", key, e.getMessage());
+        LocalDateTime now = LocalDateTime.now(PaymentWriter.ZONE);
+        LocalDateTime giveUpBefore = now.minus(MAX_UNRESOLVED);
+        for (PaymentRow payment : paymentMapper.findUnresolved(now.minusSeconds(RECHECK_AFTER_SECONDS), giveUpBefore,
+                RECHECK_BATCH_SIZE)) {
+            // 정해지지 않은 건도 수정 시각을 올려, PG 오류가 계속돼도 같은 건만 앞에 남지 않고 다른 건이 차례를 받는다
+            if (!recheck(payment)) paymentMapper.touchUnresolved(payment.paymentId(), MAX_UNRESOLVED.toSeconds());
+        }
+        for (PaymentRow payment : paymentMapper.findExpiredUnresolved(giveUpBefore, MAX_UNRESOLVED.toSeconds(),
+                RECHECK_BATCH_SIZE)) {
+            if (recheck(payment)) continue;
+            // 다시 고르지 않게 표시한다 → 로그는 건마다 한 번
+            paymentMapper.markGivenUp(payment.paymentId(), MAX_UNRESOLVED.toSeconds());
+            log.error("[T-07] 결제 결과를 {}분 동안 정하지 못해 자동 재확인을 멈춤, 관리자 확인 필요 paymentId={} order={} status={}",
+                    MAX_UNRESOLVED.toMinutes(), payment.paymentId(), PaymentWriter.orderKey(payment), payment.status());
+        }
+    }
+
+    /** @return 결과를 정했으면 true (다른 경로가 먼저 정한 경우 포함). PG가 아직 처리 중이거나 묻지 못했으면 false */
+    private boolean recheck(PaymentRow payment) {
+        String key = PaymentWriter.orderKey(payment);
+        try {
+            PgResult result = pgClient.inquire(key, payment.pgTid());
+            if (result.status() == PgClient.Status.AUTHORIZED) {
+                // 고객 인증은 끝났는데 승인 요청이 PG에 닿지 못했다 → 같은 결제 키로 승인을 다시 요청한다
+                result = pgClient.confirm(key, result.paymentKey(), payment.amount());
             }
+            if (result.status() == PgClient.Status.NOT_FOUND) {
+                // PG가 요청을 받은 적이 없다 → 돈이 나가지 않았으므로 실패로 닫고 좌석을 반환하게 한다
+                writer.complete(payment, false, null, "PG에 승인 요청 기록 없음");
+                log.info("[T-07] 재확인: PG 기록 없음 → 실패 처리 order={}", key);
+                return true;
+            }
+            if (apply(payment, result)) {
+                log.info("[T-07] 재확인으로 결과 확정 order={} status={}", key, result.status());
+            }
+            return result.status() == PgClient.Status.APPROVED || result.status() == PgClient.Status.DECLINED;
+        } catch (RuntimeException e) {
+            log.warn("[T-07] 재확인 실패, 다음에 다시 시도 order={} : {}", key, e.getMessage());
+            return false;
         }
     }
 
@@ -124,7 +154,7 @@ public class PaymentService {
         return switch (result.status()) {
             case APPROVED -> writer.complete(payment, true, result.tid(), null);
             case DECLINED -> writer.complete(payment, false, result.tid(), result.message());
-            // PG가 아직 처리 중이면 결과를 정하지 않고 다음 재확인을 기다린다
+            // PG가 아직 처리 중이면 결과를 정하지 않고 다음 재확인을 기다린다 (MAX_UNRESOLVED까지)
             case PROCESSING, AUTHORIZED, NOT_FOUND -> false;
         };
     }

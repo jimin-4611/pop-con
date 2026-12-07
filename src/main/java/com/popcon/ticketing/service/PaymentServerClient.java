@@ -21,8 +21,22 @@ public class PaymentServerClient {
 
     private final RestClient paymentRestClient;
 
+    /**
+     * 결제 서버가 결제 준비 응답으로 마지막에 알려 준 PG (MOCK / TOSS). 이 서버가 아직 결제 준비를 부른 적이 없으면 null.
+     * PG는 결제 서버 설정(popcon.pg.provider)으로 정해져 실행 중에는 바뀌지 않는다
+     */
+    private volatile String knownProvider;
+
     public PaymentServerClient(RestClient paymentRestClient) {
         this.paymentRestClient = paymentRestClient;
+    }
+
+    /**
+     * [T-07] 결제창 인증 결과(paymentKey·orderKey)가 있어야 승인할 수 있는 PG인지 (토스).
+     * PG를 아직 모르면 false: 예전처럼 결제 서버가 확인하고 거절한다
+     */
+    public boolean requiresPaymentKey() {
+        return "TOSS".equals(knownProvider);
     }
 
     /** orderType: RESERVATION / TRANSFER. 결제 서버의 4xx 메시지는 그대로 화면에 보여 준다 */
@@ -34,6 +48,7 @@ public class PaymentServerClient {
                     .retrieve()
                     .body(PaymentCheckout.class);
             if (checkout == null) throw new BookingException(HttpStatus.SERVICE_UNAVAILABLE, "결제를 준비하지 못했어요.");
+            if (checkout.provider() != null) knownProvider = checkout.provider();
             return checkout;
         } catch (RestClientResponseException e) {
             HttpStatusCode code = e.getStatusCode();

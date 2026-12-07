@@ -3,6 +3,7 @@ package com.popcon.ticketing.messaging;
 import com.popcon.orderpayment.service.OrderPaymentService;
 import com.popcon.ticketing.config.PaymentMessagingConfig;
 import com.popcon.ticketing.dto.BookingDtos.PaymentResultMessage;
+import com.popcon.ticketing.service.PaymentRequestService;
 import com.popcon.ticketing.service.ReservationStateService;
 import com.popcon.ticketing.service.TicketTransferService;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
@@ -20,18 +21,25 @@ public class PaymentResultListener {
     private final ReservationStateService stateService;
     private final TicketTransferService transferService;
     private final OrderPaymentService orderPayments;
+    private final PaymentRequestService paymentRequests;
 
     public PaymentResultListener(ReservationStateService stateService, TicketTransferService transferService,
-                                 OrderPaymentService orderPayments) {
+                                 OrderPaymentService orderPayments, PaymentRequestService paymentRequests) {
         this.stateService = stateService;
         this.transferService = transferService;
         this.orderPayments = orderPayments;
+        this.paymentRequests = paymentRequests;
     }
 
-    /** [T-08] 예매 결제는 예매 확정, [T-21] 양도 결제는 양도 성사, [F][B-04][P] 후원·숙소 예약·입장권은 각 도메인이 확정 */
+    /**
+     * [T-08] 예매 결제는 예매 확정, [T-21] 양도 결제는 양도 성사, [F][B-04][P] 후원·숙소 예약·입장권은 각 도메인이 확정.
+     * [T-07] REJECTED는 결제가 시작되지 않은 요청이라 어느 도메인에도 실패로 넘기지 않는다 (넘기면 예매가 취소된다)
+     */
     @RabbitListener(queues = PaymentMessagingConfig.RESULT_QUEUE, concurrency = "2-4")
     public void onPaymentResult(PaymentResultMessage message) {
-        if (message.isTransfer()) {
+        if (message.isRejected()) {
+            paymentRequests.applyRejection(message);
+        } else if (message.isTransfer()) {
             transferService.applyPaymentResult(message);
         } else if (orderPayments.handles(message)) {
             orderPayments.applyPaymentResult(message);

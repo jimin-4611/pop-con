@@ -11,6 +11,7 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -103,6 +104,65 @@ class TossPgClientTest {
 
         assertThat(result.status()).isEqualTo(Status.DECLINED);
         assertThat(result.message()).contains("UNAUTHORIZED_KEY");
+    }
+
+    @Test
+    void 인증_만료로_조회가_EXPIRED면_DECLINED() {
+        toss.expect(requestTo(BASE + "/v1/payments/confirm"))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON).body(error("NOT_FOUND_PAYMENT_SESSION")));
+        toss.expect(requestTo(BASE + "/v1/payments/" + KEY))
+                .andRespond(withSuccess(payment("EXPIRED"), MediaType.APPLICATION_JSON));
+
+        assertThat(client.confirm(ORDER, KEY, 30000).status()).isEqualTo(Status.DECLINED);
+    }
+
+    @Test
+    void 승인이_4xx여도_조회가_IN_PROGRESS면_거절로_닫지_않는다() {
+        toss.expect(requestTo(BASE + "/v1/payments/confirm"))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).contentType(MediaType.APPLICATION_JSON).body(error("TOO_MANY_REQUESTS")));
+        toss.expect(requestTo(BASE + "/v1/payments/" + KEY))
+                .andRespond(withSuccess(payment("IN_PROGRESS"), MediaType.APPLICATION_JSON));
+
+        PgResult result = client.confirm(ORDER, KEY, 30000);
+
+        assertThat(result.status()).isEqualTo(Status.AUTHORIZED);
+        assertThat(result.paymentKey()).isEqualTo(KEY);
+    }
+
+    @Test
+    void 승인이_4xx여도_조회가_처리_중이면_거절로_닫지_않는다() {
+        toss.expect(requestTo(BASE + "/v1/payments/confirm"))
+                .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON).body(error("PROVIDER_ERROR")));
+        toss.expect(requestTo(BASE + "/v1/payments/" + KEY))
+                .andRespond(withSuccess(payment("WAITING_FOR_DEPOSIT"), MediaType.APPLICATION_JSON));
+
+        assertThat(client.confirm(ORDER, KEY, 30000).status()).isEqualTo(Status.PROCESSING);
+    }
+
+    @Test
+    void 승인이_4xx이고_조회가_429로_거절되면_결과_불명확으로_예외를_던진다() {
+        toss.expect(requestTo(BASE + "/v1/payments/confirm"))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON).body(error("ALREADY_PROCESSED_PAYMENT")));
+        toss.expect(requestTo(BASE + "/v1/payments/" + KEY))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).contentType(MediaType.APPLICATION_JSON).body(error("TOO_MANY_REQUESTS")));
+
+        assertThatThrownBy(() -> client.confirm(ORDER, KEY, 30000))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("TOO_MANY_REQUESTS");
+    }
+
+    @Test
+    void 승인이_4xx이고_PG에_결제가_없으면_DECLINED() {
+        toss.expect(requestTo(BASE + "/v1/payments/confirm"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON).body(error("NOT_FOUND_PAYMENT")));
+        toss.expect(requestTo(BASE + "/v1/payments/" + KEY))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON).body(error("NOT_FOUND_PAYMENT")));
+
+        assertThat(client.confirm(ORDER, KEY, 30000).status()).isEqualTo(Status.DECLINED);
+    }
+
+    @Test
+    void 승인_최대_소요_시간은_승인과_조회_두_번의_연결_응답_대기_합() {
+        assertThat(TossPgClient.MAX_CONFIRM_DURATION).isEqualTo(Duration.ofSeconds(26));
     }
 
     @Test

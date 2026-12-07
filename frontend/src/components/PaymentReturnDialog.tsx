@@ -4,6 +4,7 @@ import { clearPaymentReturn, readPaymentReturn, type PaymentKind, type PaymentRe
 import { fetchReservationStatus, requestPayment } from '../api/ticketingBooking';
 import { acceptTransfer, fetchTransfer } from '../api/myTicketing';
 import { FINAL_ORDER_STATUSES, fetchOrderPayment, payOrder, type OrderKind } from '../api/orderPayment';
+import { useBlockBackground, useEscapeToClose } from '../utils/modalBackground';
 
 /**
  * [T-07][T-08][T-21][F][B-04][P] 토스 결제창에서 돌아온 뒤. 인증 결과로 승인을 요청하고,
@@ -29,6 +30,8 @@ const RESULT_LINKS: Record<PaymentKind, { href: string; label: string } | null> 
 
 /** 주어 (받침에 맞춘 조사 포함) */
 const ORDER_SUBJECTS: Record<OrderKind, string> = { funding: '후원이', stay: '숙소 예약이', entry: '입장권 예매가' };
+
+const RESERVATION_RETRY_TEXT = '선점 시간 안에 다시 결제하지 않으면 좌석은 자동으로 반환돼요.';
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : '요청을 처리하지 못했어요.';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -56,6 +59,11 @@ async function settleReservation(id: number, agreeNoCancel: boolean, authorizati
   for (let i = 0; i < POLL_LIMIT && (status.displayStatus === 'CONFIRMING' || status.displayStatus === 'HOLDING'); i++) {
     await sleep(POLL_MS);
     status = await fetchReservationStatus(id);
+    // 결제 서버가 결제를 시작하지 못하고 거절함 → 예매·선점은 그대로라 결제 취소와 같은 안내로 끝낸다.
+    // 승인 요청 응답은 보지 않는다: 다시 결제할 때 응답에 이전 거절 사유가 남아 있을 수 있다
+    if (status.displayStatus === 'HOLDING' && status.paymentError) {
+      return { kind: 'done', ok: false, title: '결제가 완료되지 않았어요', text: `${status.paymentError} ${RESERVATION_RETRY_TEXT}` };
+    }
   }
   switch (status.displayStatus) {
     case 'CONFIRMED': return { kind: 'done', ok: true, title: '예매가 확정됐어요', text: `예매 번호 ${id}. 내 티켓에서 QR을 볼 수 있어요.` };
@@ -83,13 +91,16 @@ export function PaymentReturnDialog() {
   const [payment] = useState(() => readPaymentReturn());
   const [view, setView] = useState<View | null>(() => payment && { kind: 'working', text: '결제 승인을 요청하고 있어요.' });
   const started = useRef(false);
+  // App 바깥 줄에 그려지는 창: 떠 있는 동안 뒤쪽 화면을 막는다. 결과가 나온 뒤에만 Esc로 닫는다 (닫기 버튼과 같게)
+  useBlockBackground(view !== null);
+  useEscapeToClose(view?.kind === 'done', () => setView(null));
 
   useEffect(() => {
     if (!payment || started.current) return;
     started.current = true;
     clearPaymentReturn();
     if (payment.result === 'fail') {
-      const retry = payment.kind === 'reservation' ? '선점 시간 안에 다시 결제하지 않으면 좌석은 자동으로 반환돼요.'
+      const retry = payment.kind === 'reservation' ? RESERVATION_RETRY_TEXT
         : payment.kind === 'transfer' ? '기한 안에 다시 수락할 수 있어요.'
         : '결제 시간 안에 다시 결제하지 않으면 잡아 둔 수량은 자동으로 반환돼요.';
       setView({ kind: 'done', ok: false, title: '결제가 완료되지 않았어요', text: `${payment.message} ${retry}` });

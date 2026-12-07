@@ -3,9 +3,7 @@
 <!-- [T-10][T-21][F][B-04][P] 레코드 생성자 순서대로 컬럼을 고른다 -->
 <mapper namespace="com.popcon.payment.mapper.RefundMapper">
 
-    <!-- 실패한 건은 시도 횟수에 따라 간격을 두 배씩 늘려 다시 집는다: n번 실패한 건은 요청 시각 + 기본 간격 × (2^n − 1) 뒤.
-         maxAttempts번 실패한 건은 더 부르지 않는다 (REQUESTED로 남아 관리자가 확인). 스키마를 바꾸지 않으려고 requested_at으로 계산한다 -->
-    <select id="lockRequested" resultType="com.popcon.payment.mapper.RefundMapper$RefundRow">
+    <sql id="refundColumns">
         SELECT r.refund_id, p.order_type, p.order_id, r.amount, r.attempt_count, p.pg_tid,
                CASE p.order_type
                    WHEN 'TRANSFER' THEN (SELECT t.created_at FROM ticket_transfer t WHERE t.transfer_id = p.order_id)
@@ -16,12 +14,45 @@
                END AS order_created_at
           FROM payment_refund r
           JOIN payment p ON p.payment_id = r.payment_id
-         WHERE r.status = 'REQUESTED' AND r.refund_id &gt; #{afterId}
-           AND r.attempt_count &lt; #{maxAttempts}
-           AND r.requested_at &lt;= NOW(3) - INTERVAL (#{retryBaseSeconds} * (POW(2, r.attempt_count) - 1)) SECOND
+    </sql>
+
+    <!-- 한 번도 시도하지 않은 건 -->
+    <select id="lockFresh" resultType="com.popcon.payment.mapper.RefundMapper$RefundRow">
+        <include refid="refundColumns"/>
+         WHERE r.status = 'REQUESTED' AND r.attempt_count = 0 AND r.refund_id &gt; #{afterId}
          ORDER BY r.refund_id
          LIMIT #{limit}
            FOR UPDATE OF r SKIP LOCKED
+    </select>
+
+    <!-- 실패한 건: n번 실패한 건은 요청 시각 + 기본 간격 × (2^n − 1) 뒤부터 (스키마를 바꾸지 않으려고 requested_at으로 계산한다).
+         오래된 환불은 이 간격이 이미 다 지났으므로, 실패 횟수가 적은 건부터 골라 한 번 실행에 몇 건만 다시 부른다 (RefundProcessor).
+         maxAttempts번 실패한 건은 더 부르지 않는다 (REQUESTED로 남아 관리자가 확인) -->
+    <select id="lockRetry" resultType="com.popcon.payment.mapper.RefundMapper$RefundRow">
+        <include refid="refundColumns"/>
+         WHERE r.status = 'REQUESTED'
+           AND r.attempt_count &gt; 0 AND r.attempt_count &lt; #{maxAttempts}
+           AND r.requested_at &lt;= NOW(3) - INTERVAL (#{retryBaseSeconds} * (POW(2, r.attempt_count) - 1)) SECOND
+           <if test="excludeIds != null and !excludeIds.isEmpty()">
+           AND r.refund_id NOT IN
+           <foreach collection="excludeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+           </if>
+         ORDER BY r.attempt_count, r.refund_id
+         LIMIT #{limit}
+           FOR UPDATE OF r SKIP LOCKED
+    </select>
+
+    <!-- 재시도를 다 써 자동 처리가 멈춘 건 (관리자 확인 대상) -->
+    <select id="countExhausted" resultType="int">
+        SELECT COUNT(*) FROM payment_refund
+         WHERE status = 'REQUESTED' AND attempt_count &gt;= #{maxAttempts}
+    </select>
+
+    <select id="findExhaustedIds" resultType="long">
+        SELECT refund_id FROM payment_refund
+         WHERE status = 'REQUESTED' AND attempt_count &gt;= #{maxAttempts}
+         ORDER BY refund_id
+         LIMIT #{limit}
     </select>
 
     <update id="markDone">
@@ -29,6 +60,19 @@
            SET status = 'DONE', pg_cancel_tid = #{pgCancelTid}, completed_at = CURRENT_TIMESTAMP(3), last_error = NULL
          WHERE refund_id = #{refundId} AND status = 'REQUESTED'
     </update>
+
+    <!-- 메인 앱의 ORDER_VOID 환불과 같은 모양: 예매면 reservation_id를 채우고, 다른 주문은 payment_id로만 가리킨다.
+         PG 거래 ID가 없는 결제는 RefundProcessor가 PG 취소 없이 끝내므로 넣지 않는다 -->
+    <insert id="insertVoidRefund">
+        INSERT INTO payment_refund (payment_id, reason, amount, fee, reservation_id)
+        SELECT p.payment_id, 'ORDER_VOID', p.amount, 0,
+               CASE WHEN p.order_type = 'RESERVATION' THEN p.order_id END
+          FROM payment p
+         WHERE p.payment_id = #{paymentId}
+           AND p.status = 'FAILED'
+           AND p.pg_tid IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM payment_refund r WHERE r.payment_id = p.payment_id)
+    </insert>
 
     <update id="markFailed">
         UPDATE payment_refund

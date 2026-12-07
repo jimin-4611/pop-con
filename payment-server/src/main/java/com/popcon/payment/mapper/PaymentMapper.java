@@ -68,5 +68,30 @@ public interface PaymentMapper {
 
     int markUnknown(@Param("paymentId") long paymentId);
 
-    List<PaymentRow> findUnresolved(@Param("before") LocalDateTime before, @Param("limit") int limit);
+    /** 늦게 온 승인을 처리하는 동안 같은 결제의 다른 처리와 겹치지 않게 결제 행을 잠그고 상태를 읽는다 */
+    String lockPaymentStatus(@Param("paymentId") long paymentId);
+
+    /** 실패로 닫은 결제가 PG에서 승인된 경우 환불(PG 취소)에 쓸 승인 거래 ID를 남긴다. 상태는 FAILED 그대로 */
+    int recordLateApprovalTid(@Param("paymentId") long paymentId, @Param("pgTid") String pgTid);
+
+    /**
+     * 재확인할 결과 불명확 결제 (REQUESTED·UNKNOWN). 수정 시각이 before 이전이고 요청 시각이 giveUpBefore 뒤인 것,
+     * 오래 손대지 않은 것부터
+     */
+    List<PaymentRow> findUnresolved(@Param("before") LocalDateTime before, @Param("giveUpBefore") LocalDateTime giveUpBefore,
+                                    @Param("limit") int limit);
+
+    /**
+     * 요청 시각이 giveUpBefore 이전인데 아직 결과 불명확이고, 수정 시각이 요청 시각 + maxUnresolvedSeconds 전인 결제
+     * (= 자동 재확인을 멈췄다고 아직 알리지 않은 건)
+     */
+    List<PaymentRow> findExpiredUnresolved(@Param("giveUpBefore") LocalDateTime giveUpBefore,
+                                           @Param("maxUnresolvedSeconds") long maxUnresolvedSeconds,
+                                           @Param("limit") int limit);
+
+    /** 결과 불명확 결제의 수정 시각만 지금으로 올린다 (요청 시각 + maxUnresolvedSeconds 전까지만) */
+    int touchUnresolved(@Param("paymentId") long paymentId, @Param("maxUnresolvedSeconds") long maxUnresolvedSeconds);
+
+    /** 자동 재확인을 멈췄다고 알린 결제: 수정 시각을 요청 시각 + maxUnresolvedSeconds 이후로 둬 다시 고르지 않게 한다 */
+    int markGivenUp(@Param("paymentId") long paymentId, @Param("maxUnresolvedSeconds") long maxUnresolvedSeconds);
 }

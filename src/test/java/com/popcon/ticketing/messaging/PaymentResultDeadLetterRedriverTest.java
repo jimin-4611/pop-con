@@ -7,11 +7,16 @@ import com.rabbitmq.client.Envelope;
 import com.rabbitmq.client.GetResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -29,7 +34,11 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** [T-08] 결제 결과 DLQ를 결과 큐로 다시 보낸다: 발행과 ACK를 함께 커밋하고, 시작할 때 있던 수만큼만 옮긴다 */
+/**
+ * [T-08] 결제 결과 DLQ를 결과 큐로 다시 보낸다: 발행과 ACK를 함께 커밋하고, 시작할 때 있던 수만큼만 옮긴다.
+ * 다시 보낼 때마다 자체 헤더로 횟수를 세어 경보한다 (x-death는 보조)
+ */
+@ExtendWith(OutputCaptureExtension.class)
 class PaymentResultDeadLetterRedriverTest {
     private static final String DLQ = PaymentMessagingConfig.DEAD_LETTER_QUEUE;
 
@@ -60,12 +69,12 @@ class PaymentResultDeadLetterRedriverTest {
 
         InOrder order = inOrder(channel);
         order.verify(channel).txSelect();
-        order.verify(channel).basicPublish(PaymentMessagingConfig.EXCHANGE, PaymentMessagingConfig.ROUTING_KEY,
-                first.getProps(), first.getBody());
+        order.verify(channel).basicPublish(eq(PaymentMessagingConfig.EXCHANGE), eq(PaymentMessagingConfig.ROUTING_KEY),
+                any(AMQP.BasicProperties.class), eq(first.getBody()));
         order.verify(channel).basicAck(1L, false);
         order.verify(channel).txCommit();
-        order.verify(channel).basicPublish(PaymentMessagingConfig.EXCHANGE, PaymentMessagingConfig.ROUTING_KEY,
-                second.getProps(), second.getBody());
+        order.verify(channel).basicPublish(eq(PaymentMessagingConfig.EXCHANGE), eq(PaymentMessagingConfig.ROUTING_KEY),
+                any(AMQP.BasicProperties.class), eq(second.getBody()));
         order.verify(channel).basicAck(2L, false);
         order.verify(channel).txCommit();
     }
@@ -122,5 +131,78 @@ class PaymentResultDeadLetterRedriverTest {
         new PaymentResultDeadLetterRedriver(broken).redrive();
         verify(broken).createConnection();
         verify(channel, never()).basicGet(eq(DLQ), anyBoolean());
+    }
+
+    private AMQP.BasicProperties redriveOnce(Map<String, Object> headers) throws Exception {
+        when(channel.messageCount(DLQ)).thenReturn(1L);
+        when(channel.basicGet(DLQ, false)).thenReturn(message(1, headers));
+
+        redriver.redrive(channel);
+
+        ArgumentCaptor<AMQP.BasicProperties> props = ArgumentCaptor.forClass(AMQP.BasicProperties.class);
+        verify(channel).basicPublish(anyString(), anyString(), props.capture(), any(byte[].class));
+        return props.getValue();
+    }
+
+    @Test
+    void 처음_다시_보내는_메시지에_재투입_횟수_1을_붙이고_다른_속성은_그대로_둔다() throws Exception {
+        AMQP.BasicProperties sent = redriveOnce(Map.of("x-death", List.of(), "trace", "t1"));
+
+        assertThat(sent.getHeaders()).containsEntry(PaymentResultDeadLetterRedriver.REDRIVE_COUNT_HEADER, 1L)
+                .containsEntry("trace", "t1").containsKey("x-death");
+        assertThat(sent.getMessageId()).isEqualTo("m1");
+    }
+
+    @Test
+    void 헤더가_없던_메시지에도_재투입_횟수를_붙인다() throws Exception {
+        AMQP.BasicProperties sent = redriveOnce(null);
+
+        assertThat(sent.getHeaders()).containsEntry(PaymentResultDeadLetterRedriver.REDRIVE_COUNT_HEADER, 1L);
+    }
+
+    @Test
+    void 다시_보낼_때마다_재투입_횟수를_올린다() throws Exception {
+        Map<String, Object> headers = new HashMap<>();
+        headers.put(PaymentResultDeadLetterRedriver.REDRIVE_COUNT_HEADER, 4L);
+
+        AMQP.BasicProperties sent = redriveOnce(headers);
+
+        assertThat(sent.getHeaders()).containsEntry(PaymentResultDeadLetterRedriver.REDRIVE_COUNT_HEADER, 5L);
+    }
+
+    @Test
+    void 재투입_횟수는_숫자나_문자열_헤더에서_읽고_없거나_잘못되면_0이다() {
+        String header = PaymentResultDeadLetterRedriver.REDRIVE_COUNT_HEADER;
+
+        assertThat(PaymentResultDeadLetterRedriver.redriveCount(Map.of(header, 3))).isEqualTo(3);
+        assertThat(PaymentResultDeadLetterRedriver.redriveCount(Map.of(header, "7"))).isEqualTo(7);
+        assertThat(PaymentResultDeadLetterRedriver.redriveCount(Map.of(header, "x"))).isZero();
+        assertThat(PaymentResultDeadLetterRedriver.redriveCount(Map.of())).isZero();
+        assertThat(PaymentResultDeadLetterRedriver.redriveCount(null)).isZero();
+    }
+
+    @Test
+    void x_death가_늘지_않아도_자체_재투입_횟수로_경보한다(CapturedOutput output) throws Exception {
+        Map<String, Object> headers = new HashMap<>();
+        headers.put(PaymentResultDeadLetterRedriver.REDRIVE_COUNT_HEADER, PaymentResultDeadLetterRedriver.ALERT_DEATH_COUNT - 1);
+        headers.put("x-death", List.of(Map.of("queue", PaymentMessagingConfig.RESULT_QUEUE, "count", 1L)));
+
+        redriveOnce(headers);
+
+        assertThat(output).contains("결제 결과 확정이 " + PaymentResultDeadLetterRedriver.ALERT_DEATH_COUNT + "번 연속 실패함");
+    }
+
+    @Test
+    void 자체_헤더가_없는_예전_메시지는_x_death로_경보한다(CapturedOutput output) throws Exception {
+        redriveOnce(Map.of("x-death", List.of(Map.of("queue", PaymentMessagingConfig.RESULT_QUEUE, "count", 6L))));
+
+        assertThat(output).contains("결제 결과 확정이 6번 연속 실패함");
+    }
+
+    @Test
+    void 횟수가_적으면_경보하지_않는다(CapturedOutput output) throws Exception {
+        redriveOnce(Map.of(PaymentResultDeadLetterRedriver.REDRIVE_COUNT_HEADER, 1L));
+
+        assertThat(output).doesNotContain("연속 실패함");
     }
 }

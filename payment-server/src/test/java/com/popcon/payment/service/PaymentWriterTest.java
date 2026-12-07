@@ -5,6 +5,7 @@ import com.popcon.payment.mapper.OutboxMapper;
 import com.popcon.payment.mapper.PaymentMapper;
 import com.popcon.payment.mapper.PaymentMapper.HeldOrderRow;
 import com.popcon.payment.mapper.PaymentMapper.PaymentRow;
+import com.popcon.payment.mapper.RefundMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -32,13 +33,15 @@ class PaymentWriterTest {
 
     private PaymentMapper payments;
     private OutboxMapper outbox;
+    private RefundMapper refunds;
     private PaymentWriter writer;
 
     @BeforeEach
     void setUp() {
         payments = mock(PaymentMapper.class);
         outbox = mock(OutboxMapper.class);
-        writer = new PaymentWriter(payments, outbox, new ObjectMapper());
+        refunds = mock(RefundMapper.class);
+        writer = new PaymentWriter(payments, outbox, refunds, new ObjectMapper());
     }
 
     private static LocalDateTime later() {
@@ -138,6 +141,54 @@ class PaymentWriterTest {
         assertThat(writer.complete(payment, true, "tid", null)).isTrue();
 
         verify(outbox).insertOutbox(eq(4L), eq("ENTRY_PAYMENT_RESULT"), contains("\"type\":\"ENTRY\""));
+    }
+
+    @Test
+    void 실패로_닫은_결제에_승인이_늦게_오면_전액_환불을_요청하고_결과_메시지는_보내지_않는다() {
+        PaymentRow payment = new PaymentRow(5, "RESERVATION", 12, MEMBER, 30000, "UNKNOWN", "tgen_pk1", CREATED);
+        when(payments.completePayment(5, "APPROVED", "tgen_pk1", null)).thenReturn(0);
+        when(payments.lockPaymentStatus(5)).thenReturn("FAILED");
+        when(refunds.insertVoidRefund(5)).thenReturn(1);
+
+        assertThat(writer.complete(payment, true, "tgen_pk1", null)).isFalse();
+
+        verify(payments).recordLateApprovalTid(5, "tgen_pk1");
+        verify(refunds).insertVoidRefund(5);
+        verify(outbox, never()).insertOutbox(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    void 이미_승인으로_확정된_결제에_승인이_또_오면_환불하지_않는다() {
+        PaymentRow payment = new PaymentRow(5, "RESERVATION", 12, MEMBER, 30000, "REQUESTED", "tgen_pk1", CREATED);
+        when(payments.completePayment(5, "APPROVED", "tgen_pk1", null)).thenReturn(0);
+        when(payments.lockPaymentStatus(5)).thenReturn("APPROVED");
+
+        assertThat(writer.complete(payment, true, "tgen_pk1", null)).isFalse();
+
+        verify(refunds, never()).insertVoidRefund(anyLong());
+    }
+
+    @Test
+    void 이미_확정된_결제에_거절이_또_오면_아무것도_안_한다() {
+        PaymentRow payment = new PaymentRow(5, "RESERVATION", 12, MEMBER, 30000, "UNKNOWN", "tgen_pk1", CREATED);
+        when(payments.completePayment(5, "FAILED", null, "거절")).thenReturn(0);
+
+        assertThat(writer.complete(payment, false, null, "거절")).isFalse();
+
+        verify(payments, never()).lockPaymentStatus(anyLong());
+        verify(refunds, never()).insertVoidRefund(anyLong());
+    }
+
+    @Test
+    void 늦은_승인에_PG_거래_ID가_없으면_PG_취소_없이_끝나는_환불을_남기지_않는다() {
+        PaymentRow payment = new PaymentRow(5, "ENTRY", 4, MEMBER, 30000, "UNKNOWN", null, CREATED);
+        when(payments.completePayment(5, "APPROVED", null, null)).thenReturn(0);
+        when(payments.lockPaymentStatus(5)).thenReturn("FAILED");
+
+        assertThat(writer.complete(payment, true, null, null)).isFalse();
+
+        verify(payments, never()).recordLateApprovalTid(anyLong(), any());
+        verify(refunds, never()).insertVoidRefund(anyLong());
     }
 
     @Test
