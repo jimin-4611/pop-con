@@ -86,6 +86,8 @@ export interface PledgeView {
   pledgedAt: string | null;
   createdAt: string;
   cancelledAt: string | null;
+  /** 응답을 만든 서버 시각. holdExpiresAt과의 차이로 결제 남은 시간을 센다 */
+  serverNow: string;
 }
 
 // ---------- 관계자 ----------
@@ -255,14 +257,34 @@ export function parseServerTime(value: string): number {
   return Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(value) ? value : `${value}+09:00`);
 }
 
-const dateTimeFormat = new Intl.DateTimeFormat('ko-KR', {
-  month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
-  timeZone: 'Asia/Seoul',
-});
-const dateFormat = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric', timeZone: 'Asia/Seoul' });
+/**
+ * 펀딩 화면의 날짜는 한 가지 모양으로 쓴다: "12월 10일 (목)" / "12월 10일 (목) 04:21".
+ * 올해가 아니면 앞에 연도를 붙인다 ("2027년 1월 5일 (화)"). 시각은 한국 시간 기준
+ */
+const yearFormat = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', timeZone: 'Asia/Seoul' });
+const fundingFormats = new Map<string, Intl.DateTimeFormat>();
 
-export const fundingTime = (value: string | null) => (value ? dateTimeFormat.format(new Date(parseServerTime(value))) : '-');
-export const fundingDate = (value: string | null) => (value ? dateFormat.format(new Date(parseServerTime(value))) : '-');
+function fundingFormat(value: string, withTime: boolean): string {
+  // 날짜만 온 값(LocalDate, 예: 2026-12-02)은 그날 0시로 읽는다
+  const date = new Date(parseServerTime(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value));
+  if (Number.isNaN(date.getTime())) return '-';
+  const withYear = yearFormat.format(date) !== yearFormat.format(new Date());
+  const key = `${withYear}-${withTime}`;
+  let format = fundingFormats.get(key);
+  if (!format) {
+    const options: Intl.DateTimeFormatOptions = { month: 'long', day: 'numeric', weekday: 'short', timeZone: 'Asia/Seoul' };
+    if (withYear) options.year = 'numeric';
+    if (withTime) Object.assign(options, { hour: '2-digit', minute: '2-digit', hour12: false });
+    format = new Intl.DateTimeFormat('ko-KR', options);
+    fundingFormats.set(key, format);
+  }
+  return format.format(date);
+}
+
+export const fundingTime = (value: string | null) => (value ? fundingFormat(value, true) : '-');
+export const fundingDate = (value: string | null) => (value ? fundingFormat(value, false) : '-');
+/** 모집 기간처럼 시각이 있는 기간: 양쪽 모두 같은 모양 */
+export const fundingPeriod = (start: string | null, end: string | null) => `${fundingTime(start)} ~ ${fundingTime(end)}`;
 export const won = (value: number) => `${value.toLocaleString('ko-KR')}원`;
 
 export function fundingPercent(pledged: number, goal: number) {

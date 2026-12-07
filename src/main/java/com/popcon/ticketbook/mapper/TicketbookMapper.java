@@ -48,8 +48,11 @@ public interface TicketbookMapper {
     /** 이 회원이 이 행사에서 가진 티켓. 없으면 null */
     TicketRef findTicketRef(@Param("memberId") long memberId, @Param("eventId") long eventId);
 
-    /** 관람 기록 추가. ticket_id UNIQUE라 같은 행사에 동시에 두 번 넣으면 한쪽은 DuplicateKeyException */
-    int insertRecord(@Param("memberId") long memberId, @Param("eventId") long eventId,
+    /**
+     * 관람 기록 추가. 같은 대표 티켓(ticket_id UNIQUE)의 기록이 이미 있으면 그 행의 별점·메모를 고친다
+     * (동시에 두 번 저장한 경우). 본인 기록이 아니면 고치지 않는다
+     */
+    int upsertRecord(@Param("memberId") long memberId, @Param("eventId") long eventId,
                      @Param("ticketId") long ticketId, @Param("viewedAt") LocalDateTime viewedAt,
                      @Param("rating") Integer rating, @Param("memo") String memo);
 

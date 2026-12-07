@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HandCoins, Heart } from 'lucide-react';
 import {
-  cancelPledge, fetchMyFundingWishes, fetchMyPledges, fundingTime, parseServerTime,
+  cancelPledge, fetchMyFundingWishes, fetchMyPledges, fundingTime,
   PHASE_LABEL, PLEDGE_LABEL, won, type FundingCard, type Page, type PledgeView,
 } from '../api/funding';
 import type { OrderPaymentStatus } from '../api/orderPayment';
 import { OrderPaymentPanel } from './OrderPaymentPanel';
 import { Pagination } from './Pagination';
 import { FundingCardView } from './FundingView';
+import { secondsLeft } from '../utils/serverTime';
 
 /** [F] 마이 페이지: 내 펀딩 후원 내역(결제·취소)과 찜한 펀딩 */
 
@@ -38,6 +39,7 @@ export function MyFundingPledgesPage({ onOpenFunding }: { onOpenFunding: (fundin
 function PledgeList({ onOpenFunding }: { onOpenFunding: (fundingId: number) => void }) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Page<PledgeView> | null>(null);
+  const [receivedAt, setReceivedAt] = useState(0);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const refresh = useCallback(() => setReload(value => value + 1), []);
@@ -45,7 +47,7 @@ function PledgeList({ onOpenFunding }: { onOpenFunding: (fundingId: number) => v
   useEffect(() => {
     const controller = new AbortController();
     fetchMyPledges(page, controller.signal)
-      .then(result => { setData(result); setError(''); })
+      .then(result => { setData(result); setReceivedAt(Date.now()); setError(''); })
       .catch(e => { if (!controller.signal.aborted) setError(errorText(e)); });
     return () => controller.abort();
   }, [page, reload]);
@@ -58,7 +60,7 @@ function PledgeList({ onOpenFunding }: { onOpenFunding: (fundingId: number) => v
   return (
     <section className="space-y-3">
       {data.content.map(pledge => (
-        <PledgeRow key={pledge.pledgeId} pledge={pledge} onChanged={refresh} onOpenFunding={onOpenFunding} />
+        <PledgeRow key={pledge.pledgeId} pledge={pledge} receivedAt={receivedAt} onChanged={refresh} onOpenFunding={onOpenFunding} />
       ))}
       <Pagination page={data.page} totalPages={data.totalPages} onChange={setPage} />
     </section>
@@ -72,15 +74,16 @@ const PAYMENT_RESULT_TEXT: Record<string, string> = {
   CANCELLED: '후원이 취소됐어요. 결제한 금액은 자동으로 환불돼요.',
 };
 
-function PledgeRow({ pledge, onChanged, onOpenFunding }: {
-  pledge: PledgeView; onChanged: () => void; onOpenFunding: (fundingId: number) => void;
+function PledgeRow({ pledge, receivedAt, onChanged, onOpenFunding }: {
+  /** receivedAt: 이 목록을 받은 때의 Date.now() (pledge.serverNow와 함께 서버 시각을 센다) */
+  pledge: PledgeView; receivedAt: number; onChanged: () => void; onOpenFunding: (fundingId: number) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const status = PLEDGE_LABEL[pledge.status] ?? PLEDGE_LABEL.PENDING;
   const phase = PHASE_LABEL[pledge.fundingPhase] ?? PHASE_LABEL.ONGOING;
   const holdOpen = pledge.status === 'PENDING' && pledge.holdExpiresAt !== null
-    && parseServerTime(pledge.holdExpiresAt) > Date.now();
+    && secondsLeft(pledge.holdExpiresAt, pledge.serverNow, receivedAt) > 0;
   const cancellable = (pledge.status === 'PLEDGED' && pledge.fundingPhase === 'ONGOING') || holdOpen;
 
   async function run(action: () => Promise<string>) {

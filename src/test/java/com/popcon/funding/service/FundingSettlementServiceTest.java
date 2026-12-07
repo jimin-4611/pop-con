@@ -72,7 +72,8 @@ class FundingSettlementServiceTest {
         when(mapper.closeFunding(FUNDING, NOW)).thenReturn(1);
         when(mapper.findById(FUNDING)).thenReturn(closed("GOODS", "FAILED", 40_000));
         when(pledgeMapper.lockPledgedByFunding(FUNDING)).thenReturn(List.of(
-                new Backer(1L, 7L, null, 10_000), new Backer(2L, 8L, null, 20_000), new Backer(3L, 7L, null, 10_000)));
+                new Backer(1L, 7L, null, 10_000, 31L, 1), new Backer(2L, 8L, null, 20_000, 30L, 2),
+                new Backer(3L, 7L, null, 10_000, 31L, 1)));
         when(pledgeMapper.refundPledges(List.of(1L, 2L, 3L), NOW)).thenReturn(3);
 
         assertThat(service.settle(FUNDING, NOW)).isEqualTo("FAILED");
@@ -81,6 +82,11 @@ class FundingSettlementServiceTest {
         verify(pledgeMapper).refundPledges(List.of(1L, 2L, 3L), NOW);
         // 결제 서버로 결제한 후원은 PG 환불 요청을 같은 트랜잭션에 남긴다
         verify(payments).requestRefund(OrderPaymentType.FUNDING, List.of(1L, 2L, 3L), RefundReason.FUNDING_FAIL);
+        // 환불한 후원의 리워드 수량을 리워드마다 합쳐서 돌려준다 (ID 오름차순). 버스가 없으면 좌석은 건드리지 않는다
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(pledgeMapper);
+        order.verify(pledgeMapper).releaseRewardQty(30L, 2);
+        order.verify(pledgeMapper).releaseRewardQty(31L, 2);
+        verify(pledgeMapper, never()).releaseBusSeats(anyLong(), org.mockito.ArgumentMatchers.anyInt());
         verify(notifications).notifyAfterCommit(eq(7L), eq(NotificationType.FUNDING), anyString(),
                 contains("20,000원"), any());
         verify(notifications).notifyAfterCommit(eq(8L), eq(NotificationType.FUNDING), anyString(),
@@ -94,7 +100,7 @@ class FundingSettlementServiceTest {
         when(mapper.closeFunding(FUNDING, NOW)).thenReturn(1);
         when(mapper.findById(FUNDING)).thenReturn(closed("BUS", "SUCCEEDED", 150_000));
         when(mapper.findCancelledBusIds(FUNDING)).thenReturn(List.of(51L));
-        when(pledgeMapper.lockPledgedByBuses(List.of(51L))).thenReturn(List.of(new Backer(4L, 9L, 51L, 35_000)));
+        when(pledgeMapper.lockPledgedByBuses(List.of(51L))).thenReturn(List.of(new Backer(4L, 9L, 51L, 35_000, 30L, 1)));
         when(pledgeMapper.findPledgedMemberIds(FUNDING)).thenReturn(List.of(7L, 8L));
 
         assertThat(service.settle(FUNDING, NOW)).isEqualTo("SUCCEEDED");
@@ -102,6 +108,9 @@ class FundingSettlementServiceTest {
         verify(mapper).settleBuses(FUNDING);
         verify(pledgeMapper).refundPledges(List.of(4L), NOW);
         verify(payments).requestRefund(OrderPaymentType.FUNDING, List.of(4L), RefundReason.FUNDING_FAIL);
+        // 운행이 취소된 버스의 환불 후원도 리워드 수량·버스 좌석을 돌려준다
+        verify(pledgeMapper).releaseRewardQty(30L, 1);
+        verify(pledgeMapper).releaseBusSeats(51L, 1);
         verify(pledgeMapper, never()).lockPledgedByFunding(anyLong());
         verify(notifications).notifyAfterCommit(eq(9L), any(), eq("버스 운행이 취소됐어요"), contains("35,000원"), any());
         // 후원자 전체에게 가는 성공 알림은 한 묶음으로 저장한다

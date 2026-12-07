@@ -38,7 +38,10 @@ public interface StayReservationMapper {
     int returnInventory(@Param("roomTypeId") long roomTypeId, @Param("stayDate") LocalDate stayDate,
                         @Param("qty") int qty);
 
-    /** [checkIn, checkOut) 1박 가격. 이미 차감하며 잠근 행이라 같은 트랜잭션에서 값이 바뀌지 않는다 */
+    /**
+     * [checkIn, checkOut) 1박 가격. 재고를 차감한 뒤 같은 트랜잭션에서 부른다. 차감으로 잠근 행이라 다른 트랜잭션이
+     * 바꾸지 못하지만, 최신 값을 읽으려면 호출하는 트랜잭션이 READ COMMITTED여야 한다 (REPEATABLE READ면 첫 읽기 때 스냅샷)
+     */
     List<NightPrice> findNightPrices(@Param("roomTypeId") long roomTypeId, @Param("checkIn") LocalDate checkIn,
                                      @Param("checkOut") LocalDate checkOut);
 

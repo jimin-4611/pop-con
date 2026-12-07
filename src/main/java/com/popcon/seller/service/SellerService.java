@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -94,7 +95,7 @@ public class SellerService {
         ProductLink link = new ProductLink();
         link.setSellerId(seller.getSellerId());
         apply(link, request);
-        List<Long> eventIds = validEventIds(request.eventIds());
+        List<Long> eventIds = validEventIds(request.eventIds(), Set.of());
         mapper.insertProduct(link);
         if (!eventIds.isEmpty()) mapper.insertProductEvents(link.getLinkId(), eventIds);
         return reload(seller.getSellerId(), link.getLinkId());
@@ -105,7 +106,11 @@ public class SellerService {
         Seller seller = requireSeller(memberId);
         ProductLink link = requireProduct(seller, linkId);
         apply(link, request);
-        List<Long> eventIds = validEventIds(request.eventIds());
+        // 이미 연결된 행사가 나중에 숨김·반려되어도 그 연결 때문에 상품 수정(숨기기 포함)이 막히지 않게 새로 넣는 행사만 검사한다.
+        // 남겨 둔 연결은 행사 화면이 공개되지 않는 동안 보이지 않고(ProductService.eventProducts), 행사가 다시 공개되면 그대로 살아난다
+        Set<Long> linked = mapper.findProductEvents(List.of(linkId)).stream()
+                .map(ProductEventRow::eventId).collect(Collectors.toSet());
+        List<Long> eventIds = validEventIds(request.eventIds(), linked);
         mapper.updateProduct(link);
         mapper.deleteProductEvents(linkId);
         if (!eventIds.isEmpty()) mapper.insertProductEvents(linkId, eventIds);
@@ -141,7 +146,8 @@ public class SellerService {
         link.setStatus(Boolean.FALSE.equals(request.visible()) ? ProductLink.HIDDEN : ProductLink.VISIBLE);
     }
 
-    private List<Long> validEventIds(List<Long> requested) {
+    /** alreadyLinked: 이 상품에 이미 연결된 행사. 공개 여부는 새로 연결하는 행사만 검사한다 */
+    private List<Long> validEventIds(List<Long> requested, Set<Long> alreadyLinked) {
         if (requested == null || requested.isEmpty()) return List.of();
         if (requested.stream().anyMatch(id -> id == null || id <= 0)) {
             throw new SellerException(HttpStatus.BAD_REQUEST, "연결할 수 없는 행사가 있어요. 다시 골라 주세요.");
@@ -151,7 +157,8 @@ public class SellerService {
             throw new SellerException(HttpStatus.BAD_REQUEST,
                     "행사는 " + Policy.SELLER_PRODUCT_MAX_EVENTS + "개까지 연결할 수 있어요.");
         }
-        if (mapper.countLinkableEvents(ids) != ids.size()) {
+        List<Long> added = ids.stream().filter(id -> !alreadyLinked.contains(id)).toList();
+        if (!added.isEmpty() && mapper.countLinkableEvents(added) != added.size()) {
             throw new SellerException(HttpStatus.BAD_REQUEST, "연결할 수 없는 행사가 있어요. 다시 골라 주세요.");
         }
         return ids;

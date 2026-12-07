@@ -3,7 +3,7 @@ import { ArrowLeft, Bus, CalendarDays, HandCoins, Heart, Loader2, Megaphone, Mes
 import { ApiError } from '../api/http';
 import {
   cancelPledge, createPledge, dDay, deleteFundingPost, fetchFunding, fetchFundingPosts,
-  fundingDate, fundingPercent, fundingTime, parseServerTime, PHASE_LABEL, postFundingComment, setFundingWish,
+  fundingDate, fundingPercent, fundingPeriod, fundingTime, parseServerTime, PHASE_LABEL, postFundingComment, setFundingWish,
   won, type FundingDetail, type FundingPost, type Page, type PledgeView,
 } from '../api/funding';
 import type { OrderPaymentStatus } from '../api/orderPayment';
@@ -169,7 +169,7 @@ export function FundingDetailPage({ fundingId, signedIn, onLogin, onBack }: Prop
             </div>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
               <dt className="text-stone-500">모집 기간</dt>
-              <dd className="font-bold text-stone-800 text-right">{fundingDate(funding.startsAt)} ~ {fundingDate(funding.endsAt)}</dd>
+              <dd className="font-bold text-stone-800 text-right">{fundingPeriod(funding.startsAt, funding.endsAt)}</dd>
               <dt className="text-stone-500">마감</dt>
               <dd className="font-bold text-stone-800 text-right">{fundingTime(funding.endsAt)}</dd>
               <dt className="text-stone-500">후원</dt>
@@ -201,7 +201,7 @@ export function FundingDetailPage({ fundingId, signedIn, onLogin, onBack }: Prop
             const left = item.totalQty - item.soldQty;
             const selected = item.rewardId === rewardId;
             return (
-              <button key={item.rewardId} type="button" disabled={left <= 0} aria-pressed={selected}
+              <button key={item.rewardId} type="button" disabled={left <= 0 || !ongoing} aria-pressed={selected}
                 onClick={() => { setRewardId(item.rewardId); setQty(1); }}
                 className={`text-left p-3 rounded-xl border-2 cursor-pointer disabled:cursor-default disabled:opacity-50 ${
                   selected ? 'border-stone-900 bg-amber-50' : 'border-stone-200 bg-white hover:border-stone-500'}`}>
@@ -226,7 +226,7 @@ export function FundingDetailPage({ fundingId, signedIn, onLogin, onBack }: Prop
                 const left = item.totalSeats - item.soldSeats;
                 const usable = item.status === 'OPEN' && left > 0;
                 return (
-                  <button key={item.busId} type="button" disabled={!usable} aria-pressed={item.busId === busId}
+                  <button key={item.busId} type="button" disabled={!usable || !ongoing} aria-pressed={item.busId === busId}
                     onClick={() => { setBusId(item.busId); setQty(1); }}
                     className={`text-left p-3 rounded-xl border-2 cursor-pointer disabled:cursor-default disabled:opacity-50 ${
                       item.busId === busId ? 'border-stone-900 bg-sky-50' : 'border-stone-200 bg-white hover:border-stone-500'}`}>
@@ -248,10 +248,10 @@ export function FundingDetailPage({ fundingId, signedIn, onLogin, onBack }: Prop
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-stone-600">{isBus ? '좌석 수' : '수량'}</span>
             <div className="flex items-center rounded-xl border-2 border-stone-900 overflow-hidden">
-              <button type="button" aria-label="수량 줄이기" disabled={pickedQty <= 1} onClick={() => setQty(pickedQty - 1)}
+              <button type="button" aria-label="수량 줄이기" disabled={!ongoing || pickedQty <= 1} onClick={() => setQty(pickedQty - 1)}
                 className="p-2 cursor-pointer disabled:opacity-30"><Minus className="w-3.5 h-3.5" /></button>
               <span className="w-8 text-center font-black font-mono" aria-live="polite">{pickedQty}</span>
-              <button type="button" aria-label="수량 늘리기" disabled={pickedQty >= maxQty} onClick={() => setQty(pickedQty + 1)}
+              <button type="button" aria-label="수량 늘리기" disabled={!ongoing || pickedQty >= maxQty} onClick={() => setQty(pickedQty + 1)}
                 className="p-2 cursor-pointer disabled:opacity-30"><Plus className="w-3.5 h-3.5" /></button>
             </div>
           </div>
@@ -264,11 +264,12 @@ export function FundingDetailPage({ fundingId, signedIn, onLogin, onBack }: Prop
         {pledge && pledge.status === 'PENDING' ? (
           <PledgeHold pledge={pledge} serverNow={serverNow} busy={busy} onSettled={settled} onRelease={release} />
         ) : (
-          <button type="button" onClick={startPledge} disabled={busy || (signedIn && !canPledge)}
+          // 모집 중이 아니면 로그인 여부와 상관없이 막는다 (로그아웃 상태에서 끝난 펀딩에 로그인을 권하지 않게)
+          <button type="button" onClick={startPledge} disabled={busy || !ongoing || (signedIn && !canPledge)}
             className="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 border-2 border-stone-900 text-sm font-black text-stone-950 cursor-pointer disabled:opacity-40 disabled:cursor-default">
-            {!signedIn ? '로그인하고 후원하기'
-              : detail.mine ? '내가 연 펀딩이에요'
+            {signedIn && detail.mine ? '내가 연 펀딩이에요'
               : !ongoing ? (funding.phase === 'UPCOMING' ? `${fundingTime(funding.startsAt)} 오픈` : '모집이 끝났어요')
+              : !signedIn ? '로그인하고 후원하기'
               : isBus && !bus ? '탑승할 버스를 골라 주세요'
               : maxQty === 0 ? '남은 수량이 없어요'
               : '후원하기'}
@@ -293,7 +294,7 @@ export function FundingDetailPage({ fundingId, signedIn, onLogin, onBack }: Prop
               ? <p className="text-sm text-stone-800 whitespace-pre-wrap break-words leading-relaxed">{detail.description}</p>
               : <p className="text-sm text-stone-400">등록된 소개가 없어요.</p>}
             <p className="flex items-center gap-1 text-[11px] text-stone-500 pt-2 border-t border-stone-100">
-              <CalendarDays className="w-3 h-3" /> {fundingTime(funding.startsAt)} ~ {fundingTime(funding.endsAt)}
+              <CalendarDays className="w-3 h-3" /> {fundingPeriod(funding.startsAt, funding.endsAt)}
             </p>
           </div>
         ) : (

@@ -79,9 +79,13 @@
            AND t.event_id = #{eventId}
     </select>
 
-    <insert id="insertRecord">
+    <!-- [H-02] 겹치는 키는 uk_viewing_record_ticket(ticket_id)뿐이다. 그 티켓에 남이 남긴 기록이면 고치지 않는다 -->
+    <insert id="upsertRecord">
         INSERT INTO viewing_record (member_id, event_id, ticket_id, source, viewed_at, rating, memo)
         VALUES (#{memberId}, #{eventId}, #{ticketId}, 'TICKET', #{viewedAt}, #{rating}, #{memo})
+        ON DUPLICATE KEY UPDATE
+            rating = IF(member_id = #{memberId}, #{rating}, rating),
+            memo = IF(member_id = #{memberId}, #{memo}, memo)
     </insert>
 
     <update id="updateRecord">

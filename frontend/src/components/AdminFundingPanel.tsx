@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronDown, RefreshCw } from 'lucide-react';
 import { ApiError } from '../api/http';
 import {
-  approveFunding, fetchAdminFunding, fetchAdminFundings, fundingDate, fundingTime, rejectFunding, won,
+  approveFunding, fetchAdminFunding, fetchAdminFundings, fundingDate, fundingPeriod, fundingTime, rejectFunding, won,
   type AdminFundingRow, type FundingEditView, type Page,
 } from '../api/funding';
 import { Pagination } from './Pagination';
@@ -104,7 +104,7 @@ export function AdminFundingPanel({ onMessage }: { onMessage: (message: string) 
                     <div className="text-[11px] font-bold text-stone-500">{row.typeName} · {row.creatorNickname}{row.eventTitle && ` · ${row.eventTitle}`}</div>
                     <div className="text-sm font-black break-words">{row.title}</div>
                     <div className="text-xs text-stone-600">
-                      목표 {won(row.goalAmount)} · {fundingDate(row.startsAt)} ~ {fundingTime(row.endsAt)} · 리워드 {row.rewardCount}개{row.busCount > 0 && ` · 버스 ${row.busCount}대`}
+                      목표 {won(row.goalAmount)} · {fundingPeriod(row.startsAt, row.endsAt)} · 리워드 {row.rewardCount}개{row.busCount > 0 && ` · 버스 ${row.busCount}대`}
                     </div>
                     {row.rejectReason && <p className="text-xs text-rose-700 break-words">반려 사유: {row.rejectReason}</p>}
                   </div>

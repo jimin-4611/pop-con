@@ -21,14 +21,14 @@ final class LinkRules {
         String trimmed = value.trim();
         if (trimmed.isEmpty()) return null;
         if (trimmed.length() > max) {
-            throw new SellerException(HttpStatus.BAD_REQUEST, label + "은(는) " + max + "자까지 쓸 수 있어요.");
+            throw new SellerException(HttpStatus.BAD_REQUEST, topic(label) + " " + max + "자까지 쓸 수 있어요.");
         }
         return trimmed;
     }
 
     static String requiredText(String value, int max, String label) {
         String text = optionalText(value, max, label);
-        if (text == null) throw new SellerException(HttpStatus.BAD_REQUEST, label + "을(를) 입력해 주세요.");
+        if (text == null) throw new SellerException(HttpStatus.BAD_REQUEST, object(label) + " 입력해 주세요.");
         return text;
     }
 
@@ -36,7 +36,7 @@ final class LinkRules {
         String url = optionalText(value, URL_MAX, label);
         if (url == null) return null;
         if (!isHttpUrl(url)) {
-            throw new SellerException(HttpStatus.BAD_REQUEST, label + "은(는) http:// 또는 https:// 로 시작하는 주소여야 해요.");
+            throw new SellerException(HttpStatus.BAD_REQUEST, topic(label) + " http:// 또는 https:// 로 시작하는 주소여야 해요.");
         }
         return url;
     }
@@ -46,15 +46,33 @@ final class LinkRules {
         String url = optionalText(value, URL_MAX, label);
         if (url == null) return null;
         if (!ImageUrls.isAllowed(url)) {
-            throw new SellerException(HttpStatus.BAD_REQUEST, label + "은(는) http:// 또는 https:// 주소이거나 직접 올린 이미지여야 해요.");
+            throw new SellerException(HttpStatus.BAD_REQUEST, topic(label) + " http:// 또는 https:// 주소이거나 직접 올린 이미지여야 해요.");
         }
         return url;
     }
 
     static String requiredUrl(String value, String label) {
         String url = optionalUrl(value, label);
-        if (url == null) throw new SellerException(HttpStatus.BAD_REQUEST, label + "을(를) 입력해 주세요.");
+        if (url == null) throw new SellerException(HttpStatus.BAD_REQUEST, object(label) + " 입력해 주세요.");
         return url;
+    }
+
+    /** "주소" → "주소는", "상품 이름" → "상품 이름은". 문구에 "은(는)"이 그대로 나가지 않게 받침으로 조사를 고른다 */
+    static String topic(String label) {
+        return label + (hasFinalConsonant(label) ? "은" : "는");
+    }
+
+    /** "주소" → "주소를", "상품 이름" → "상품 이름을" */
+    static String object(String label) {
+        return label + (hasFinalConsonant(label) ? "을" : "를");
+    }
+
+    /** 마지막 글자가 한글이면 받침 여부, 한글이 아니면 받침 있는 것으로 본다 (예: URL → URL을) */
+    private static boolean hasFinalConsonant(String label) {
+        if (label == null || label.isEmpty()) return true;
+        char last = label.charAt(label.length() - 1);
+        if (last < 0xAC00 || last > 0xD7A3) return true;
+        return (last - 0xAC00) % 28 != 0;
     }
 
     static boolean isHttpUrl(String value) {

@@ -117,6 +117,10 @@
         SELECT <include refid="rowColumns"/> FROM funding WHERE funding_id = #{fundingId} FOR UPDATE
     </select>
 
+    <select id="lockByIdForShare" resultType="com.popcon.funding.mapper.FundingMapper$FundingRow">
+        SELECT <include refid="rowColumns"/> FROM funding WHERE funding_id = #{fundingId} FOR SHARE
+    </select>
+
     <select id="findEditRow" resultType="com.popcon.funding.mapper.FundingMapper$EditRow">
         SELECT f.funding_id, f.type_code, f.event_id, e.title AS event_title, f.title, f.summary, f.description,
                f.image_url, f.goal_amount, f.pledged_amount, f.backer_count, f.starts_at, f.ends_at, f.status,

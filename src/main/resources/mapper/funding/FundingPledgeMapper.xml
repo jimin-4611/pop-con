@@ -3,6 +3,17 @@
 <!-- [F] 후원. 레코드 생성자 순서대로 컬럼을 고른다. 수량은 조건부 UPDATE 한 번으로만 바꾼다 (AGENTS.md 4장 ②) -->
 <mapper namespace="com.popcon.funding.mapper.FundingPledgeMapper">
 
+    <select id="lockMember" resultType="long">
+        SELECT member_id FROM member WHERE member_id = #{memberId} FOR UPDATE
+    </select>
+
+    <select id="countPendingPledges" resultType="int">
+        SELECT COUNT(*)
+          FROM funding_pledge
+         WHERE member_id = #{memberId} AND funding_id = #{fundingId}
+           AND status = 'PENDING' AND hold_expires_at &gt; #{now}
+    </select>
+
     <select id="findReward" resultType="com.popcon.funding.mapper.FundingPledgeMapper$RewardRow">
         SELECT reward_id, funding_id, name, price, total_qty, sold_qty, max_per_member
           FROM funding_reward
@@ -122,7 +133,7 @@
     </select>
 
     <select id="lockPledgedByFunding" resultType="com.popcon.funding.mapper.FundingPledgeMapper$Backer">
-        SELECT pledge_id, member_id, bus_id, amount
+        SELECT pledge_id, member_id, bus_id, amount, reward_id, qty
           FROM funding_pledge
          WHERE funding_id = #{fundingId} AND status = 'PLEDGED'
          ORDER BY pledge_id
@@ -130,7 +141,7 @@
     </select>
 
     <select id="lockPledgedByBuses" resultType="com.popcon.funding.mapper.FundingPledgeMapper$Backer">
-        SELECT pledge_id, member_id, bus_id, amount
+        SELECT pledge_id, member_id, bus_id, amount, reward_id, qty
           FROM funding_pledge
          WHERE status = 'PLEDGED'
            AND bus_id IN

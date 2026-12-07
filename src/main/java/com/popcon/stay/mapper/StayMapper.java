@@ -33,12 +33,18 @@ public interface StayMapper {
     /** region 코드 확인 (level 1 = 시·도, 2 = 시·군·구) */
     int countRegion(@Param("regionCode") String regionCode, @Param("level") int level);
 
+    /** 시·군·구 코드가 그 시·도 아래에 있는지 (1이면 맞음) */
+    int countSigunguInSido(@Param("sigunguCode") String sigunguCode, @Param("sidoCode") String sidoCode);
+
     List<PartnerStayRow> findOwnerStays(@Param("ownerMemberId") long ownerMemberId);
 
     int insert(Stay stay);
 
-    /** ③ 낙관적 락: version이 같을 때만 고치고 version + 1. 0이면 다른 사람이 먼저 고친 것 */
-    int update(Stay stay);
+    /**
+     * ③ 낙관적 락: version이 같을 때만 고치고 version + 1. 0이면 다른 사람이 먼저 고친 것.
+     * [B-01] reviewAgain이면 지금 APPROVED인 숙소를 PENDING(다시 심사)으로 돌린다. 다른 상태는 그대로
+     */
+    int update(@Param("stay") Stay stay, @Param("reviewAgain") boolean reviewAgain);
 
     /** DRAFT·REJECTED → PENDING */
     int submit(@Param("stayId") long stayId, @Param("ownerMemberId") long ownerMemberId);
@@ -57,7 +63,14 @@ public interface StayMapper {
 
     int insertRoomType(RoomType roomType);
 
-    int updateRoomType(RoomType roomType);
+    /**
+     * fromDate(오늘) 이후 재고 중 예약된 객실 수(sold_qty)가 새 객실 수보다 많은 날이 있으면 바꾸지 않는다 (0 반환)
+     */
+    int updateRoomType(@Param("room") RoomType roomType, @Param("fromDate") LocalDate fromDate);
+
+    /** fromDate 이후 재고의 판매 객실 수를 roomCount로 낮춘다. 이미 roomCount보다 많이 예약된 날은 건드리지 않는다 */
+    int capInventory(@Param("roomTypeId") long roomTypeId, @Param("fromDate") LocalDate fromDate,
+                     @Param("roomCount") int roomCount);
 
     // ===== [B-02] 재고 =====
 
@@ -91,14 +104,17 @@ public interface StayMapper {
     /** 공개 중이거나 끝난 행사의 장소 좌표·지역. 행사가 없으면 null, 장소가 없으면 좌표·지역이 null */
     EventPlace findEventPlace(@Param("eventId") long eventId);
 
+    /** minPrice는 fromDate~toDate(포함) 중 남은 객실이 있는 날의 가장 싼 1박 가격 (없으면 null) */
     List<NearbyStay> findNearbyByDistance(@Param("lat") BigDecimal lat, @Param("lng") BigDecimal lng,
                                           @Param("minLat") double minLat, @Param("maxLat") double maxLat,
                                           @Param("minLng") double minLng, @Param("maxLng") double maxLng,
-                                          @Param("radiusKm") double radiusKm, @Param("limit") int limit);
+                                          @Param("radiusKm") double radiusKm, @Param("limit") int limit,
+                                          @Param("fromDate") LocalDate fromDate, @Param("toDate") LocalDate toDate);
 
-    /** sigunguCode가 있으면 시·군·구로, 없으면 시·도로 찾는다 */
+    /** sigunguCode가 있으면 시·군·구로, 없으면 시·도로 찾는다. minPrice는 findNearbyByDistance와 같다 */
     List<NearbyStay> findNearbyByRegion(@Param("sidoCode") String sidoCode, @Param("sigunguCode") String sigunguCode,
-                                        @Param("limit") int limit);
+                                        @Param("limit") int limit,
+                                        @Param("fromDate") LocalDate fromDate, @Param("toDate") LocalDate toDate);
 
     /** 판매 중인 객실 유형별로 [checkIn, checkOut) 재고를 모은다 */
     List<RoomAvailabilityRow> findAvailability(@Param("stayId") long stayId, @Param("checkIn") LocalDate checkIn,

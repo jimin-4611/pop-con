@@ -140,6 +140,11 @@ function StayManager({ stayId, onBack, onMessage }: { stayId: number; onBack: ()
                 <h2 className="text-lg font-black text-stone-900 break-words">{detail.name}</h2>
                 <p className="text-xs text-stone-500 break-words">{detail.address}</p>
                 {detail.rejectReason && <p className="text-xs font-bold text-rose-700 break-words">사유: {detail.rejectReason}</p>}
+                {detail.status === 'PENDING' && (
+                  <p role="status" className="text-xs font-bold text-sky-800 break-words">
+                    관리자 심사 중이에요. 승인될 때까지 손님에게 보이지 않고 새 예약도 받지 않아요. 이미 받은 예약은 그대로예요.
+                  </p>
+                )}
               </div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={ghost} onClick={() => setEditing(!editing)} disabled={detail.status === 'HIDDEN'}>
@@ -155,8 +160,14 @@ function StayManager({ stayId, onBack, onMessage }: { stayId: number; onBack: ()
           </section>
 
           {editing && (
-            <StayForm initial={detail} onSaved={saved => { setDetail(saved); setEditing(false); onMessage('숙소 정보를 저장했어요.'); }}
-              onConflict={load} />
+            <StayForm initial={detail} onConflict={load} onSaved={saved => {
+              const backToReview = detail.status === 'APPROVED' && saved.status === 'PENDING';
+              setDetail(saved);
+              setEditing(false);
+              onMessage(backToReview
+                ? '숙소 정보를 저장하고 다시 심사를 요청했어요. 관리자가 승인하면 다시 공개돼요.'
+                : '숙소 정보를 저장했어요.');
+            }} />
           )}
 
           <RoomsSection stayId={stayId} rooms={detail.rooms} onChanged={load} onMessage={onMessage} />
@@ -184,6 +195,26 @@ function toInput(detail: StayDetail | null): StayInput {
     imageUrls: detail?.imageUrls ?? [],
     version: detail?.version,
   };
+}
+
+/**
+ * [B-01] 승인된 숙소에서 바뀌면 다시 심사받는 항목인지 (서버 StayPartnerService.ReviewedFields와 같은 목록).
+ * 서버처럼 앞뒤 공백을 지우고 연락처는 숫자만 본다. 애매하면 바뀐 것으로 보고 먼저 묻는다
+ */
+function reviewedFieldsChanged(before: StayDetail, after: StayInput): boolean {
+  const text = (value: string | null | undefined) => (value ?? '').trim();
+  const digits = (value: string | null | undefined) => (value ?? '').replace(/[^0-9]/g, '');
+  return text(before.name) !== text(after.name)
+    || before.stayType !== after.stayType
+    || text(before.description) !== text(after.description)
+    || text(before.address) !== text(after.address)
+    || (before.sidoCode ?? null) !== (after.sidoCode ?? null)
+    || (before.sigunguCode ?? null) !== (after.sigunguCode ?? null)
+    || (before.lat ?? null) !== (after.lat ?? null)
+    || (before.lng ?? null) !== (after.lng ?? null)
+    || digits(before.phone) !== digits(after.phone)
+    || before.imageUrls.length !== after.imageUrls.length
+    || before.imageUrls.some((url, index) => url !== after.imageUrls[index]);
 }
 
 function StayForm({ initial, onSaved, onConflict }: {
@@ -219,6 +250,11 @@ function StayForm({ initial, onSaved, onConflict }: {
     };
     if ((body.lat != null && Number.isNaN(body.lat)) || (body.lng != null && Number.isNaN(body.lng))) {
       setError('위도·경도는 숫자로 입력해 주세요.');
+      return;
+    }
+    if (initial?.status === 'APPROVED' && reviewedFieldsChanged(initial, body)
+      && !window.confirm('공개 중인 숙소예요. 이름·유형·소개·주소·지역·위치·연락처·사진을 바꾸면 다시 심사를 받아야 해요.\n'
+        + '승인될 때까지 숙소가 손님에게 보이지 않고 새 예약도 받지 않아요. 이미 받은 예약은 그대로예요.\n저장할까요?')) {
       return;
     }
     setBusy(true);
@@ -286,6 +322,11 @@ function StayForm({ initial, onSaved, onConflict }: {
             labelClassName="block text-xs font-bold text-stone-700" inputClassName={input} />
         </div>
       </div>
+      {initial?.status === 'APPROVED' && (
+        <p className="text-xs text-stone-600">
+          공개 중인 숙소예요. 이름·유형·소개·주소·지역·위치·연락처·사진을 바꿔 저장하면 다시 심사를 받아요. 체크인·체크아웃 시각만 바꾸면 바로 반영돼요.
+        </p>
+      )}
       {error && <p role="alert" className="text-sm font-bold text-rose-700">{error}</p>}
       <div className="flex justify-end">
         <button type="button" className={primary} onClick={() => void save()} disabled={busy || !form.name.trim() || !form.address.trim()}>
@@ -446,7 +487,7 @@ function InventorySection({ stayId, rooms, onMessage }: { stayId: number; rooms:
           <input type="date" className={input} value={to} min={from} onChange={e => setTo(e.target.value)} />
         </label>
         <label className={label}><span>판매 객실 수</span>
-          <input className={input} type="number" min={0} value={qty} placeholder={String(room.roomCount)} onChange={e => setQty(e.target.value)} />
+          <input className={input} type="number" min={0} max={room.roomCount} value={qty} placeholder={String(room.roomCount)} onChange={e => setQty(e.target.value)} />
         </label>
         <label className={label}><span>1박 가격</span>
           <input className={input} type="number" min={0} step={1000} value={price} placeholder={String(room.basePrice)} onChange={e => setPrice(e.target.value)} />

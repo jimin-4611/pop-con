@@ -16,7 +16,6 @@ import com.popcon.ticketbook.mapper.TicketbookMapper.TicketRef;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 
 import java.time.LocalDateTime;
@@ -31,7 +30,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -93,7 +91,7 @@ class TicketbookServiceTest {
 
         service.saveRecord(1L, 7L, new RecordRequest(4, "  다시 보고 싶다 "));
 
-        verify(mapper).insertRecord(1L, 7L, 70L, start, 4, "다시 보고 싶다");
+        verify(mapper).upsertRecord(1L, 7L, 70L, start, 4, "다시 보고 싶다");
         verify(mapper).deleteRecap(1L, start.getYear());
     }
 
@@ -107,21 +105,23 @@ class TicketbookServiceTest {
         service.saveRecord(1L, 7L, new RecordRequest(null, ""));
 
         verify(mapper).updateRecord(9L, 1L, null, null);
-        verify(mapper, never()).insertRecord(anyLong(), anyLong(), anyLong(), any(), any(), any());
+        verify(mapper, never()).upsertRecord(anyLong(), anyLong(), anyLong(), any(), any(), any());
     }
 
     @Test
-    void 동시에_처음_저장해_UNIQUE에_걸리면_먼저_생긴_기록을_고친다() {
+    void 동시에_처음_저장해도_한_문장_upsert라_다시_읽어_고치지_않는다() {
+        // 두 요청이 모두 기록 없음을 본 경우: 뒤의 요청은 UNIQUE(ticket_id)에서 만나 같은 문장 안에서 고친다
         LocalDateTime start = LocalDateTime.now(Policy.ZONE).minusDays(1);
         when(mapper.findTicketRef(1L, 7L)).thenReturn(new TicketRef(70L, null, start, start.plusHours(2)));
-        when(mapper.findRecord(1L, 7L)).thenReturn(null, new RecordRow(9, 7, null, null, start));
-        doThrow(new DuplicateKeyException("dup")).when(mapper)
-                .insertRecord(anyLong(), anyLong(), anyLong(), any(), any(), any());
+        when(mapper.upsertRecord(1L, 7L, 70L, start, 5, null)).thenReturn(2);
         when(mapper.findEntries(eq(1L), any(), any())).thenReturn(List.of(row(7, start, start.plusHours(2), 0, null)));
 
-        service.saveRecord(1L, 7L, new RecordRequest(5, null));
+        assertThat(service.saveRecord(1L, 7L, new RecordRequest(5, null)).eventId()).isEqualTo(7L);
 
-        verify(mapper).updateRecord(9L, 1L, 5, null);
+        verify(mapper).upsertRecord(1L, 7L, 70L, start, 5, null);
+        verify(mapper).findRecord(1L, 7L);
+        verify(mapper, never()).updateRecord(anyLong(), anyLong(), any(), any());
+        verify(mapper).deleteRecap(1L, start.getYear());
     }
 
     @Test

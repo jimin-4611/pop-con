@@ -16,10 +16,12 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * [F] 펀딩 실패·취소, 버스 운행 취소 때 결제 확정 후원을 REFUNDED로 바꾸고 후원자에게 알린다.
  * 호출하는 서비스 트랜잭션 안에서만 쓴다 (펀딩 행을 먼저 잠근 뒤). 알림은 커밋 후에 저장된다 (공통 규칙 9).
+ * 환불한 후원의 리워드 수량·버스 좌석은 돌려준다 (판매 수가 환불 뒤에도 남지 않게).
  * 결제 서버로 결제한 후원은 같은 트랜잭션에 전액 환불 요청(payment_refund FUNDING_FAIL)을 남기고, 결제 서버 환불 처리기가 PG에 취소한다.
  */
 @Service
@@ -52,6 +54,7 @@ public class FundingRefunder {
         if (backers.isEmpty()) return 0;
         List<Long> pledgeIds = backers.stream().map(Backer::pledgeId).toList();
         int refunded = pledgeMapper.refundPledges(pledgeIds, now);
+        returnQuantities(backers);
         payments.requestRefund(OrderPaymentType.FUNDING, pledgeIds, RefundReason.FUNDING_FAIL);
         // 한 회원이 여러 건 후원했으면 알림은 한 번, 금액은 합쳐서
         Map<Long, Long> amountByMember = new LinkedHashMap<>();
@@ -60,5 +63,20 @@ public class FundingRefunder {
                 title, bodyPrefix + " 후원금 " + FundingLinks.won(amount) + "은 환불돼요.",
                 FundingLinks.myPledges()));
         return refunded;
+    }
+
+    /**
+     * 환불한 후원의 리워드 수량·버스 좌석을 돌려준다 (만료·취소와 같은 조건부 UPDATE). 후원 행은 이미 잠겨 있다.
+     * 잠금 순서는 선점과 같게 리워드 → 버스, 같은 종류끼리는 ID 오름차순 (교착 방지)
+     */
+    private void returnQuantities(List<Backer> backers) {
+        Map<Long, Integer> rewardQty = new TreeMap<>();
+        Map<Long, Integer> busSeats = new TreeMap<>();
+        for (Backer backer : backers) {
+            rewardQty.merge(backer.rewardId(), backer.qty(), Integer::sum);
+            if (backer.busId() != null) busSeats.merge(backer.busId(), backer.qty(), Integer::sum);
+        }
+        rewardQty.forEach(pledgeMapper::releaseRewardQty);
+        busSeats.forEach(pledgeMapper::releaseBusSeats);
     }
 }

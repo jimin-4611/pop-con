@@ -29,6 +29,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -41,7 +42,8 @@ import java.util.List;
  * <ul>
  *   <li>재고 차감은 AGENTS.md 4장 ② 조건부 UPDATE. 체크인부터 날짜 오름차순으로 한 박씩 차감하고,
  *       한 박이라도 0행이면 예외로 트랜잭션 전체를 되돌린다 (앞에서 차감한 박도 함께 롤백).</li>
- *   <li>가격·총액은 서버가 room_inventory 가격으로 계산한다. 화면 값은 쓰지 않는다.</li>
+ *   <li>가격·총액은 서버가 room_inventory 가격으로 계산한다. 화면 값은 쓰지 않는다. 예약은 READ COMMITTED로 돌려
+ *       가격을 트랜잭션 시작 때 스냅샷이 아니라 차감 시점의 최신 값으로 읽는다.</li>
  *   <li>취소·만료는 예약 행을 먼저 잠그고(FOR UPDATE) 날짜 오름차순으로 재고를 돌려준다.</li>
  *   <li>알림은 NotificationService.notifyAfterCommit (커밋 후, 롤백되면 안 나감).</li>
  * </ul>
@@ -76,7 +78,7 @@ public class StayBookingService implements PayableOrder {
         return OrderPaymentType.STAY;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationResult reserve(long memberId, ReserveRequest request) {
         LocalDateTime now = now();
         LocalDate today = now.toLocalDate();
@@ -108,6 +110,8 @@ public class StayBookingService implements PayableOrder {
                         label(day) + " 남은 객실이 부족해요. 다른 날짜나 객실을 골라 주세요.");
             }
         }
+        // 차감한 날짜 행은 이 트랜잭션이 X 잠금을 쥐고 있어 관계자가 가격을 바꾸지 못한다. READ COMMITTED라 문장마다
+        // 최신 커밋 값(+ 이 트랜잭션의 차감)을 읽으므로, 차감과 가격 조회가 서로 다른 시점의 행을 보지 않는다
         List<NightPrice> prices = mapper.findNightPrices(room.getRoomTypeId(), request.checkIn(), request.checkOut());
         if (prices.size() != nights) {
             throw new IllegalStateException("[B-04] 차감한 박 수와 가격 행 수가 다름 roomTypeId=" + room.getRoomTypeId());

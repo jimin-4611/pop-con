@@ -48,18 +48,22 @@ public class StayQueryService {
         EventPlace place = mapper.findEventPlace(eventId);
         if (place == null) throw new StayException(HttpStatus.NOT_FOUND, "행사를 찾을 수 없어요.");
         double radius = Policy.STAY_NEARBY_RADIUS_KM;
+        // 카드의 "n원~"은 지금 예약할 수 있는 날(오늘부터 예약 가능 기간)의 가장 싼 1박 가격
+        LocalDate today = LocalDate.now(Policy.ZONE);
+        LocalDate lastDay = today.plusDays(Policy.STAY_BOOKABLE_DAYS);
         if (place.lat() != null && place.lng() != null) {
             double lat = place.lat().doubleValue();
             double lng = place.lng().doubleValue();
             double dLat = radius / KM_PER_DEGREE;
             double dLng = radius / (KM_PER_DEGREE * Math.max(Math.cos(Math.toRadians(lat)), 0.01));
             List<NearbyStay> stays = mapper.findNearbyByDistance(place.lat(), place.lng(), lat - dLat, lat + dLat,
-                    lng - dLng, lng + dLng, radius, Policy.STAY_NEARBY_LIMIT);
+                    lng - dLng, lng + dLng, radius, Policy.STAY_NEARBY_LIMIT, today, lastDay);
             return new NearbyResponse(eventId, "DISTANCE", radius, stays);
         }
         if (place.sigunguCode() != null || place.sidoCode() != null) {
             return new NearbyResponse(eventId, "REGION", radius,
-                    mapper.findNearbyByRegion(place.sidoCode(), place.sigunguCode(), Policy.STAY_NEARBY_LIMIT));
+                    mapper.findNearbyByRegion(place.sidoCode(), place.sigunguCode(), Policy.STAY_NEARBY_LIMIT,
+                            today, lastDay));
         }
         return new NearbyResponse(eventId, "NONE", radius, List.of());
     }

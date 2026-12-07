@@ -23,6 +23,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -104,6 +106,7 @@ class StayBookingServiceTest {
         order.verify(mapper).decreaseInventory(ROOM, in, 2);
         order.verify(mapper).decreaseInventory(ROOM, in.plusDays(1), 2);
         order.verify(mapper).decreaseInventory(ROOM, in.plusDays(2), 2);
+        order.verify(mapper).findNightPrices(ROOM, in, out);
         order.verify(mapper).insertReservation(any());
         assertThat(result.stayReservationId()).isEqualTo(900L);
         assertThat(result.status()).isEqualTo("PENDING");
@@ -114,6 +117,28 @@ class StayBookingServiceTest {
         verify(mapper).insertReservation(saved.capture());
         assertThat(saved.getValue().getGuestPhone()).isEqualTo("01012345678");
         verify(mapper).insertItems(eq(900L), eq(ROOM), eq(2), any());
+    }
+
+    @Test
+    void 예약은_READ_COMMITTED라_차감_뒤_가격을_시작_때_스냅샷이_아니라_최신_값으로_읽는다() throws Exception {
+        // 관계자가 그 사이 가격을 바꿨거나 날짜 행을 새로 열었어도 차감한 행과 같은 시점의 가격으로 총액을 낸다
+        Transactional tx = StayBookingService.class
+                .getMethod("reserve", long.class, ReserveRequest.class)
+                .getAnnotation(Transactional.class);
+
+        assertThat(tx.isolation()).isEqualTo(Isolation.READ_COMMITTED);
+    }
+
+    @Test
+    void 차감한_박_수와_가격_행_수가_다르면_예약을_만들지_않는다() {
+        LocalDate in = today.plusDays(10);
+        LocalDate out = in.plusDays(2);
+        when(mapper.decreaseInventory(eq(ROOM), any(), eq(1))).thenReturn(1);
+        when(mapper.findNightPrices(ROOM, in, out)).thenReturn(List.of(new NightPrice(in, 50000)));
+
+        assertThatThrownBy(() -> service.reserve(MEMBER, request(in, out, 1, 2)))
+                .isInstanceOf(IllegalStateException.class);
+        verify(mapper, never()).insertReservation(any());
     }
 
     @Test

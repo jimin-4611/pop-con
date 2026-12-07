@@ -21,6 +21,7 @@ import com.popcon.orderpayment.dto.OrderPaymentDtos.OrderSnapshot;
 import com.popcon.orderpayment.service.OrderPaymentLedger;
 import com.popcon.orderpayment.service.OrderPaymentLedger.RefundReason;
 import com.popcon.orderpayment.service.PayableOrder;
+import com.popcon.ticketing.repository.BookingGuardRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,7 +39,11 @@ import java.util.List;
  * 선점 만료는 스케줄러가 부른다. 결제가 진행 중이거나 승인된 결제 대기 후원은 만료·취소하지 않는다.
  * <ul>
  *   <li>리워드 수량·버스 좌석은 조건부 UPDATE 한 번으로 잡는다 (AGENTS.md 4장 ②). 반환 0이면 부족.</li>
- *   <li>잠금 순서: funding → funding_pledge → funding_reward → funding_bus. 선점은 funding을, 만료는 funding을 잠그지 않는다.</li>
+ *   <li>잠금 순서: (선점만) member → funding → funding_pledge → funding_reward → funding_bus. 정산·결제 반영·취소·만료는
+ *       funding을 FOR UPDATE로, 선점은 FOR SHARE로 먼저 잡는다. 선점이 후원 행을 넣을 때 외래 키 검사로 funding에
+ *       공유 잠금이 걸리므로, 그 잠금을 맨 앞으로 당겨 정산(funding → bus → pledge)과 순서가 엇갈리지 않게 한다.</li>
+ *   <li>선점 요청은 좌석·입장권과 같은 회원별 빈도 제한(Policy.HOLD_RATE_LIMIT_*)을 거치고, 회원 행을 잠근 뒤
+ *       펀딩당 결제 대기 후원을 Policy.FUNDING_MAX_PENDING_PER_MEMBER건까지만 둔다.</li>
  *   <li>READ COMMITTED: 리워드 행 잠금을 기다린 뒤 1인 한도를 셀 때 앞 요청이 커밋한 후원이 보여야 하고,
  *       범위(갭) 잠금으로 정산과 교착이 나지 않게 하려고.</li>
  *   <li>금액은 서버가 리워드 가격 × 수량으로 다시 계산한다 (화면 금액을 믿지 않는다). 결제 서버도 이 금액으로 승인한다.</li>
@@ -56,21 +61,26 @@ public class FundingPledgeService implements PayableOrder {
     private final FundingMemberGuard guard;
     private final NotificationService notifications;
     private final OrderPaymentLedger payments;
+    /** AGENTS.md 8장 선점 요청 제한 (회원당 10초에 5회). 좌석·입장권 선점과 같은 Redis 카운터를 쓴다 */
+    private final BookingGuardRepository bookingGuard;
     private final Clock clock;
 
     @Autowired
     public FundingPledgeService(FundingMapper fundingMapper, FundingPledgeMapper pledgeMapper, FundingMemberGuard guard,
-                                NotificationService notifications, OrderPaymentLedger payments) {
-        this(fundingMapper, pledgeMapper, guard, notifications, payments, Clock.system(Policy.ZONE));
+                                NotificationService notifications, OrderPaymentLedger payments,
+                                BookingGuardRepository bookingGuard) {
+        this(fundingMapper, pledgeMapper, guard, notifications, payments, bookingGuard, Clock.system(Policy.ZONE));
     }
 
     FundingPledgeService(FundingMapper fundingMapper, FundingPledgeMapper pledgeMapper, FundingMemberGuard guard,
-                         NotificationService notifications, OrderPaymentLedger payments, Clock clock) {
+                         NotificationService notifications, OrderPaymentLedger payments,
+                         BookingGuardRepository bookingGuard, Clock clock) {
         this.fundingMapper = fundingMapper;
         this.pledgeMapper = pledgeMapper;
         this.guard = guard;
         this.notifications = notifications;
         this.payments = payments;
+        this.bookingGuard = bookingGuard;
         this.clock = clock;
     }
 
@@ -83,11 +93,18 @@ public class FundingPledgeService implements PayableOrder {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public PledgeView pledge(long memberId, long fundingId, PledgeRequest request) {
         LocalDateTime now = LocalDateTime.now(clock);
+        if (!bookingGuard.tryAcquireHoldRate(memberId, clock.millis())) {
+            throw new FundingException(HttpStatus.TOO_MANY_REQUESTS,
+                    "후원 요청이 너무 잦아요. " + Policy.HOLD_RATE_LIMIT_WINDOW_SECONDS + "초 뒤에 다시 시도해 주세요.");
+        }
+        pledgeMapper.lockMember(memberId);
         guard.requireVerified(memberId);
         if (request == null || request.rewardId() == null) throw FundingException.badRequest("리워드를 골라 주세요.");
-        int qty = request.qty() == null ? 1 : request.qty();
+        if (request.qty() == null) throw FundingException.badRequest("후원 수량을 골라 주세요.");
+        int qty = request.qty();
+        if (qty < 1) throw FundingException.badRequest("후원 수량은 1개 이상 골라 주세요.");
 
-        FundingRow funding = fundingMapper.findById(fundingId);
+        FundingRow funding = fundingMapper.lockByIdForShare(fundingId);
         if (funding == null || !FundingCodes.PUBLIC_DETAIL.contains(funding.status())) throw FundingException.notFound();
         if (funding.creatorMemberId() == memberId) {
             throw FundingException.forbidden("내가 연 펀딩에는 후원할 수 없어요.");
@@ -96,7 +113,7 @@ public class FundingPledgeService implements PayableOrder {
 
         RewardRow reward = pledgeMapper.findReward(request.rewardId(), fundingId);
         if (reward == null) throw new FundingException(HttpStatus.NOT_FOUND, "리워드를 찾을 수 없어요.");
-        if (qty < 1 || qty > reward.maxPerMember()) {
+        if (qty > reward.maxPerMember()) {
             throw FundingException.badRequest("이 리워드는 한 사람당 " + reward.maxPerMember() + "개까지 후원할 수 있어요.");
         }
         boolean busFunding = FundingCodes.TYPE_BUS.equals(funding.typeCode());
@@ -104,6 +121,11 @@ public class FundingPledgeService implements PayableOrder {
         if (!busFunding && request.busId() != null) throw FundingException.badRequest("버스를 고를 수 없는 펀딩이에요.");
         long amount = (long) reward.price() * qty;
         if (amount > Integer.MAX_VALUE) throw FundingException.badRequest("후원 금액이 너무 커요.");
+        // 회원 행을 잠근 뒤 센다 (같은 회원의 동시 선점이 둘 다 한도 아래로 보지 않게)
+        if (pledgeMapper.countPendingPledges(memberId, fundingId, now) >= Policy.FUNDING_MAX_PENDING_PER_MEMBER) {
+            throw FundingException.conflict("결제를 기다리는 후원이 " + Policy.FUNDING_MAX_PENDING_PER_MEMBER
+                    + "건 있어요. 먼저 결제하거나 취소해 주세요.");
+        }
 
         // ② 조건부 UPDATE 한 번. 이 행 잠금이 같은 리워드의 동시 선점을 줄 세운다
         if (pledgeMapper.reserveRewardQty(reward.rewardId(), fundingId, qty) == 0) {
@@ -256,9 +278,15 @@ public class FundingPledgeService implements PayableOrder {
         return pledgeMapper.findView(pledgeId, memberId, now);
     }
 
-    /** 선점 만료 (스케줄러). 이미 확정·취소됐거나 결제가 진행 중인 후원이면 false */
+    /**
+     * 선점 만료 (스케줄러). 이미 확정·취소됐거나 결제가 진행 중인 후원이면 false.
+     * 정산(펀딩 → 버스 → 후원)과 엇갈려 교착하지 않게 펀딩 행부터 잠근다 (취소·결제 반영과 같은 순서).
+     */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean expire(long pledgeId, LocalDateTime now) {
+        PledgeRow first = pledgeMapper.findPledgeById(pledgeId);
+        if (first == null) return false;
+        fundingMapper.lockById(first.fundingId());
         PledgeRow pledge = pledgeMapper.lockPledge(pledgeId);
         if (pledge == null || payments.isPaymentActive(OrderPaymentType.FUNDING, pledgeId)) return false;
         if (pledgeMapper.expirePledge(pledgeId, now) == 0) return false;

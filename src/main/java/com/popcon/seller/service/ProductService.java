@@ -3,6 +3,7 @@ package com.popcon.seller.service;
 import com.popcon.common.constant.Policy;
 import com.popcon.common.dto.PageRequest;
 import com.popcon.common.dto.PageResponse;
+import com.popcon.event.mapper.EventMapper;
 import com.popcon.seller.dto.SellerDtos.PublicProduct;
 import com.popcon.seller.mapper.ProductMapper;
 import org.springframework.dao.DuplicateKeyException;
@@ -24,14 +25,20 @@ public class ProductService {
 
     private final ProductMapper mapper;
     private final ProductClickThrottle clickThrottle;
+    private final EventMapper eventMapper;
 
-    public ProductService(ProductMapper mapper, ProductClickThrottle clickThrottle) {
+    public ProductService(ProductMapper mapper, ProductClickThrottle clickThrottle, EventMapper eventMapper) {
         this.mapper = mapper;
         this.clickThrottle = clickThrottle;
+        this.eventMapper = eventMapper;
     }
 
+    /** 행사 상세와 같은 기준(EventMapper.findById)으로 보이지 않는 행사면 404 */
     @Transactional(readOnly = true)
     public List<PublicProduct> eventProducts(long eventId, Long memberId) {
+        if (eventMapper.findById(eventId) == null) {
+            throw new SellerException(HttpStatus.NOT_FOUND, "행사를 찾을 수 없어요.");
+        }
         return mapper.findByEvent(eventId, memberId, Policy.EVENT_PRODUCT_LIST_LIMIT);
     }
 

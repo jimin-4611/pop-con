@@ -1,6 +1,8 @@
 package com.popcon.seller.service;
 
 import com.popcon.common.constant.Policy;
+import com.popcon.event.domain.Event;
+import com.popcon.event.mapper.EventMapper;
 import com.popcon.seller.mapper.ProductMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,7 @@ class ProductServiceTest {
 
     private ProductMapper mapper;
     private ProductClickThrottle clickThrottle;
+    private EventMapper eventMapper;
     private ProductService service;
 
     private static final String IP = "203.0.113.7";
@@ -32,7 +35,27 @@ class ProductServiceTest {
         mapper = mock(ProductMapper.class);
         clickThrottle = mock(ProductClickThrottle.class);
         when(clickThrottle.shouldCount(anyLong(), any())).thenReturn(true);
-        service = new ProductService(mapper, clickThrottle);
+        eventMapper = mock(EventMapper.class);
+        service = new ProductService(mapper, clickThrottle, eventMapper);
+    }
+
+    @Test
+    void 공개된_행사의_관련_상품만_돌려준다() {
+        when(eventMapper.findById(10L)).thenReturn(new Event());
+
+        service.eventProducts(10L, 1L);
+
+        verify(mapper).findByEvent(10L, 1L, Policy.EVENT_PRODUCT_LIST_LIMIT);
+    }
+
+    @Test
+    void 숨김_반려_등_공개되지_않은_행사의_관련_상품은_404() {
+        // EventMapper.findById는 공개(또는 종료) 행사가 아니면 null
+        when(eventMapper.findById(10L)).thenReturn(null);
+
+        assertThatThrownBy(() -> service.eventProducts(10L, null))
+                .isInstanceOfSatisfying(SellerException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+        verify(mapper, never()).findByEvent(anyLong(), any(), org.mockito.ArgumentMatchers.anyInt());
     }
 
     @Test

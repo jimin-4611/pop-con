@@ -96,6 +96,22 @@ class FundingPartnerServiceTest {
     }
 
     @Test
+    void 모르는_유형이면_버스_안내보다_유형_안내를_먼저_한다() {
+        when(mapper.countActiveType("ZZZ")).thenReturn(0);
+        FundingForm unknown = new FundingForm("ZZZ", null, "생일 응원", null, null, null, 500_000, NOW.plusDays(1),
+                NOW.plusDays(10), List.of(new RewardForm("굿즈", null, 15000, 100, 2)),
+                List.of(new com.popcon.funding.dto.FundingDtos.BusForm("서울", "잠실", NOW.plusDays(11), null, 40, 10)),
+                null, null);
+
+        assertThatThrownBy(() -> service.create(OWNER, unknown))
+                .isInstanceOfSatisfying(FundingException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(e.getMessage()).contains("펀딩 유형").doesNotContain("팬 버스");
+                });
+        verify(mapper, never()).insertFunding(any());
+    }
+
+    @Test
     void 공개되지_않은_행사에는_연결할_수_없다() {
         FundingForm linked = new FundingForm("GOODS", 77L, "생일 응원", null, null, null, 500_000, NOW.plusDays(1),
                 NOW.plusDays(10), List.of(new RewardForm("굿즈", null, 15000, 100, 2)), null, null, null);
@@ -183,6 +199,15 @@ class FundingPartnerServiceTest {
 
         assertThatThrownBy(() -> service.submit(OWNER, FUNDING, 5)).hasMessageContaining("리워드를 하나 이상");
         verify(mapper, never()).submit(anyLong(), anyLong(), anyInt(), any());
+    }
+
+    @Test
+    void 취소된_펀딩에는_소식을_올릴_수_없다() {
+        when(mapper.findById(FUNDING)).thenReturn(row(OWNER, "CANCELLED", NOW.plusDays(3)));
+
+        assertThatThrownBy(() -> service.postNotice(OWNER, FUNDING, "소식"))
+                .isInstanceOfSatisfying(FundingException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        verify(postMapper, never()).insert(anyLong(), anyLong(), anyString(), anyString());
     }
 
     @Test

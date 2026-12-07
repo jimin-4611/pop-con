@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
@@ -30,7 +31,7 @@ import java.util.Objects;
 /**
  * [B-01] 숙소 등록(사진·객실 유형)·심사 요청, [B-02] 날짜별 객실 재고 (관계자 유형 STAY).
  * 소유자 검증은 여기서 한다: 숙소를 읽어 owner_member_id가 로그인 회원인지 확인하고, 수정 SQL도 owner로 좁힌다.
- * TODO(확인 필요): 승인된 숙소를 고치면 다시 심사받아야 하는지. 지금은 승인 상태를 그대로 둔다.
+ * 승인된 숙소의 이름·소개·위치·연락처·사진을 고치면 다시 심사(PENDING)로 돌아간다 ({@link #update}).
  */
 @Service
 public class StayPartnerService {
@@ -41,6 +42,8 @@ public class StayPartnerService {
     static final int ROOM_CAPACITY_MAX = 20;
     static final int ROOM_COUNT_MAX = 999;
     static final int PRICE_MAX = 10_000_000;
+    /** stay.lat·lng 컬럼 소수 자릿수 (DECIMAL(10,7)) */
+    static final int COORDINATE_SCALE = 7;
 
     private final StayMapper mapper;
 
@@ -72,7 +75,12 @@ public class StayPartnerService {
         return toDetail(mapper.findById(stay.getStayId()));
     }
 
-    /** ③ 낙관적 락. 화면이 받은 version이 지금과 다르면 409 → 화면이 다시 불러온다 */
+    /**
+     * ③ 낙관적 락. 화면이 받은 version이 지금과 다르면 409 → 화면이 다시 불러온다.
+     * [B-01] 승인된 숙소의 심사 항목({@link ReviewedFields})이 바뀌면 PENDING으로 돌아가 관리자가 다시 승인한다
+     * (티켓팅 행사 수정과 같음). 승인될 때까지 공개 목록·상세·새 예약에서 빠지고, 이미 받은 예약은 그대로 둔다.
+     * 체크인·체크아웃 시각만 바꾸거나 아무것도 바꾸지 않으면 승인 상태를 그대로 둔다.
+     */
     @Transactional
     public StayDetail update(long memberId, long stayId, StayRequest request) {
         Stay stay = requireOwnStay(memberId, stayId);
@@ -80,15 +88,41 @@ public class StayPartnerService {
             throw new StayException(HttpStatus.CONFLICT, "관리자가 숨긴 숙소는 고칠 수 없어요. 관리자에게 문의해 주세요.");
         }
         if (request.version() == null) throw StayRules.bad("수정할 숙소 정보를 다시 불러와 주세요.");
+        List<String> oldImages = mapper.findImages(stayId);
+        ReviewedFields before = ReviewedFields.of(stay, oldImages);
         apply(stay, request);
         stay.setVersion(request.version());
         List<String> images = images(request.imageUrls());
-        if (mapper.update(stay) != 1) {
+        // version이 같아야 저장되므로 읽은 내용(before)이 곧 저장 직전 내용이다. 상태는 SQL이 잠근 행에서 다시 본다
+        boolean reviewAgain = !before.equals(ReviewedFields.of(stay, images));
+        if (mapper.update(stay, reviewAgain) != 1) {
             throw new StayException(HttpStatus.CONFLICT, "다른 곳에서 먼저 수정했어요. 다시 불러온 뒤 고쳐 주세요.");
         }
-        mapper.deleteImages(stayId);
-        if (!images.isEmpty()) mapper.insertImages(stayId, images);
+        if (!images.equals(oldImages)) {
+            mapper.deleteImages(stayId);
+            if (!images.isEmpty()) mapper.insertImages(stayId, images);
+        }
         return toDetail(mapper.findById(stayId));
+    }
+
+    /**
+     * [B-01] 승인된 숙소에서 바뀌면 다시 심사받는 항목: 손님에게 보이는 숙소 정체성·소개·위치·연락처·사진.
+     * 체크인·체크아웃 시각과 객실 유형·재고·가격(다른 API)은 운영 정보라 심사하지 않는다.
+     * TODO(확인 필요): 체크인·체크아웃 시각과 객실 유형 이름·설명 변경도 다시 심사할지.
+     * 좌표는 DB 컬럼(DECIMAL(10,7))에 저장될 자릿수로 맞춰 비교한다 (37.5153 과 37.5153000 은 같은 값).
+     */
+    record ReviewedFields(String name, String stayType, String description, String address, String sidoCode,
+                          String sigunguCode, BigDecimal lat, BigDecimal lng, String phone, List<String> images) {
+
+        static ReviewedFields of(Stay stay, List<String> images) {
+            return new ReviewedFields(stay.getName(), stay.getStayType(), stay.getDescription(), stay.getAddress(),
+                    stay.getSidoCode(), stay.getSigunguCode(), coordinate(stay.getLat()), coordinate(stay.getLng()),
+                    stay.getPhone(), List.copyOf(images));
+        }
+
+        private static BigDecimal coordinate(BigDecimal value) {
+            return value == null ? null : value.setScale(COORDINATE_SCALE, RoundingMode.HALF_UP);
+        }
     }
 
     /** DRAFT·REJECTED → PENDING. 판매 중인 객실 유형이 하나 이상 있어야 한다 */
@@ -119,7 +153,14 @@ public class StayPartnerService {
         requireOwnStay(memberId, stayId);
         RoomType room = requireRoom(stayId, roomTypeId);
         apply(room, request);
-        mapper.updateRoomType(room);
+        LocalDate today = LocalDate.now(Policy.ZONE);
+        // 객실 수를 줄이면 앞으로 열린 재고도 그 수로 낮춘다. 먼저 낮춰 두면 그 날짜 행이 잠겨서 그 사이 예약이 새 객실 수를 넘지 못한다
+        mapper.capInventory(roomTypeId, today, room.getRoomCount());
+        // 이미 새 객실 수보다 많이 예약된 날이 있으면 바꾸지 않는다 (위에서 낮춘 재고도 함께 롤백)
+        if (mapper.updateRoomType(room, today) != 1) {
+            throw new StayException(HttpStatus.CONFLICT,
+                    "앞으로 " + room.getRoomCount() + "실보다 많이 예약된 날이 있어서 객실 수를 줄일 수 없어요.");
+        }
         return RoomTypeView.from(mapper.findRoomType(stayId, roomTypeId));
     }
 
@@ -146,6 +187,9 @@ public class StayPartnerService {
         }
         int qty = request.totalQty() == null ? room.getRoomCount()
                 : StayRules.requiredInt(request.totalQty(), 0, ROOM_COUNT_MAX, "판매 객실 수");
+        if (qty > room.getRoomCount()) {
+            throw StayRules.bad("판매 객실 수는 객실 수(" + room.getRoomCount() + "실)보다 많을 수 없어요.");
+        }
         int price = request.price() == null ? room.getBasePrice()
                 : StayRules.requiredInt(request.price(), 0, PRICE_MAX, "1박 가격");
         List<LocalDate> dates = new ArrayList<>(days);
@@ -184,6 +228,10 @@ public class StayPartnerService {
         String sigungu = StayRules.optionalText(request.sigunguCode(), 10, "시·군·구 코드");
         if ((sido != null && mapper.countRegion(sido, 1) != 1) || (sigungu != null && mapper.countRegion(sigungu, 2) != 1)) {
             throw StayRules.bad("지역을 다시 골라 주세요.");
+        }
+        // 시·군·구는 고른 시·도에 속해야 한다 (다른 시·도의 구를 넣으면 근처 숙소 찾기가 틀어진다)
+        if (sigungu != null && (sido == null || mapper.countSigunguInSido(sigungu, sido) != 1)) {
+            throw StayRules.bad("시·군·구가 고른 시·도에 속하지 않아요. 지역을 다시 골라 주세요.");
         }
         stay.setSidoCode(sido);
         stay.setSigunguCode(sigungu);

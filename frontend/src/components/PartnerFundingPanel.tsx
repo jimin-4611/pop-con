@@ -3,7 +3,7 @@ import { ArrowLeft, Megaphone, Plus, RefreshCw, Trash2, Users } from 'lucide-rea
 import { ApiError } from '../api/http';
 import {
   cancelPartnerFunding, fetchFundingBackers, fetchFundingTypes, fetchPartnerFunding, fetchPartnerFundings,
-  fundingDate, fundingPercent, fundingTime, PHASE_LABEL, PLEDGE_LABEL, postFundingNotice, savePartnerFunding,
+  fundingPercent, fundingPeriod, fundingTime, PHASE_LABEL, PLEDGE_LABEL, postFundingNotice, savePartnerFunding,
   submitPartnerFunding, won, type BackerRow, type FundingEditView, type FundingForm, type FundingType, type Page,
   type PartnerFundingRow,
 } from '../api/funding';
@@ -129,6 +129,8 @@ function FundingList({ canManage, message, setMessage, onCreate, onEdit, onBacke
               const phase = PHASE_LABEL[row.phase] ?? PHASE_LABEL.DRAFT;
               const editable = row.status === 'DRAFT' || row.status === 'REJECTED';
               const publicNow = ['OPEN', 'SUCCEEDED', 'FAILED', 'CANCELLED'].includes(row.status);
+              // 취소된 펀딩은 후원금이 모두 환불돼 소식을 받을 후원자가 없다 (서버도 409)
+              const canNotice = publicNow && row.status !== 'CANCELLED';
               const cancellable = ['DRAFT', 'PENDING', 'REJECTED'].includes(row.status) || row.phase === 'UPCOMING' || row.phase === 'ONGOING';
               return (
                 <li key={row.fundingId} className="bg-white border-2 border-stone-900 rounded-2xl p-4 space-y-2.5">
@@ -139,7 +141,7 @@ function FundingList({ canManage, message, setMessage, onCreate, onEdit, onBacke
                         <span className="text-[11px] font-bold text-stone-500">{row.typeName}</span>
                       </div>
                       <h3 className="mt-1 text-base font-black break-words">{row.title}</h3>
-                      <p className="text-xs text-stone-500">{fundingDate(row.startsAt)} ~ {fundingTime(row.endsAt)}</p>
+                      <p className="text-xs text-stone-500">{fundingPeriod(row.startsAt, row.endsAt)}</p>
                     </div>
                     <div className="text-right text-xs">
                       <div className="font-black font-mono text-amber-700">{fundingPercent(row.pledgedAmount, row.goalAmount)}%</div>
@@ -154,7 +156,7 @@ function FundingList({ canManage, message, setMessage, onCreate, onEdit, onBacke
                     {editable && <button type="button" className={button} disabled={busy} onClick={() => onEdit(row.fundingId)}>수정</button>}
                     {editable && <button type="button" className={`${button} bg-amber-50 border-amber-400`} disabled={busy} onClick={() => void submit(row)}>심사 요청</button>}
                     {publicNow && <button type="button" className={`${button} inline-flex items-center gap-1`} onClick={() => onBackers(row)}><Users className="w-3.5 h-3.5" /> 후원자</button>}
-                    {publicNow && (
+                    {canNotice && (
                       <button type="button" className={`${button} inline-flex items-center gap-1`} aria-expanded={noticeFor === row.fundingId}
                         onClick={() => { setNoticeFor(noticeFor === row.fundingId ? null : row.fundingId); setNotice(''); }}>
                         <Megaphone className="w-3.5 h-3.5" /> 소식 쓰기

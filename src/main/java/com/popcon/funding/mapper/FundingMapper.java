@@ -97,6 +97,12 @@ public interface FundingMapper {
     /** ③ 낙관적 락 대신 상태 전이를 줄 세울 때 (정산·관계자 취소). 다른 잠금보다 먼저 잡는다 */
     FundingRow lockById(@Param("fundingId") long fundingId);
 
+    /**
+     * 후원 선점이 펀딩 행을 공유 잠금(FOR SHARE)으로 먼저 잡는다. 선점끼리는 막지 않고, 펀딩 행을 FOR UPDATE로 잡는
+     * 정산·만료·결제 반영과는 같은 순서(펀딩 → 리워드 → 버스)로 줄을 선다
+     */
+    FundingRow lockByIdForShare(@Param("fundingId") long fundingId);
+
     EditRow findEditRow(@Param("fundingId") long fundingId, @Param("now") LocalDateTime now);
 
     List<RewardView> findRewards(@Param("fundingId") long fundingId);

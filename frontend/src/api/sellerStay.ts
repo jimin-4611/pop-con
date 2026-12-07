@@ -354,6 +354,7 @@ export interface NearbyStay {
   imageUrl: string | null;
   ratingAvg: number | null;
   reviewCount: number;
+  /** 오늘부터 예약 가능 기간 안에 남은 객실이 있는 날의 가장 싼 1박 가격. 남은 객실이 없으면 null */
   minPrice: number | null;
   distanceKm: number | null;
 }
@@ -479,9 +480,4 @@ export function fetchMyStayReservations(page: number, signal?: AbortSignal) {
   return apiFetch<Page<MyStayReservation>>(`/api/my/stays/reservations?page=${page}&size=10`, { signal });
 }
 
-/** 서버 시각 기준 남은 초. 브라우저 시계가 틀려도 serverNow와의 차이로 센다 (공통 규칙 1) */
-export function secondsLeft(expiresAt: string, serverNow: string, receivedAt: number): number {
-  const parse = (value: string) => Date.parse(value.length <= 19 ? `${value}+09:00` : value);
-  const remainingMs = parse(expiresAt) - parse(serverNow) - (Date.now() - receivedAt);
-  return Math.max(0, Math.floor(remainingMs / 1000));
-}
+export { secondsLeft } from '../utils/serverTime';

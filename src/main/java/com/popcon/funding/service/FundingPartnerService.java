@@ -150,6 +150,10 @@ public class FundingPartnerService {
         if (!FundingCodes.PUBLIC_DETAIL.contains(row.status())) {
             throw FundingException.conflict("공개된 펀딩에만 소식을 올릴 수 있어요.");
         }
+        // 취소된 펀딩은 후원금이 모두 환불돼 받을 후원자가 없다
+        if (FundingCodes.CANCELLED.equals(row.status())) {
+            throw FundingException.conflict("취소된 펀딩에는 소식을 올릴 수 없어요.");
+        }
         String text = FundingPostService.content(content);
         postMapper.insert(fundingId, memberId, FundingCodes.POST_NOTICE, text);
         String preview = text.length() > 80 ? text.substring(0, 80) + "…" : text;
@@ -172,8 +176,12 @@ public class FundingPartnerService {
     }
 
     private ValidFunding validate(FundingForm form) {
+        // 유형을 먼저 확인한다: 모르는 유형이면 유형별 검사(버스·광고) 안내보다 이 안내가 맞다
+        String typeCode = form == null ? null : FundingFormValidator.trim(form.typeCode());
+        if (typeCode != null && mapper.countActiveType(typeCode) == 0) {
+            throw FundingException.badRequest("열 수 없는 펀딩 유형이에요.");
+        }
         ValidFunding valid = FundingFormValidator.validate(form, LocalDateTime.now(clock));
-        if (mapper.countActiveType(valid.typeCode()) == 0) throw FundingException.badRequest("열 수 없는 펀딩 유형이에요.");
         if (valid.eventId() != null && mapper.findVisibleEventTitle(valid.eventId()) == null) {
             throw FundingException.badRequest("연결할 행사를 찾을 수 없어요.");
         }

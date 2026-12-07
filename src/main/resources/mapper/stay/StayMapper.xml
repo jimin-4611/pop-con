@@ -35,6 +35,10 @@
         SELECT COUNT(*) FROM region WHERE region_code = #{regionCode} AND level = #{level}
     </select>
 
+    <select id="countSigunguInSido" resultType="int">
+        SELECT COUNT(*) FROM region WHERE region_code = #{sigunguCode} AND level = 2 AND parent_code = #{sidoCode}
+    </select>
+
     <sql id="mainImage">
         (SELECT i.image_url FROM stay_image i WHERE i.stay_id = s.stay_id ORDER BY i.sort_order, i.image_id LIMIT 1)
     </sql>
@@ -56,15 +60,20 @@
                 #{lat}, #{lng}, #{phone}, #{checkInTime}, #{checkOutTime}, 'DRAFT')
     </insert>
 
-    <!-- ③ 낙관적 락 (AGENTS.md 4장) -->
+    <!-- ③ 낙관적 락 (AGENTS.md 4장).
+         [B-01] 심사 항목이 바뀌었으면(reviewAgain) 잠근 행이 지금 APPROVED일 때 PENDING으로 돌린다.
+         읽은 뒤 관리자가 승인해도 이 UPDATE가 보는 최신 상태로 판단하므로 심사 없이 공개되지 않는다 -->
     <update id="update">
         UPDATE stay
-           SET name = #{name}, stay_type = #{stayType}, description = #{description}, address = #{address},
-               sido_code = #{sidoCode}, sigungu_code = #{sigunguCode}, lat = #{lat}, lng = #{lng}, phone = #{phone},
-               check_in_time = #{checkInTime}, check_out_time = #{checkOutTime}, version = version + 1
-         WHERE stay_id = #{stayId}
-           AND owner_member_id = #{ownerMemberId}
-           AND version = #{version}
+           SET name = #{stay.name}, stay_type = #{stay.stayType}, description = #{stay.description},
+               address = #{stay.address}, sido_code = #{stay.sidoCode}, sigungu_code = #{stay.sigunguCode},
+               lat = #{stay.lat}, lng = #{stay.lng}, phone = #{stay.phone},
+               check_in_time = #{stay.checkInTime}, check_out_time = #{stay.checkOutTime},
+               status = CASE WHEN #{reviewAgain} AND status = 'APPROVED' THEN 'PENDING' ELSE status END,
+               version = version + 1
+         WHERE stay_id = #{stay.stayId}
+           AND owner_member_id = #{stay.ownerMemberId}
+           AND version = #{stay.version}
     </update>
 
     <update id="submit">
@@ -117,12 +126,29 @@
         VALUES (#{stayId}, #{name}, #{description}, #{capacity}, #{basePrice}, #{roomCount}, #{status}, #{sortOrder})
     </insert>
 
+    <!-- 객실 수(room_count)는 앞으로의 날짜에 이미 예약된 객실 수보다 적게 줄이지 않는다 -->
     <update id="updateRoomType">
         UPDATE room_type
-           SET name = #{name}, description = #{description}, capacity = #{capacity}, base_price = #{basePrice},
-               room_count = #{roomCount}, status = #{status}, sort_order = #{sortOrder}
+           SET name = #{room.name}, description = #{room.description}, capacity = #{room.capacity},
+               base_price = #{room.basePrice}, room_count = #{room.roomCount}, status = #{room.status},
+               sort_order = #{room.sortOrder}
+         WHERE room_type_id = #{room.roomTypeId}
+           AND stay_id = #{room.stayId}
+           AND NOT EXISTS (SELECT 1
+                             FROM room_inventory ri
+                            WHERE ri.room_type_id = #{room.roomTypeId}
+                              AND ri.stay_date &gt;= #{fromDate}
+                              AND ri.sold_qty &gt; #{room.roomCount})
+    </update>
+
+    <!-- [B-02] 객실 수를 줄이면 앞으로의 판매 객실 수도 낮춘다. 날짜(기본 키) 오름차순으로 잠근다 -->
+    <update id="capInventory">
+        UPDATE room_inventory
+           SET total_qty = #{roomCount}
          WHERE room_type_id = #{roomTypeId}
-           AND stay_id = #{stayId}
+           AND stay_date &gt;= #{fromDate}
+           AND total_qty &gt; #{roomCount}
+           AND sold_qty &lt;= #{roomCount}
     </update>
 
     <!-- [B-02] 없는 날짜만 만든다. 있는 날짜는 아래 조건부 UPDATE로만 바꾼다 (INSERT IGNORE는 다른 오류까지 숨겨서 쓰지 않음) -->
@@ -204,10 +230,18 @@
            AND <include refid="com.popcon.event.mapper.EventMapper.visibleOrEndedCondition"/>
     </select>
 
+    <!-- min_price: 오늘부터 예약 기간(fromDate~toDate) 안에 남은 객실이 있는 날의 가장 싼 1박 가격.
+         객실 유형 기본가로 보이면 열린 재고가 없거나 모두 팔린 숙소도 가격이 붙어 보여서 실제 판매 가격으로 센다. 없으면 NULL -->
     <sql id="nearbyColumns">
         s.stay_id, s.name, s.stay_type, s.address, <include refid="mainImage"/> AS image_url,
         s.rating_avg, s.review_count,
-        (SELECT MIN(rt.base_price) FROM room_type rt WHERE rt.stay_id = s.stay_id AND rt.status = 'ACTIVE') AS min_price
+        (SELECT MIN(ri.price)
+           FROM room_type rt
+           JOIN room_inventory ri ON ri.room_type_id = rt.room_type_id
+          WHERE rt.stay_id = s.stay_id
+            AND rt.status = 'ACTIVE'
+            AND ri.stay_date BETWEEN #{fromDate} AND #{toDate}
+            AND ri.sold_qty &lt; ri.total_qty) AS min_price
     </sql>
 
     <!-- 위도·경도 사각형(인덱스)으로 먼저 줄이고 실제 거리로 자른다. POINT(경도, 위도) 순서 -->

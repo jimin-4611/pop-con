@@ -25,7 +25,8 @@ public interface FundingPledgeMapper {
                      String status, LocalDateTime holdExpiresAt) {}
 
     /** 환불·알림 대상 후원 */
-    record Backer(long pledgeId, long memberId, Long busId, int amount) {}
+    /** 환불할 결제 확정 후원. rewardId·qty는 환불 뒤 리워드 수량·버스 좌석을 돌려줄 때 쓴다 */
+    record Backer(long pledgeId, long memberId, Long busId, int amount, long rewardId, int qty) {}
 
     final class NewPledge {
         public Long pledgeId;
@@ -48,6 +49,13 @@ public interface FundingPledgeMapper {
             this.holdExpiresAt = holdExpiresAt;
         }
     }
+
+    /** 회원 행 잠금 (FOR UPDATE). 같은 회원의 동시 선점을 줄 세운다 (결제 대기 건수를 센 뒤 넣을 때까지). 없는 회원이면 null */
+    Long lockMember(@Param("memberId") long memberId);
+
+    /** 이 펀딩에서 회원의 아직 만료되지 않은 결제 대기(PENDING) 후원 수 */
+    int countPendingPledges(@Param("memberId") long memberId, @Param("fundingId") long fundingId,
+                            @Param("now") LocalDateTime now);
 
     RewardRow findReward(@Param("rewardId") long rewardId, @Param("fundingId") long fundingId);
 

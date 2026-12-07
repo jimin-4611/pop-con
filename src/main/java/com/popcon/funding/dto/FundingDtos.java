@@ -1,5 +1,8 @@
 package com.popcon.funding.dto;
 
+import com.popcon.common.constant.Policy;
+import org.apache.ibatis.annotations.AutomapConstructor;
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -48,11 +51,26 @@ public final class FundingDtos {
     /** 후원 선점 요청. 금액은 받지 않는다 (서버가 리워드 가격 × 수량으로 다시 계산) */
     public record PledgeRequest(Long rewardId, Long busId, Integer qty) {}
 
-    /** 내 후원 한 건. fundingPhase는 FundingCard.phase와 같은 규칙 */
+    /**
+     * 내 후원 한 건. fundingPhase는 FundingCard.phase와 같은 규칙.
+     * serverNow: 응답을 만든 서버 시각. 화면은 holdExpiresAt과의 차이로 결제 남은 시간을 센다 (공통 규칙 1)
+     */
     public record PledgeView(long pledgeId, long fundingId, String fundingTitle, String imageUrl, String fundingPhase,
                              LocalDateTime fundingEndsAt, String rewardName, String busRouteName, int qty, int amount,
                              String status, LocalDateTime holdExpiresAt, LocalDateTime pledgedAt,
-                             LocalDateTime createdAt, LocalDateTime cancelledAt) {}
+                             LocalDateTime createdAt, LocalDateTime cancelledAt, LocalDateTime serverNow) {
+
+        /** MyBatis가 조회 컬럼으로 만드는 생성자. serverNow는 컬럼이 아니라 만든 시각으로 채운다 */
+        @AutomapConstructor
+        public PledgeView(long pledgeId, long fundingId, String fundingTitle, String imageUrl, String fundingPhase,
+                          LocalDateTime fundingEndsAt, String rewardName, String busRouteName, int qty, int amount,
+                          String status, LocalDateTime holdExpiresAt, LocalDateTime pledgedAt,
+                          LocalDateTime createdAt, LocalDateTime cancelledAt) {
+            this(pledgeId, fundingId, fundingTitle, imageUrl, fundingPhase, fundingEndsAt, rewardName, busRouteName,
+                    qty, amount, status, holdExpiresAt, pledgedAt, createdAt, cancelledAt,
+                    LocalDateTime.now(Policy.ZONE));
+        }
+    }
 
     public record PostForm(String content) {}
 

@@ -8,6 +8,7 @@ import {
 } from '../api/sellerStay';
 import type { OrderPaymentStatus } from '../api/orderPayment';
 import { OrderPaymentPanel } from './OrderPaymentPanel';
+import { formatPhone } from '../utils/phone';
 
 /**
  * [B-03] 숙소 상세·빈방, [B-04] 예약 → 결제(결제 서버, 토스 테스트 모드 또는 모의 PG).
@@ -78,7 +79,12 @@ export function StayBookingModal({ stayId, eventId, onClose }: { stayId: number;
     return () => clearInterval(timer);
   }, [step, result, receivedAt]);
 
-  const room = availability?.rooms.find(r => r.roomTypeId === roomTypeId) ?? null;
+  // 서버(StayRules.nights)와 같은 규칙을 검색 전에 알려 준다. 틀린 날짜로는 빈방을 찾지 않는다
+  const dateError = !checkIn || !checkOut ? '체크인·체크아웃 날짜를 골라 주세요.'
+    : checkOut <= checkIn ? '체크아웃은 체크인 다음 날 이후로 골라 주세요.'
+    : '';
+  const shownAvailability = dateError ? null : availability;
+  const room = shownAvailability?.rooms.find(r => r.roomTypeId === roomTypeId) ?? null;
   const maxQty = room ? Math.min(room.available, MAX_ROOMS) : 1;
   const maxGuests = room ? room.capacity * qty : 1;
   const estimate = room ? room.totalPrice * qty : 0;
@@ -171,7 +177,7 @@ export function StayBookingModal({ stayId, eventId, onClose }: { stayId: number;
                   <span>체크인 {stay.checkInTime.slice(0, 5)} · 체크아웃 {stay.checkOutTime.slice(0, 5)}</span>
                 </div>
                 <p className="flex items-start gap-1"><MapPin className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" /><span className="break-words">{stay.address}</span></p>
-                {stay.phone && <p className="flex items-center gap-1"><Phone className="w-3.5 h-3.5" />{stay.phone}</p>}
+                {stay.phone && <p className="flex items-center gap-1"><Phone className="w-3.5 h-3.5" />{formatPhone(stay.phone)}</p>}
                 {stay.description && <p className="whitespace-pre-wrap break-words text-stone-700 pt-1">{stay.description}</p>}
               </div>
             </>
@@ -189,12 +195,16 @@ export function StayBookingModal({ stayId, eventId, onClose }: { stayId: number;
                   <input type="date" className={input} value={checkOut} min={addDays(checkIn, 1)} onChange={e => setCheckOut(e.target.value)} />
                 </label>
               </div>
-              {availabilityError && <p role="alert" className="text-xs font-bold text-rose-700">{availabilityError}</p>}
-              {availability && (
+              {dateError && <p role="alert" className="text-xs font-bold text-rose-700">{dateError}</p>}
+              {!dateError && availabilityError && <p role="alert" className="text-xs font-bold text-rose-700">{availabilityError}</p>}
+              {shownAvailability && (
                 <div className="space-y-2" role="radiogroup" aria-label="객실">
-                  <div className="text-xs font-bold text-stone-500">{availability.nights}박 기준 · 객실 1개 가격</div>
-                  {availability.rooms.length === 0 && <p className="text-sm text-stone-500">판매 중인 객실이 없어요.</p>}
-                  {availability.rooms.map(r => (
+                  <div className="text-xs font-bold text-stone-500">{shownAvailability.nights}박 기준 · 객실 1개 가격</div>
+                  {shownAvailability.rooms.length === 0 && <p className="text-sm text-stone-500">판매 중인 객실이 없어요.</p>}
+                  {shownAvailability.rooms.length > 0 && shownAvailability.rooms.every(r => !r.bookable) && (
+                    <p role="status" className="text-xs font-bold text-stone-600">이 날짜에는 남은 객실이 없어요. 다른 날짜를 골라 보세요.</p>
+                  )}
+                  {shownAvailability.rooms.map(r => (
                     <button key={r.roomTypeId} type="button" role="radio" aria-checked={roomTypeId === r.roomTypeId} disabled={!r.bookable}
                       onClick={() => { setRoomTypeId(r.roomTypeId); setQty(1); setGuestCount(Math.min(2, r.capacity)); }}
                       className={`w-full text-left rounded-2xl border-2 p-3 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${

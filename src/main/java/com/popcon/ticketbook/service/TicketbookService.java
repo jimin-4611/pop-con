@@ -15,7 +15,6 @@ import com.popcon.ticketbook.mapper.TicketbookMapper.RecordRow;
 import com.popcon.ticketbook.mapper.TicketbookMapper.TicketRef;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -96,14 +95,9 @@ public class TicketbookService {
         if (existing != null) {
             mapper.updateRecord(existing.recordId(), memberId, rating, memo);
         } else {
-            try {
-                mapper.insertRecord(memberId, eventId, ref.ticketId(), viewedAt, rating, memo);
-            } catch (DuplicateKeyException e) {
-                // 같은 행사에 동시에 두 번 저장한 경우: 먼저 들어간 기록을 고친다
-                RecordRow raced = mapper.findRecord(memberId, eventId);
-                if (raced == null) throw e;
-                mapper.updateRecord(raced.recordId(), memberId, rating, memo);
-            }
+            // 같은 행사에 동시에 두 번 저장해도 대표 티켓(uk_viewing_record_ticket)에서 만나 한 문장 안에서 고친다.
+            // 예전처럼 DuplicateKey 뒤에 다시 읽으면 REPEATABLE READ 스냅샷이라 먼저 들어간 행이 안 보였다
+            mapper.upsertRecord(memberId, eventId, ref.ticketId(), viewedAt, rating, memo);
         }
         int year = ref.showStartsAt().getYear();
         mapper.deleteRecap(memberId, year);

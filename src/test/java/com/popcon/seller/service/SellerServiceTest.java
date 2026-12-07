@@ -2,6 +2,7 @@ package com.popcon.seller.service;
 
 import com.popcon.seller.domain.ProductLink;
 import com.popcon.seller.domain.Seller;
+import com.popcon.seller.dto.SellerDtos.ProductEventRow;
 import com.popcon.seller.dto.SellerDtos.ProductRequest;
 import com.popcon.seller.dto.SellerDtos.SellerRequest;
 import com.popcon.seller.mapper.SellerMapper;
@@ -159,6 +160,48 @@ class SellerServiceTest {
                 .isInstanceOfSatisfying(SellerException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
         verify(mapper, never()).updateProduct(any());
         verify(mapper, never()).deleteProductEvents(anyLong());
+    }
+
+    @Test
+    void 이미_연결된_행사가_숨겨져도_상품을_고칠_수_있고_새로_넣는_행사만_검사한다() {
+        sellerPartner();
+        when(mapper.findByMemberId(MEMBER)).thenReturn(seller());
+        ProductLink existing = new ProductLink();
+        existing.setLinkId(40L);
+        existing.setSellerId(SELLER);
+        when(mapper.findProduct(SELLER, 40L)).thenReturn(existing);
+        // 3번 행사는 연결한 뒤 숨김 처리됐다
+        when(mapper.findProductEvents(List.of(40L))).thenReturn(List.of(
+                new ProductEventRow(40L, 3L, "숨긴 행사", null, null)));
+        when(mapper.countLinkableEvents(List.of(7L))).thenReturn(1);
+        when(mapper.findProducts(eq(SELLER), any())).thenReturn(List.of(existing));
+
+        service.updateProduct(MEMBER, 40L, new ProductRequest("응원봉", null, 35000, "https://shop.example.com/1",
+                false, List.of(3L, 7L)));
+
+        verify(mapper).countLinkableEvents(List.of(7L));
+        verify(mapper).updateProduct(existing);
+        verify(mapper).insertProductEvents(40L, List.of(3L, 7L));
+    }
+
+    @Test
+    void 이미_연결된_행사만_있으면_공개_여부를_묻지_않고_새_행사가_공개되지_않았으면_막는다() {
+        sellerPartner();
+        when(mapper.findByMemberId(MEMBER)).thenReturn(seller());
+        ProductLink existing = new ProductLink();
+        existing.setLinkId(40L);
+        existing.setSellerId(SELLER);
+        when(mapper.findProduct(SELLER, 40L)).thenReturn(existing);
+        when(mapper.findProductEvents(List.of(40L))).thenReturn(List.of(
+                new ProductEventRow(40L, 3L, "숨긴 행사", null, null)));
+        when(mapper.findProducts(eq(SELLER), any())).thenReturn(List.of(existing));
+
+        service.updateProduct(MEMBER, 40L, product("https://shop.example.com/1", List.of(3L)));
+        verify(mapper, never()).countLinkableEvents(anyList());
+
+        when(mapper.countLinkableEvents(List.of(99L))).thenReturn(0);
+        assertThatThrownBy(() -> service.updateProduct(MEMBER, 40L, product("https://shop.example.com/1", List.of(3L, 99L))))
+                .isInstanceOfSatisfying(SellerException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
 
     private static ProductRequest product(String url, List<Long> eventIds) {

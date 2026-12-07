@@ -2,7 +2,9 @@ package com.popcon.funding.service;
 
 import com.popcon.common.constant.Policy;
 import com.popcon.funding.dto.FundingDtos.PledgeRequest;
+import com.popcon.ticketing.repository.BookingGuardRepository;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -13,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
@@ -26,6 +29,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.when;
 
 /**
  * [F] 동시성 테스트 (AGENTS.md 4장): 동시 후원 요청 100건 중 정확히 재고만큼만 성공해야 한다.
@@ -47,9 +52,16 @@ class FundingPledgeConcurrencyIntegrationTest {
 
     @Autowired FundingPledgeService service;
     @Autowired JdbcTemplate jdbc;
+    /** 요청 빈도 제한(Redis)은 단위 테스트에서 본다. 여기서는 DB 잠금·조건부 UPDATE만 본다 */
+    @MockitoBean BookingGuardRepository bookingGuard;
 
     private final String tag = "ft" + Long.toString(System.nanoTime(), 36).substring(0, 6);
     private final List<Long> fundingIds = new ArrayList<>();
+
+    @BeforeEach
+    void allowHoldRate() {
+        when(bookingGuard.tryAcquireHoldRate(anyLong(), anyLong())).thenReturn(true);
+    }
 
     @AfterEach
     void cleanUp() {
@@ -96,7 +108,7 @@ class FundingPledgeConcurrencyIntegrationTest {
     }
 
     @Test
-    void 한_회원이_동시에_20번_눌러도_1인_한도_4개까지만_잡힌다() throws Exception {
+    void 한_회원이_동시에_20번_눌러도_결제_대기_한도만큼만_잡힌다() throws Exception {
         long creator = member("c");
         long fundingId = funding(creator, "GOODS");
         long rewardId = reward(fundingId, 100, 4);
@@ -104,8 +116,22 @@ class FundingPledgeConcurrencyIntegrationTest {
 
         Result result = race(20, i -> service.pledge(member, fundingId, new PledgeRequest(rewardId, null, 1)));
 
-        assertThat(result.success()).isEqualTo(4);
-        assertThat(soldQty(rewardId)).isEqualTo(4);
+        // 회원 행 잠금으로 줄을 서서 결제 대기 후원 수 상한이 정확히 지켜진다
+        assertThat(result.success()).isEqualTo(Policy.FUNDING_MAX_PENDING_PER_MEMBER);
+        assertThat(soldQty(rewardId)).isEqualTo(Policy.FUNDING_MAX_PENDING_PER_MEMBER);
+    }
+
+    @Test
+    void 한_회원이_동시에_20번_눌러도_1인_한도_4개까지만_잡힌다() throws Exception {
+        long creator = member("c");
+        long fundingId = funding(creator, "GOODS");
+        long rewardId = reward(fundingId, 100, 4);
+        long member = member("u");
+
+        Result result = race(20, i -> service.pledge(member, fundingId, new PledgeRequest(rewardId, null, 3)));
+
+        assertThat(result.success()).isEqualTo(1);
+        assertThat(soldQty(rewardId)).isEqualTo(3);
     }
 
     // ---------- 준비 ----------
