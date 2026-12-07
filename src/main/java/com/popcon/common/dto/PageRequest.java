@@ -2,7 +2,8 @@ package com.popcon.common.dto;
 
 /**
  * 공통 페이징 요청 (AGENTS.md 2장: 요청 page, size).
- * page는 1부터 시작한다. 잘못된 값은 기본값으로 보정한다.
+ * page는 1부터 시작한다. 1보다 작으면 1, MAX_PAGE보다 크면 MAX_PAGE로 보정한다.
+ * size는 1보다 작으면 기본값, MAX_SIZE보다 크면 MAX_SIZE로 보정한다.
  */
 public class PageRequest {
 
@@ -26,6 +27,12 @@ public class PageRequest {
         setSize(size);
     }
 
+    /** 목록마다 기본 크기가 다를 때 (예: 리뷰 10개). size가 1보다 작으면 defaultSize를 쓴다 */
+    public PageRequest(int page, int size, int defaultSize) {
+        setPage(page);
+        setSize(size < 1 ? defaultSize : size);
+    }
+
     public int getPage() {
         return page;
     }
@@ -39,7 +46,7 @@ public class PageRequest {
     }
 
     public void setSize(int size) {
-        this.size = (size < 1 || size > MAX_SIZE) ? DEFAULT_SIZE : size;
+        this.size = size < 1 ? DEFAULT_SIZE : Math.min(size, MAX_SIZE);
     }
 
     /** SQL LIMIT #{offset}, #{size} 용 */

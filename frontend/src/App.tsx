@@ -16,7 +16,8 @@ import { ChunkBoundary, pageFallback } from './components/ChunkBoundary';
 import { lazyNamed } from './utils/lazyNamed';
 import { AssistantLauncher } from './components/assistant/AssistantLauncher';
 import { assistantLinkTarget } from './components/assistant/assistantLinks';
-import { fetchAllEvents, toHeroBanner } from './api/events';
+import { fetchAllEvents, fetchEventForOpen, fetchEventPage, PAGE_SIZE, toHeroBanner, type EventPage, type EventSort } from './api/events';
+import { ApiError } from './api/http';
 import { fetchMe, fetchSocialPending, logout, rememberLoginMember, takeLoginReturn, SocialPending, type LoginReturn } from './api/auth';
 import { fetchTicketing, type TicketingEvent } from './api/ticketing';
 import { fetchWishlist, removeWishlistEvent, saveWishlistEvent } from './api/wishlist';
@@ -24,6 +25,9 @@ import { fetchPreferences } from './api/recommend';
 import { CultureEvent, CurrentUser, SpecScreenItem } from './types';
 import { X, ChevronDown, Loader2 } from 'lucide-react';
 import { COMING_SOON, FEATURES } from './featureFlags';
+import { socialErrorText, socialLinkResultFrom, type SocialLinkResult } from './utils/socialResult';
+import { useBackgroundBlocked } from './utils/modalBackground';
+import { confirmLeave } from './utils/leaveGuard';
 
 /** 준비 중인 기능 화면 자리 */
 function ComingSoonNotice({ title }: { title: string }) {
@@ -58,6 +62,7 @@ const NearbyView = lazyNamed(() => import('./components/NearbyView'), 'NearbyVie
 const AssistantChatView = lazyNamed(() => import('./components/AssistantChatView'), 'AssistantChatView');
 const SearchView = lazyNamed(() => import('./components/SearchView'), 'SearchView');
 const MyTicketsPage = lazyNamed(() => import('./components/MyTicketsPage'), 'MyTicketsPage');
+const MyTicketsLoginPrompt = lazyNamed(() => import('./components/MyTicketsPage'), 'MyTicketsLoginPrompt');
 const MyStaysPage = lazyNamed(() => import('./components/MyStaysPage'), 'MyStaysPage');
 const MyInfoPage = lazyNamed(() => import('./components/MyInfoPage'), 'MyInfoPage');
 const CultureRecipe = lazyNamed(() => import('./components/CultureRecipe'), 'CultureRecipe');
@@ -72,6 +77,23 @@ const SpecNavDrawer = lazyNamed(() => import('./components/SpecNavDrawer'), 'Spe
 const SocialProfileModal = lazyNamed(() => import('./components/SocialProfileModal'), 'SocialProfileModal');
 const SocialPendingDialog = lazyNamed(() => import('./components/SocialPendingDialog'), 'SocialPendingDialog');
 
+/**
+ * App이 여는 창을 감싼다. 열려 있는 동안 보조기기에 대화상자(aria-modal)로 알린다.
+ * 뒤쪽 화면은 appModalOpen일 때 inert로 막는다 (아래 PageShell)
+ */
+function ModalLayer({ open, label, children }: { open: boolean; label: string; children: React.ReactNode }) {
+  return (
+    <div role={open ? 'dialog' : undefined} aria-modal={open ? true : undefined} aria-label={open ? label : undefined}>
+      {children}
+    </div>
+  );
+}
+
+/** 상단 메뉴·본문·바닥글. 창이 열려 있으면 inert로 포커스·클릭·보조기기 읽기를 막는다 (배치에는 영향 없는 display: contents) */
+function PageShell({ blocked, children }: { blocked: boolean; children: React.ReactNode }) {
+  return <div className="contents" inert={blocked}>{children}</div>;
+}
+
 /** 처음 열릴 때까지는 그리지 않고(조각도 받지 않음), 한 번 열린 뒤에는 예전처럼 계속 붙여 둔다 (닫았다 열어도 입력 상태 유지) */
 function useOpenedOnce(open: boolean) {
   const [opened, setOpened] = useState(open);
@@ -80,6 +102,8 @@ function useOpenedOnce(open: boolean) {
 }
 
 export default function Home() {
+  // 다른 화면 안·App 바깥 줄에서 스스로 열리는 창이 떠 있는지 (뒤쪽 화면 inert)
+  const selfModalOpen = useBackgroundBlocked();
   // Global Tab Navigation
   const [activeTab, setActiveTab] = useState<MainNavTab>('explore');
   const [ticketingId, setTicketingId] = useState<string | null>(null);
@@ -101,41 +125,53 @@ export default function Home() {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedLocation, setSelectedLocation] = useState<string>('');
   
-  // 행사 데이터 (서버 /api/events, 크롤링·공공 API 수집 결과)
-  const [events, setEvents] = useState<CultureEvent[]>([]);
-  const [eventsLoading, setEventsLoading] = useState<boolean>(true);
-  const [eventsError, setEventsError] = useState<string | null>(null);
-  const eventsRef = React.useRef<CultureEvent[]>([]);
-  eventsRef.current = events;
-  const [sortKey, setSortKey] = useState<'popular' | 'ending' | 'latest'>('popular');
+  // 행사 데이터 (서버 /api/events, 크롤링·공공 API 수집 결과). 화면마다 필요한 만큼만 받는다 (전체 목록을 미리 받지 않음)
+  const [sortKey, setSortKey] = useState<EventSort>('popular');
   // 메인 행사 목록 페이징: 기본 3열 × 4행 = 12개
   const [pageSize, setPageSize] = useState<number>(12);
   const [page, setPage] = useState<number>(1);
 
-  const loadEvents = React.useCallback(() => {
-    const controller = new AbortController();
-    setEventsLoading(true);
-    setEventsError(null);
-    fetchAllEvents(controller.signal)
-      .then(setEvents)
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted) {
-          setEventsError(e instanceof Error ? e.message : '행사 목록을 불러오지 못했어요.');
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setEventsLoading(false);
-      });
-    return () => controller.abort();
+  // 둘러보기 목록: 지금 보이는 페이지만 서버에서 받는다 (카테고리·지역·정렬·페이지를 서버 조건으로)
+  const [feed, setFeed] = useState<EventPage | null>(null);
+  const [feedLoading, setFeedLoading] = useState<boolean>(true);
+  const [feedError, setFeedError] = useState<string | null>(null);
+  const [feedReload, setFeedReload] = useState(0);
+  const reloadFeed = React.useCallback(() => setFeedReload((n) => n + 1), []);
+
+  // 홈 배너·인기 행사 (인기순 첫 페이지 한 번). 동행 모임·화면 안내 서랍도 이 목록을 쓴다
+  const [homeEvents, setHomeEvents] = useState<CultureEvent[]>([]);
+  const [homeLoading, setHomeLoading] = useState<boolean>(true);
+  const homeRequested = React.useRef(false);
+
+  // 이미 받아 둔 행사 (id로 상세를 열 때 서버에 다시 묻지 않게). 목록을 받을 때마다 채운다
+  const knownEvents = React.useRef(new Map<number, CultureEvent>());
+  const rememberEvents = React.useCallback((list: CultureEvent[]) => {
+    list.forEach((ev) => knownEvents.current.set(ev.id, ev));
+    return list;
   }, []);
 
-  React.useEffect(() => loadEvents(), [loadEvents]);
+  // 지도 탐색: 반경 검색을 브라우저에서 하므로 전체 목록이 필요하다. 지도 탭을 처음 열 때 한 번만 받는다
+  const [mapEvents, setMapEvents] = useState<CultureEvent[]>([]);
+  const [mapEventsLoading, setMapEventsLoading] = useState<boolean>(false);
+  const [mapEventsError, setMapEventsError] = useState<string | null>(null);
+  const mapRequested = React.useRef(false);
+  const loadMapEvents = React.useCallback(() => {
+    mapRequested.current = true;
+    setMapEventsLoading(true);
+    setMapEventsError(null);
+    fetchAllEvents()
+      .then((list) => setMapEvents(rememberEvents(list)))
+      .catch((e: unknown) => setMapEventsError(e instanceof Error ? e.message : '행사 목록을 불러오지 못했어요.'))
+      .finally(() => setMapEventsLoading(false));
+  }, [rememberEvents]);
 
+  // id로 여는 요청의 순번: 받는 사이 다른 화면으로 가면 늦게 온 응답으로 상세를 열지 않는다
+  const openSeq = React.useRef(0);
 
   // [M-10] 메일 링크(?verifyToken=)로 들어온 경우
   const [verifyToken, setVerifyToken] = useState<string | null>(null);
 
-  // 새로고침 직후 URL의 행사(event=)는 목록을 받은 뒤에 연다
+  // 새로고침 직후 URL의 행사(event=)는 주소를 읽은 뒤 그 행사 상세만 받아 연다
   const pendingEventRef = React.useRef<{ id: string; booking: boolean } | null>(null);
 
   // Modals & Overlays
@@ -148,6 +184,11 @@ export default function Home() {
   const [authModalTab, setAuthModalTab] = useState<'login' | 'signup'>('signup');
   const [authModalError, setAuthModalError] = useState<string | null>(null);
   const [socialPending, setSocialPending] = useState<SocialPending | null>(null);
+  // [M-05] 소셜 계정 연결 결과 (?socialLinked= / ?socialLinkError=). 아래 주소 동기화가 지우기 전에 읽어 내 정보 화면에 넘긴다
+  const [socialLinkResult, setSocialLinkResult] = useState<SocialLinkResult | null>(null);
+  const clearSocialLinkResult = React.useCallback(() => setSocialLinkResult(null), []);
+  // [F] 펀딩 화면을 다시 그려 주소의 fundingId를 새로 읽게 한다 (이미 펀딩 탭일 때 다른 펀딩 상세로 가는 경우)
+  const [fundingViewKey, setFundingViewKey] = useState(0);
   const [tasteWorldcupOpen, setTasteWorldcupOpen] = useState<boolean>(false);
   // [R-01][R-02] 관심사 창(가입 직후 안내 포함)과 추천 다시 받기
   const [preferenceOpen, setPreferenceOpen] = useState<'onboarding' | 'settings' | null>(null);
@@ -200,6 +241,8 @@ export default function Home() {
         setSelectedCategory(catParam);
       }
 
+      setSocialLinkResult(socialLinkResultFrom(params));
+
       // [M-09] 소셜 로그인에서 돌아온 경우. 성공은 아래 /api/auth/me 가 세션을 읽는다
       const socialError = params.get('socialError');
       // 가입하려는데 이미 가입된 계정 / 로그인하려는데 가입 안 된 계정 → 서버 세션의 대기 정보를 읽어 묻는다
@@ -219,7 +262,7 @@ export default function Home() {
       const authParam = params.get('auth');
       const signupParam = params.get('signup');
       if (socialError) {
-        setAuthModalError(socialError);
+        setAuthModalError(socialErrorText(socialError));
         setAuthModalTab('login');
         setAuthModalOpen(true);
       } else if (signupParam === '1' || authParam === 'signup') {
@@ -268,15 +311,12 @@ export default function Home() {
       setRegistrationMode(tb === 'event-registration' ? registrationModeFrom(p.get('mode')) : null);
       setPartnerSection(tb === 'partner' ? partnerSectionFrom(p.get('section')) : null);
 
-      if (evId) {
-        const ev = eventsRef.current.find((e) => String(e.id) === String(evId));
-        if (ev) {
-          setEventSchedule(scheduleFromParam(String(evId), p.get('schedule')));
-          setSelectedEvent(ev);
-          // 주소의 booking=1로 데모 예매 창을 다시 열지 않는다 (서버와 연결되지 않은 화면)
-          setBookingFlowEvent(null);
-          return;
-        }
+      if (evId && /^\d+$/.test(evId)) {
+        setEventSchedule(scheduleFromParam(String(evId), p.get('schedule')));
+        // 주소의 booking=1로 데모 예매 창을 다시 열지 않는다 (서버와 연결되지 않은 화면)
+        setBookingFlowEvent(null);
+        void openEventByIdRef.current(Number(evId), { fromAddress: true });
+        return;
       }
       setSelectedEvent(null);
       setBookingFlowEvent(null);
@@ -291,16 +331,15 @@ export default function Home() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
+  // 주소(event=)의 행사: 목록을 기다리지 않고 그 행사 상세만 받아 연다.
+  // 예전에 열어 둔 데모 예매 창(localStorage·booking=1)은 복원하지 않고 행사 상세만 연다
   React.useEffect(() => {
+    if (!isHydrated) return;
     const pending = pendingEventRef.current;
-    if (!pending || events.length === 0) return;
     pendingEventRef.current = null;
-    const found = events.find((e) => String(e.id) === pending.id);
-    if (found) {
-      // 예전에 열어 둔 데모 예매 창(localStorage·booking=1)은 복원하지 않고 행사 상세만 연다
-      setSelectedEvent(found);
-    }
-  }, [events]);
+    if (pending && /^\d+$/.test(pending.id)) void openEventById(Number(pending.id), { fromAddress: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHydrated]);
 
   // 2) 행사 선택 / 예매 모달 / 탭 변경 시 실시간으로 URL과 localStorage에 반영
   React.useEffect(() => {
@@ -400,6 +439,7 @@ export default function Home() {
     if (back.prevMemberId !== null && back.prevMemberId !== currentUser.memberId) goHomeRef.current();
   }, [currentUser]);
   const logoutToHome = () => {
+    if (!confirmLeave()) return;
     logout()
       .catch(() => undefined)
       .finally(() => {
@@ -494,7 +534,13 @@ export default function Home() {
     }
   }
 
+  // [P] 행사 등록 화면에 저장하지 않은 입력이 있으면 나가기 전에 묻는다 (utils/leaveGuard)
   const handleTabChange = (tab: MainNavTab) => {
+    if (confirmLeave()) changeTab(tab);
+  };
+
+  const changeTab = (tab: MainNavTab) => {
+    openSeq.current += 1;
     if (tab !== activeTab || selectedEvent || ticketingId || editTicketingId) {
       const url = new URL(window.location.href);
       url.search = '';
@@ -575,12 +621,32 @@ export default function Home() {
 
   // [P] 일반예매 목록에서 좌석 행사를 열었는지 (상세의 '목록으로'가 일반예매로 돌아가게)
   const ticketingFromGeneral = React.useRef(false);
-  // [P] 일반예매의 인원 예약 행사: 행사 상세에서 회차를 골라 예매한다
-  const openEventById = (eventId: number) => {
-    const found = events.find(ev => ev.id === eventId);
-    if (found) { setSelectedEvent(found); window.scrollTo({ top: 0, behavior: 'instant' }); }
-    else window.location.assign(`/popspot/index.html?event=${eventId}`);
+  // [P] 일반예매의 인원 예약 행사·관계자 내 행사·주소(event=): id로 행사 상세를 연다.
+  // 받아 둔 목록에 없으면 그 행사 상세만 받는다. 없거나 공개되지 않은 행사면 안내하고 지금 화면(홈)에 둔다
+  const openEventById = async (eventId: number, options: { fromAddress?: boolean } = {}) => {
+    const seq = ++openSeq.current;
+    const known = knownEvents.current.get(eventId);
+    if (known) {
+      setSelectedEvent(known);
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+    try {
+      const found = await fetchEventForOpen(eventId);
+      if (seq !== openSeq.current) return;
+      knownEvents.current.set(found.id, found);
+      setSelectedEvent(found);
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    } catch (e) {
+      if (seq !== openSeq.current) return;
+      if (options.fromAddress) setSelectedEvent(null);
+      setGroupNotice(e instanceof ApiError && e.status === 404
+        ? '행사를 찾을 수 없어요. 끝났거나 공개되지 않은 행사예요.'
+        : '행사 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
   };
+  const openEventByIdRef = React.useRef(openEventById);
+  openEventByIdRef.current = openEventById;
 
   const navigateTicketing = (id: string | null, group: string | null = null, replace = false, enter = false) => {
     const url = new URL(window.location.href);
@@ -624,7 +690,29 @@ export default function Home() {
     window.history.pushState(null, '', url);
     setSelectedEvent(null);
     setActiveTab('funding');
+    setFundingViewKey(key => key + 1);
     window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  // [N-01] 알림 링크: tab만 보지 않고 쿼리 전체를 본다. 티켓팅 회차·펀딩 상세는 전용 이동 함수로 연다 (탭만 있는 링크는 Navbar가 처리)
+  const openLinkedScreen = (params: URLSearchParams): boolean => {
+    const tab = params.get('tab');
+    const ticketingParam = params.get('ticketingId');
+    const fundingParam = params.get('fundingId');
+    if (tab === 'ticketing' && ticketingParam && /^\d+$/.test(ticketingParam)) {
+      if (!confirmLeave()) return true;
+      ticketingFromGeneral.current = false;
+      setSelectedEvent(null);
+      setActiveTab('ticketing');
+      navigateTicketing(ticketingParam);
+      return true;
+    }
+    if (tab === 'funding' && fundingParam && /^\d+$/.test(fundingParam)) {
+      if (!confirmLeave()) return true;
+      openFunding(Number(fundingParam));
+      return true;
+    }
+    return false;
   };
 
   // [T-05] 행사 상세의 예매 버튼: 이 행사에 연결된 티켓팅(판매 중·오픈 예정)이 있으면 새 티켓팅 페이지로 보낸다.
@@ -664,52 +752,58 @@ export default function Home() {
     navigateTicketing(String(id), null, false, options.enter ?? false);
   };
 
-  // Search-filtered base events
-  const searchedEvents = useMemo(() => {
-    if (!searchQuery.trim()) return events;
-    const q = searchQuery.toLowerCase();
-    return events.filter(
-      (ev) =>
-        ev.title.toLowerCase().includes(q) ||
-        ev.spot.toLowerCase().includes(q) ||
-        ev.categoryName.toLowerCase().includes(q) ||
-        ev.tags.some((t) => t.toLowerCase().includes(q))
-    );
-  }, [searchQuery, events]);
-
-  // Dynamic filter for Explore tab (Strict 6 Categories separation)
-  const filteredEvents = useMemo(() => {
-    return searchedEvents.filter((ev) => {
-      if (selectedCategory !== 'all' && ev.category !== selectedCategory) {
-        return false;
-      }
-      if (selectedLocation && !ev.location.includes(selectedLocation) && !ev.spot.includes(selectedLocation)) {
-        return false;
-      }
-      return true;
-    });
-  }, [searchedEvents, selectedCategory, selectedLocation]);
-
-  // 정렬: 인기순(서버가 조회수 순으로 줌) / 마감임박순 / 최신순(시작일 늦은 순)
-  const sortedEvents = useMemo(() => {
-    if (sortKey === 'popular') return filteredEvents;
-    const copy = [...filteredEvents];
-    if (sortKey === 'ending') copy.sort((a, b) => a.endDate.localeCompare(b.endDate));
-    else copy.sort((a, b) => b.startDate.localeCompare(a.startDate));
-    return copy;
-  }, [filteredEvents, sortKey]);
+  // 지역/공간 칩: 장소 이름(서버 keyword: 제목·주최·장소 이름)으로 찾는다. 상단 검색어가 있으면 그것을 쓴다
+  const feedKeyword = selectedLocation || searchQuery.trim();
+  const exploreActive = activeTab === 'explore';
 
   // 조건(검색·카테고리·지역·정렬·표시 개수)이 바뀌면 1페이지로
   React.useEffect(() => {
     setPage(1);
-  }, [searchQuery, selectedCategory, selectedLocation, sortKey, pageSize]);
+  }, [feedKeyword, selectedCategory, sortKey, pageSize]);
 
-  const totalPages = Math.max(1, Math.ceil(sortedEvents.length / pageSize));
+  React.useEffect(() => {
+    if (!exploreActive) return;
+    const controller = new AbortController();
+    setFeedLoading(true);
+    setFeedError(null);
+    fetchEventPage({ category: selectedCategory, keyword: feedKeyword, sort: sortKey, page, size: pageSize }, controller.signal)
+      .then((result) => {
+        rememberEvents(result.events);
+        setFeed(result);
+        // 보던 페이지가 사라졌으면(행사가 줄었으면) 마지막 페이지로
+        if (result.totalPages < page) setPage(result.totalPages);
+      })
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted) setFeedError(e instanceof Error ? e.message : '행사 목록을 불러오지 못했어요.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setFeedLoading(false);
+      });
+    return () => controller.abort();
+  }, [exploreActive, selectedCategory, feedKeyword, sortKey, page, pageSize, feedReload, rememberEvents]);
+
+  // 홈 배너(인기 상위)와 지도 목록은 그 화면을 처음 열 때 받는다
+  const needsHomeEvents = exploreActive || activeTab === 'gatherings' || specDrawerOpen;
+  React.useEffect(() => {
+    if (!needsHomeEvents || homeRequested.current) return;
+    homeRequested.current = true;
+    setHomeLoading(true);
+    fetchEventPage({ sort: 'popular', page: 1, size: PAGE_SIZE })
+      .then((result) => setHomeEvents(rememberEvents(result.events)))
+      .catch(() => {
+        // 배너를 못 받으면 다음에 홈을 열 때 다시 받는다 (아래 목록은 따로 받는다)
+        homeRequested.current = false;
+      })
+      .finally(() => setHomeLoading(false));
+  }, [needsHomeEvents, rememberEvents]);
+
+  React.useEffect(() => {
+    if (activeTab === 'map' && !mapRequested.current) loadMapEvents();
+  }, [activeTab, loadMapEvents]);
+
+  const feedEvents = feed?.events ?? [];
+  const totalPages = feed?.totalPages ?? 1;
   const currentPage = Math.min(page, totalPages);
-  const pagedEvents = useMemo(
-    () => sortedEvents.slice((currentPage - 1) * pageSize, currentPage * pageSize),
-    [sortedEvents, currentPage, pageSize]
-  );
 
   const changePage = (next: number) => {
     setPage(next);
@@ -718,10 +812,10 @@ export default function Home() {
 
   // 홈 배너: 인기 행사 상위 7개 (포스터 있는 것 우선)
   const heroBanners = useMemo(
-    () => [...events.filter((e) => e.imageUrl), ...events.filter((e) => !e.imageUrl)].slice(0, 7).map(toHeroBanner),
-    [events]
+    () => [...homeEvents.filter((e) => e.imageUrl), ...homeEvents.filter((e) => !e.imageUrl)].slice(0, 7).map(toHeroBanner),
+    [homeEvents]
   );
-  const firstEvent = events[0] ?? null;
+  const firstEvent = homeEvents[0] ?? null;
 
   // Handle Spec Drawer Navigation (Deep links from 75 screens in v1.6 Spec)
   const handleSpecScreenNavigate = (screen: SpecScreenItem) => {
@@ -744,10 +838,10 @@ export default function Home() {
     } else if (url.includes('layouts') || url.includes('grades') || url.includes('partner/events')) {
       handleTabChange('partner');
     } else if (url.includes('group')) {
-      const target = events.find((e) => e.bookingType === 'seat');
+      const target = homeEvents.find((e) => e.bookingType === 'seat');
       if (target) void openGroupBookingFor(target);
     } else if (url.includes('seats') || url.includes('booking') || url.includes('queue') || url.includes('pay')) {
-      const target = events.find((e) => e.bookingType === 'seat' || e.bookingType === 'slot');
+      const target = homeEvents.find((e) => e.bookingType === 'seat' || e.bookingType === 'slot');
       if (target) setBookingFlowEvent(target);
     } else if (url.includes('ticket') || url.includes('transfer') || url.includes('checkin')) {
       alert('예매한 티켓이 없어요.');
@@ -758,9 +852,16 @@ export default function Home() {
     }
   };
 
+  // App이 연 창(로그인·관심사·취향 월드컵·안내 서랍·티켓·예매·소셜 추가 정보·메일 인증 결과)이 떠 있는지
+  // + 스스로 열리는 창(결제 결과, 비밀번호 재설정, 내 티켓 QR. utils/modalBackground)
+  const bookingFlowOpen = Boolean(bookingFlowEvent) && Boolean(currentUser);
+  const appModalOpen = authModalOpen || preferenceOpen !== null || tasteWorldcupOpen || specDrawerOpen || mobileTicketOpen
+    || bookingFlowOpen || socialPending !== null || Boolean(currentUser?.profileRequired) || verifyToken !== null
+    || selfModalOpen;
+
   return (
     <div className="min-h-screen bg-[#faf9f6] text-stone-900 flex flex-col font-sans selection:bg-stone-200">
-      
+      <PageShell blocked={appModalOpen}>
       {/* Top Navbar (Common Header with S-04 Autocomplete, N-05 SSE Badge, M-10 Banner, Role switcher) */}
       <Navbar
         activeTab={activeTab}
@@ -782,10 +883,8 @@ export default function Home() {
         }}
         onOpenSpecDrawer={() => setSpecDrawerOpen(true)}
         onOpenPreferences={() => setPreferenceOpen('settings')}
-        onSelectEventById={(id) => {
-          const ev = events.find((e) => e.id === id);
-          if (ev) setSelectedEvent(ev);
-        }}
+        onSelectEventById={(id) => void openEventById(id)}
+        onOpenLink={openLinkedScreen}
       />
 
       {/* [M-10] 이메일 미인증 안내 */}
@@ -797,23 +896,6 @@ export default function Home() {
             <button type="button" className="ml-2 underline" onClick={() => setWishlistRetry(value => value + 1)}>다시 시도</button>
           )}
         </p>
-      )}
-
-      {/* [M-10] 메일 링크로 들어온 경우 인증 결과 */}
-      {verifyToken && (
-        <VerifyEmailResultDialog
-          token={verifyToken}
-          isLoggedIn={Boolean(currentUser)}
-          onDone={() => {
-            setVerifyToken(null);
-            refreshMe();
-          }}
-          onOpenLogin={() => {
-            setVerifyToken(null);
-            setAuthModalTab('login');
-            setAuthModalOpen(true);
-          }}
-        />
       )}
 
 
@@ -838,7 +920,7 @@ export default function Home() {
             initialMode={registrationMode ?? undefined}
             onOpenMyEvents={openMyEvents}
             onRestart={() => openRegistration(registrationMode ?? undefined)}
-            onBack={() => handleTabChange('partner')} />
+            onBack={() => changeTab('partner')} />
         ) : selectedEvent ? (
           <EventDetailPage
             event={selectedEvent}
@@ -878,15 +960,11 @@ export default function Home() {
                       <HeroBanner
                         banners={heroBanners}
                         selectedCategory="all"
-                        onSelectEvent={(id) => {
-                          const target = events.find((e) => e.id === id);
-                          if (target) setSelectedEvent(target);
-                          window.scrollTo({ top: 0, behavior: 'instant' });
-                        }}
+                        onSelectEvent={(id) => void openEventById(id)}
                       />
                     ) : (
                       <div className="w-full py-24 flex flex-col items-center gap-2 text-stone-400 text-sm font-bold">
-                        {eventsLoading ? (
+                        {homeLoading ? (
                           <>
                             <Loader2 className="w-6 h-6 animate-spin" /> 행사를 불러오는 중…
                           </>
@@ -958,7 +1036,7 @@ export default function Home() {
                           : '축제 (페스티벌 · 야외축제)'}
                       </h2>
                       <p className="text-xs sm:text-sm text-stone-500 mt-0.5 font-medium">
-                        {eventsLoading ? '불러오는 중…' : `진행 중·예정 행사 ${filteredEvents.length}개`}
+                        {feedLoading && !feed ? '불러오는 중…' : `진행 중·예정 행사 ${feed?.totalCount ?? 0}개`}
                       </p>
                     </div>
 
@@ -1000,20 +1078,21 @@ export default function Home() {
                   </div>
 
                   {/* Event Cards Grid */}
-                  {eventsError ? (
+                  {feedError ? (
                     <div className="p-10 text-center rounded-2xl bg-white border-2 border-rose-300 space-y-3">
-                      <p className="text-sm font-bold text-rose-700">{eventsError}</p>
-                      <button onClick={loadEvents} className="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-black">
+                      <p className="text-sm font-bold text-rose-700">{feedError}</p>
+                      <button onClick={reloadFeed} className="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-black">
                         다시 불러오기
                       </button>
                     </div>
-                  ) : eventsLoading ? (
+                  ) : feedLoading && !feed ? (
                     <div className="p-16 flex justify-center text-stone-400">
                       <Loader2 className="w-6 h-6 animate-spin" />
                     </div>
-                  ) : sortedEvents.length > 0 ? (
-                    <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
-                      {pagedEvents.map((ev) => (
+                  ) : feedEvents.length > 0 ? (
+                    <div aria-busy={feedLoading}
+                      className={`grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5 transition-opacity ${feedLoading ? 'opacity-50' : ''}`}>
+                      {feedEvents.map((ev) => (
                         <EventCard
                           key={ev.id}
                           event={ev}
@@ -1031,7 +1110,7 @@ export default function Home() {
                     </div>
                   )}
 
-                  {!eventsLoading && !eventsError && (
+                  {feed && !feedError && (
                     <Pagination page={currentPage} totalPages={totalPages} onChange={changePage} />
                   )}
                 </section>
@@ -1048,10 +1127,10 @@ export default function Home() {
         {/* ================= VIEW 3: 지도 탐색 (MAP / NEARBY) ================= */}
         {activeTab === 'map' && (
           <NearbyView
-            events={events}
-            eventsLoading={eventsLoading}
-            eventsError={eventsError}
-            onRetryEvents={loadEvents}
+            events={mapEvents}
+            eventsLoading={mapEventsLoading || (!mapRequested.current && mapEvents.length === 0)}
+            eventsError={mapEventsError}
+            onRetryEvents={loadMapEvents}
             onOpenEvent={(ev) => setSelectedEvent(ev)}
             wishlist={wishlist}
             onToggleWishlist={toggleWishlist}
@@ -1084,11 +1163,11 @@ export default function Home() {
         {/* [T-09][T-10][T-16][T-21] 내 티켓 */}
         {activeTab === 'my-tickets' && !selectedEvent && (currentUser
           ? <MyTicketsPage />
-          : <p className="rounded-xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-600">로그인하면 예매한 티켓을 볼 수 있어요.</p>)}
+          : <MyTicketsLoginPrompt onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }} />)}
 
         {/* [F] 팬 펀딩 목록·상세, 내 펀딩 후원 */}
         {activeTab === 'funding' && !selectedEvent && (
-          <FundingView signedIn={Boolean(currentUser)} onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }} />
+          <FundingView key={fundingViewKey} signedIn={Boolean(currentUser)} onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }} />
         )}
         {activeTab === 'my-fundings' && !selectedEvent && (currentUser
           ? <MyFundingPledgesPage onOpenFunding={openFunding} />
@@ -1106,10 +1185,9 @@ export default function Home() {
         {/* ================= VIEW 4: 모임 방 (GATHERINGS / 언제 볼래) ================= */}
         {/* 준비 중인 기능은 주소(?tab=)로 직접 들어와도 안내만 보여 준다 (featureFlags.ts) */}
         {activeTab === 'gatherings' && !FEATURES.gatherings && <ComingSoonNotice title="동행 모임" />}
-        {activeTab === 'waitlist' && !FEATURES.waitlist && <ComingSoonNotice title="취소표 대기 신청" />}
         {activeTab === 'gatherings' && FEATURES.gatherings && (
           <GatheringsView
-            events={events}
+            events={homeEvents}
             onOpenEvent={(ev) => setSelectedEvent(ev)}
           />
         )}
@@ -1127,6 +1205,8 @@ export default function Home() {
         {activeTab === 'my' && !selectedEvent && (currentUser
           ? <MyInfoPage
               user={currentUser}
+              initialLinkResult={socialLinkResult}
+              onLinkResultShown={clearSocialLinkResult}
               onProfileChanged={refreshMe}
               onWithdrawn={(message) => {
                 setCurrentUser(null);
@@ -1145,16 +1225,17 @@ export default function Home() {
                 setRecommendRefresh((n) => n + 1);
                 setActiveTab('explore');
               }}
-              events={events}
               onOpenEvent={(ev) => setSelectedEvent(ev)}
               onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }}
             />
           </div>
         )}
 
-        {/* ================= VIEW 7: 취소표 대기 (WAITLIST) ================= */}
-        {activeTab === 'waitlist' && FEATURES.waitlist && (
+        {/* ================= VIEW 7: 취소표 대기 · 추첨 응모 (WAITLIST) ================= */}
+        {/* 추첨 당첨 결제·포기·응모 취소는 이 화면에만 있어서, 취소표 대기가 준비 중이어도 추첨 부분은 연다 */}
+        {activeTab === 'waitlist' && (
           <WaitlistView
+            showWaitlist={FEATURES.waitlist}
             signedIn={Boolean(currentUser)}
             onLogin={() => { setAuthModalTab('login'); setAuthModalOpen(true); }}
             onOpenTicketing={(id) => { setActiveTab('ticketing'); navigateTicketing(String(id)); }}
@@ -1182,7 +1263,6 @@ export default function Home() {
         {/* ================= VIEW 9: 통합 검색 (SEARCH - 화면 중앙 전환) ================= */}
         {activeTab === 'search' && (
           <SearchView
-            events={events}
             onOpenDetail={(target) => {
               setSelectedEvent(target);
               window.scrollTo({ top: 0, behavior: 'instant' });
@@ -1203,10 +1283,9 @@ export default function Home() {
           initialSection={partnerSection ?? undefined}
           onEditTicketing={openTicketingEdit}
           onOpenEvent={(id) => {
-            // [P] 내 행사 → 상세 (공개 목록에 있는 행사만)
-            const found = events.find((e) => e.id === id);
-            if (found) { setSelectedEvent(found); window.scrollTo({ top: 0, behavior: 'instant' }); }
-            return Boolean(found);
+            // [P] 내 행사 → 상세. 공개되지 않은 행사면 openEventById가 안내한다
+            void openEventById(id);
+            return true;
           }} />}
 
         {/* ================= VIEW 10: AI 도우미 ([S] 행사 찾기 + 이용 안내, 비회원도 쓴다) ================= */}
@@ -1224,14 +1303,35 @@ export default function Home() {
 
         </ChunkBoundary>
       </main>
+      </PageShell>
+
+      {/* [M-10] 메일 링크로 들어온 경우 인증 결과 */}
+      {verifyToken && (
+        <ModalLayer open label="이메일 인증 결과">
+        <VerifyEmailResultDialog
+          token={verifyToken}
+          isLoggedIn={Boolean(currentUser)}
+          onDone={() => {
+            setVerifyToken(null);
+            refreshMe();
+          }}
+          onOpenLogin={() => {
+            setVerifyToken(null);
+            setAuthModalTab('login');
+            setAuthModalOpen(true);
+          }}
+        />
+        </ModalLayer>
+      )}
 
       {/* ================= FULL INTERACTIVE MODALS ================= */}
 
       {/* 1. End-User Booking Flow: Queue (T-18) -> Seats (T-06) -> Pay (T-07) -> Complete (T-08) */}
       {/* 닫혀 있을 때도 붙어 있어야 새로고침 뒤 단계 정리(sessionStorage)가 예전과 같다. 조각만 늦게 받는다 */}
+      <ModalLayer open={bookingFlowOpen} label="예매">
       <ChunkBoundary variant="overlay">
       <BookingFlowModal
-        isOpen={Boolean(bookingFlowEvent) && Boolean(currentUser)}
+        isOpen={bookingFlowOpen}
         onClose={() => setBookingFlowEvent(null)}
         event={bookingFlowEvent}
         onViewMobileTicket={() => {
@@ -1241,6 +1341,7 @@ export default function Home() {
         }}
       />
       </ChunkBoundary>
+      </ModalLayer>
 
       {/* 3. [T-20] 그룹 예매는 티켓팅 상세의 그룹 예매 화면(TicketingGroupBooking)에서 한다. 연결된 티켓팅이 없으면 안내만 */}
       {groupNotice && (
@@ -1255,6 +1356,7 @@ export default function Home() {
 
       {/* 4. Mobile Ticket Modal with 30s rotating QR (T-16, T-21) */}
       {mobileTicketMounted && (
+        <ModalLayer open={mobileTicketOpen} label="모바일 티켓">
         <ChunkBoundary variant="overlay">
           <MobileTicketModal
             isOpen={mobileTicketOpen}
@@ -1262,17 +1364,17 @@ export default function Home() {
             event={mobileTicketEvent}
           />
         </ChunkBoundary>
+        </ModalLayer>
       )}
 
       {/* 6. Taste Worldcup Modal (R-08) */}
-      {tasteWorldcupMounted && <ChunkBoundary variant="overlay">
+      {tasteWorldcupMounted && <ModalLayer open={tasteWorldcupOpen} label="취향 월드컵"><ChunkBoundary variant="overlay">
       <TasteWorldcupModal
         isOpen={tasteWorldcupOpen}
         onClose={() => {
           setTasteWorldcupOpen(false);
           setRecommendRefresh((n) => n + 1);
         }}
-        events={events}
         onOpenEvent={(ev) => {
           setTasteWorldcupOpen(false);
           setSelectedEvent(ev);
@@ -1283,7 +1385,7 @@ export default function Home() {
           setAuthModalOpen(true);
         }}
       />
-      </ChunkBoundary>}
+      </ChunkBoundary></ModalLayer>}
 
       {/* [R-02] 관심사 고르기 (가입 직후 안내 / 내 메뉴) */}
       {currentUser && preferenceMounted && (
@@ -1302,6 +1404,7 @@ export default function Home() {
 
       {/* 7. Specification Screen Navigator Drawer (All 75 screens in v1.6 spec) */}
       {specDrawerMounted && (
+        <ModalLayer open={specDrawerOpen} label="화면 안내">
         <ChunkBoundary variant="overlay">
           <SpecNavDrawer
             isOpen={specDrawerOpen}
@@ -1309,6 +1412,7 @@ export default function Home() {
             onNavigateToScreen={handleSpecScreenNavigate}
           />
         </ChunkBoundary>
+        </ModalLayer>
       )}
 
       {/* [T-07][T-21] 토스 결제창에서 돌아왔을 때 승인·결과 표시 */}
@@ -1334,6 +1438,7 @@ export default function Home() {
 
       {/* [M-09] 소셜 가입 직후: 약관·휴대폰 등 추가 정보를 받을 때까지 이 창을 띄운다 */}
       {currentUser?.profileRequired && (
+        <ModalLayer open label="추가 정보 입력">
         <ChunkBoundary variant="overlay">
         <SocialProfileModal
           user={currentUser}
@@ -1341,9 +1446,10 @@ export default function Home() {
           onLogout={logoutToHome}
         />
         </ChunkBoundary>
+        </ModalLayer>
       )}
 
-      {authModalMounted && <ChunkBoundary variant="overlay">
+      {authModalMounted && <ModalLayer open={authModalOpen} label="로그인 · 회원가입"><ChunkBoundary variant="overlay">
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => {
@@ -1360,8 +1466,9 @@ export default function Home() {
           if (switched) goHome();
         }}
       />
-      </ChunkBoundary>}
+      </ChunkBoundary></ModalLayer>}
 
+      <PageShell blocked={appModalOpen}>
       {/* [S] 모든 화면의 AI 도우미 버튼 (도우미 전체 화면에서는 감춘다) */}
       <AssistantLauncher
         hidden={activeTab === 'aisearch'}
@@ -1380,6 +1487,7 @@ export default function Home() {
           공연 · 영화 · 전시 · 팝업스토어 · 콜라보카페 · 축제 통합 예매 &amp; 실시간 동행
         </p>
       </footer>
+      </PageShell>
 
     </div>
   );

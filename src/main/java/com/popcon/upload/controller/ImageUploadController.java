@@ -47,7 +47,12 @@ public class ImageUploadController {
         return reply(Reason.TOO_LARGE);
     }
 
-    @ExceptionHandler({MissingServletRequestPartException.class, MultipartException.class})
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<Map<String, String>> missingImage() {
+        return reply(Reason.MISSING_IMAGE);
+    }
+
+    @ExceptionHandler(MultipartException.class)
     public ResponseEntity<Map<String, String>> badUpload() {
         return reply(Reason.INVALID_IMAGE);
     }

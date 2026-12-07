@@ -1,6 +1,7 @@
 package com.popcon.mail.service;
 
 import com.popcon.common.constant.Policy;
+import com.popcon.common.lock.SchedulerLock;
 import com.popcon.mail.domain.MailOutbox;
 import com.popcon.mail.mapper.MailOutboxMapper;
 import jakarta.mail.Session;
@@ -52,7 +53,7 @@ class MailDispatcherTest {
     @Test
     void 발송_성공하면_SENT() {
         when(mapper.findById(1L)).thenReturn(mail(MailOutbox.PENDING));
-        new MailDispatcher(mapper, sender, "popcon@example.test").dispatch(1L);
+        new MailDispatcher(mapper, sender, "popcon@example.test", SchedulerLock.noop()).dispatch(1L);
 
         verify(sender).send(any(MimeMessage.class));
         verify(mapper).markSent(eq(1L), any());
@@ -62,7 +63,7 @@ class MailDispatcherTest {
     void 발송_실패하면_재시도_횟수를_올린다() {
         when(mapper.findById(1L)).thenReturn(mail(MailOutbox.PENDING));
         doThrow(new MailSendException("smtp down")).when(sender).send(any(MimeMessage.class));
-        new MailDispatcher(mapper, sender, "popcon@example.test").dispatch(1L);
+        new MailDispatcher(mapper, sender, "popcon@example.test", SchedulerLock.noop()).dispatch(1L);
 
         verify(mapper).markFailure(eq(1L), anyString(), eq(Policy.MAIL_MAX_RETRY));
         verify(mapper, never()).markSent(any(), any());
@@ -71,7 +72,7 @@ class MailDispatcherTest {
     @Test
     void 계정이_없으면_보내지_않고_로그만_남긴다() {
         when(mapper.findById(1L)).thenReturn(mail(MailOutbox.PENDING));
-        new MailDispatcher(mapper, sender, "").dispatch(1L);
+        new MailDispatcher(mapper, sender, "", SchedulerLock.noop()).dispatch(1L);
 
         verify(sender, never()).send(any(MimeMessage.class));
         verify(mapper).markSent(eq(1L), any());
@@ -80,7 +81,7 @@ class MailDispatcherTest {
     @Test
     void 이미_보낸_메일은_다시_보내지_않는다() {
         when(mapper.findById(1L)).thenReturn(mail(MailOutbox.SENT));
-        new MailDispatcher(mapper, sender, "popcon@example.test").dispatch(1L);
+        new MailDispatcher(mapper, sender, "popcon@example.test", SchedulerLock.noop()).dispatch(1L);
 
         verify(sender, never()).send(any(MimeMessage.class));
         verify(mapper, never()).markSent(any(), any());
@@ -104,6 +105,7 @@ class MailDispatcherTest {
                 .withUserConfiguration(MailAsyncConfig.class, MailDispatcher.class)
                 .withBean(MailOutboxMapper.class, () -> mapper)
                 .withBean(JavaMailSender.class, () -> sender)
+                .withBean(SchedulerLock.class, SchedulerLock::noop)
                 .withPropertyValues("spring.mail.username=popcon@example.test")
                 .run(context -> {
                     MailDispatcher dispatcher = context.getBean(MailDispatcher.class);
@@ -116,6 +118,28 @@ class MailDispatcherTest {
                     release.countDown();
                     verify(mapper, timeout(2000)).markSent(eq(1L), any());
                 });
+    }
+
+    @Test
+    void 다른_서버가_재시도_락을_잡고_있으면_메일을_집지_않는다() {
+        SchedulerLock heldElsewhere = mock(SchedulerLock.class);
+        when(heldElsewhere.tryRun(eq("mail-retry"), any(), any())).thenReturn(false);
+
+        new MailDispatcher(mapper, sender, "popcon@example.test", heldElsewhere).retryPending();
+
+        verify(mapper, never()).findRetryTargetIds(any(), anyInt());
+        verify(sender, never()).send(any(MimeMessage.class));
+    }
+
+    @Test
+    void 재시도_락을_잡으면_PENDING_메일을_다시_보낸다() {
+        when(mapper.findRetryTargetIds(any(), anyInt())).thenReturn(List.of(1L));
+        when(mapper.findById(1L)).thenReturn(mail(MailOutbox.PENDING));
+
+        new MailDispatcher(mapper, sender, "popcon@example.test", SchedulerLock.noop()).retryPending();
+
+        verify(sender).send(any(MimeMessage.class));
+        verify(mapper).markSent(eq(1L), any());
     }
 
     private MailOutbox mail(String status) {

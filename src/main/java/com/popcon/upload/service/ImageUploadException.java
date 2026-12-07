@@ -9,6 +9,8 @@ public class ImageUploadException extends RuntimeException {
     public enum Reason {
         FORBIDDEN(HttpStatus.FORBIDDEN, "관계자 계정만 이미지를 올릴 수 있어요."),
         INVALID_IMAGE(HttpStatus.BAD_REQUEST, "JPG, PNG, WEBP 이미지 파일만 올릴 수 있어요."),
+        /** 요청에 image 파트가 없음 (다른 이름으로 보냈거나 파일을 고르지 않음) */
+        MISSING_IMAGE(HttpStatus.BAD_REQUEST, "올릴 이미지 파일이 없어요. 이미지를 골라 주세요."),
         TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE,
                 "이미지는 " + Policy.UPLOAD_IMAGE_MAX_BYTES / (1024 * 1024) + "MB까지 올릴 수 있어요."),
         RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS,

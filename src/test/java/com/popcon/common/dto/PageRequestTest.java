@@ -20,4 +20,21 @@ class PageRequestTest {
         assertThat(new PageRequest(3, 12).getOffset()).isEqualTo(24);
         assertThat(new PageRequest(0, 12).getPage()).isEqualTo(1);
     }
+
+    @Test
+    void 너무_큰_size는_최대값으로_줄이고_1보다_작으면_기본값을_쓴다() {
+        assertThat(new PageRequest(1, 61).getSize()).isEqualTo(PageRequest.MAX_SIZE);
+        assertThat(new PageRequest(1, 100_000).getSize()).isEqualTo(PageRequest.MAX_SIZE);
+        assertThat(new PageRequest(1, 0).getSize()).isEqualTo(PageRequest.DEFAULT_SIZE);
+        assertThat(new PageRequest(1, -1).getSize()).isEqualTo(PageRequest.DEFAULT_SIZE);
+        assertThat(new PageRequest(1, 30).getSize()).isEqualTo(30);
+    }
+
+    @Test
+    void 목록별_기본_크기를_줄_수_있다() {
+        assertThat(new PageRequest(1, 0, 10).getSize()).isEqualTo(10);
+        assertThat(new PageRequest(1, -1, 10).getSize()).isEqualTo(10);
+        assertThat(new PageRequest(1, 100_000, 10).getSize()).isEqualTo(PageRequest.MAX_SIZE);
+        assertThat(new PageRequest(1, 7, 10).getSize()).isEqualTo(7);
+    }
 }

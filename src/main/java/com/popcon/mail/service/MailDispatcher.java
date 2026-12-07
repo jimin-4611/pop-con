@@ -1,6 +1,7 @@
 package com.popcon.mail.service;
 
 import com.popcon.common.constant.Policy;
+import com.popcon.common.lock.SchedulerLock;
 import com.popcon.mail.domain.MailOutbox;
 import com.popcon.mail.mapper.MailOutboxMapper;
 import jakarta.mail.internet.MimeMessage;
@@ -17,6 +18,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -30,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * </ul>
  * MAIL_USERNAME이 비어 있으면(로컬 개발) 보내지 않고 로그에 내용만 남긴 뒤 SENT로 표시한다.
  * 각 UPDATE는 한 문장이라 따로 트랜잭션을 걸지 않는다.
- * TODO(확인 필요): 서버를 여러 대 띄우면 같은 메일을 두 대가 동시에 집을 수 있다. 그때는 선점 컬럼이나 분산 락이 필요하다.
+ * 서버가 여러 대여도 재시도는 한 주기에 한 대만 돈다 ({@link SchedulerLock}, Redis가 없으면 그냥 실행).
  */
 @Component
 @Profile("!local-db") // [N-04] 로컬 DB 연결용 복제본은 기존 메일 발송함을 처리하지 않는다.
@@ -38,17 +40,26 @@ public class MailDispatcher {
 
     private static final Logger log = LoggerFactory.getLogger(MailDispatcher.class);
     private static final int RETRY_BATCH = 50;
+    /** 재시도 락 유지 시간. 주기(60초)보다 짧게 둬서 다음 주기에는 다시 잡을 수 있다 */
+    private static final Duration RETRY_LOCK_HOLD = Duration.ofSeconds(55);
+    /**
+     * 락을 잡은 뒤 새 메일을 집어도 되는 시간. 락은 다 썼다고 풀지 않고 시간이 지나야 풀리므로,
+     * 마지막 한 건(SMTP 타임아웃 5초 × 연결·명령·쓰기)이 끝날 때까지 락이 남아 있도록 여유를 둔다
+     */
+    private static final Duration RETRY_SEND_WINDOW = Duration.ofSeconds(40);
 
     private final MailOutboxMapper mailOutboxMapper;
     private final JavaMailSender mailSender;
     private final String fromAddress;
+    private final SchedulerLock schedulerLock;
     private final AtomicBoolean retrying = new AtomicBoolean(false);
 
     public MailDispatcher(MailOutboxMapper mailOutboxMapper, JavaMailSender mailSender,
-                          @Value("${spring.mail.username:}") String fromAddress) {
+                          @Value("${spring.mail.username:}") String fromAddress, SchedulerLock schedulerLock) {
         this.mailOutboxMapper = mailOutboxMapper;
         this.mailSender = mailSender;
         this.fromAddress = fromAddress;
+        this.schedulerLock = schedulerLock;
     }
 
     @Async
@@ -61,6 +72,7 @@ public class MailDispatcher {
      * SMTP 호출은 느릴 수 있어(건당 최대 수 초) 스케줄러 스레드가 아닌 비동기 실행기에서 돈다.
      * 스케줄러 스레드를 붙잡으면 선점 만료·대기실 입장 같은 예매 스케줄러가 멈추기 때문이다.
      * @Async라 fixedDelay가 겹침을 막지 못하므로, 앞 실행이 끝나지 않았으면 이번 실행은 건너뛴다 (같은 메일 중복 발송 방지).
+     * 다른 서버와의 겹침은 분산 락으로 막는다.
      */
     @Async
     @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
@@ -69,13 +81,22 @@ public class MailDispatcher {
             return;
         }
         try {
-            LocalDateTime before = now().minusSeconds(Policy.MAIL_RETRY_GRACE_SECONDS);
-            List<Long> ids = mailOutboxMapper.findRetryTargetIds(before, RETRY_BATCH);
-            for (Long id : ids) {
-                dispatch(id);
-            }
+            schedulerLock.tryRun("mail-retry", RETRY_LOCK_HOLD, this::retryBatch);
         } finally {
             retrying.set(false);
+        }
+    }
+
+    private void retryBatch() {
+        long deadline = System.nanoTime() + RETRY_SEND_WINDOW.toNanos();
+        LocalDateTime before = now().minusSeconds(Policy.MAIL_RETRY_GRACE_SECONDS);
+        List<Long> ids = mailOutboxMapper.findRetryTargetIds(before, RETRY_BATCH);
+        for (Long id : ids) {
+            if (System.nanoTime() - deadline > 0) {
+                // 남은 메일은 다음 주기에 보낸다. 락이 풀린 뒤 계속 보내면 다른 서버가 같은 메일을 집을 수 있다
+                return;
+            }
+            dispatch(id);
         }
     }
 

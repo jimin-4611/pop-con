@@ -79,6 +79,7 @@ class ImageUploadControllerTest {
         mvc.perform(multipart("/api/uploads/images")
                         .file(new MockMultipartFile("file", "poster.png", "image/png", new byte[]{1})))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value(Reason.INVALID_IMAGE.name()));
+                .andExpect(jsonPath("$.code").value(Reason.MISSING_IMAGE.name()))
+                .andExpect(jsonPath("$.message").value(Reason.MISSING_IMAGE.message()));
     }
 }

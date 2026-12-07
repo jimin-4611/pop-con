@@ -33,6 +33,9 @@ x-spring: &spring
     POPCON_LOADTEST_HIKARI_POOL_SIZE: ${POPCON_LOADTEST_HIKARI_POOL_SIZE:-10}
     POPCON_LOADTEST_RUN_ID: ${POPCON_LOADTEST_RUN_ID:-manual}
     SERVER_ADDRESS: 0.0.0.0
+    # [공통] NGINX가 넘긴 X-Forwarded-For만 믿는다. Spring 포트는 호스트에 열지 않아 Docker 내부망에서만 닿고,
+    # NGINX는 X-Forwarded-For를 접속 주소로 덮어쓴다 (docker/loadtest/nginx/templates). application-cluster.yaml 참고
+    POPCON_TRUSTED_PROXIES: '10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2[0-9]|3[0-1])\.\d{1,3}\.\d{1,3}'
     SPRING_DATA_REDIS_HOST: redis
     # 힙을 고정값(-Xmx512m) 대신 컨테이너 메모리(mem_limit)의 60%로 잡는다 → 1280m 이면 약 768MB.
     # 나머지 40%는 메타스페이스·스레드 스택·네트워크 버퍼 몫이다. mem_limit 을 바꾸면 힙도 같이 따라간다.

@@ -42,6 +42,14 @@ server:
   forward-headers-strategy: native
   # [T-18] 처리 중인 요청 스레드 수를 지표로 내보낸다 (tomcat_threads_busy_threads)
   tomcat:
+    # [공통] X-Forwarded-* 를 믿을 프록시 주소(정규식). 비우면 아무도 믿지 않아 헤더를 무시하고 접속 주소를 그대로 쓴다.
+    # Tomcat 기본값(10/8, 172.16/12, 192.168/16, 127/8 전부)을 그대로 두면, Spring이 8080을 직접 여는 compose.yaml에서
+    # 모든 접속이 Docker 게이트웨이(172.x.0.1)로 들어오므로 누구나 X-Forwarded-For로 자기 IP를 고를 수 있다
+    # (로그인 IP 제한·상품 클릭 중복 제거·AI 비회원 한도 우회).
+    # NGINX 뒤에 두는 구성(compose.scale.yaml, compose.loadtest.yaml)만 POPCON_TRUSTED_PROXIES로 NGINX 주소 대역을 준다.
+    # 그 NGINX는 X-Forwarded-For를 이어 붙이지 않고 $remote_addr로 덮어써야 한다 (docker/*/nginx 설정)
+    remoteip:
+      internal-proxies: ${POPCON_TRUSTED_PROXIES:}
     mbeanregistry:
       enabled: true
     # [T-18] 예매 오픈 순간 대기실 입장 요청이 한꺼번에 몰린다 (3초에 1만 건). 스레드가 다 찼을 때 OS가 쌓아 두는

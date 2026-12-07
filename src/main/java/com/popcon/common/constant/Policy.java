@@ -126,6 +126,19 @@ public final class Policy {
     public static final int EVENT_TAG_MAX_LENGTH = 30;
     public static final int SCHEDULE_CAST_MAX_LENGTH = 500;
 
+    /**
+     * [P] 관계자 등록 가격 상한 (좌석 가격·입장권 가격, 원). 1인 최대 매수(4매)를 곱해도 int 합계가 넘치지 않게 둔다.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int REGISTRATION_MAX_PRICE = 10_000_000;
+
+    /**
+     * [P] 관계자 등록 날짜(행사 기간·판매 기간·회차)가 오늘에서 앞뒤로 벗어날 수 없는 햇수.
+     * DATE·DATETIME 컬럼이 받지 못하는 연도(음수, 10000년 이상)와 0001년 같은 값을 등록 단계에서 막는다.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값. 팀 확인 후 확정.
+     */
+    public static final int REGISTRATION_DATE_RANGE_YEARS = 2;
+
     /** [T-10] 취소 가능 기한: 공연 시작 이 시간 전까지. 수수료 규칙보다 우선하고, 이후는 양도만 */
     public static final int CANCEL_DEADLINE_HOURS = 24;
 
@@ -151,6 +164,8 @@ public final class Policy {
     // TODO(확인 필요): 설계서 9장은 진입 시작·입장 허용 유효·이탈 판정만 정한다.
     // 첫 입장 인원과 아래 입장 속도·부하 기준은 부하 테스트(docker/loadtest)로 정한 값이라 팀 확인이 필요하다.
 
+    /** [T-18] 대기실 진입 시작: 오픈 이 시간(분) 전부터 줄을 선다. 입장 허용은 오픈 시각부터 */
+    public static final int WAITING_ROOM_ENTRY_BEFORE_MINUTES = 10;
     /** [T-18] 입장 허용 유효 시간 (분) */
     public static final int WAITING_ROOM_ADMISSION_MINUTES = 10;
     /** [T-18] 이탈 판정: 이 시간(초) 동안 대기 신호가 없으면 줄에서 뺀다 */
@@ -342,6 +357,12 @@ public final class Policy {
 
     /** [F] 모집 기간 최대 일수 */
     public static final int FUNDING_MAX_PERIOD_DAYS = 90;
+
+    /**
+     * [F] 회원 한 명이 펀딩 하나에 동시에 가질 수 있는 결제 대기(PENDING) 후원 수. 계정 몇 개로 버스 좌석을 계속 묶어 두지 못하게.
+     * TODO(확인 필요): 기능설계서 9장에 없는 값 (숙소 STAY_MAX_PENDING_PER_MEMBER와 같게 둠). 팀 확인 후 확정.
+     */
+    public static final int FUNDING_MAX_PENDING_PER_MEMBER = 2;
 
     /*
      * [E-01~E-04] 판매처 상품 링크.

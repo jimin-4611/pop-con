@@ -77,7 +77,8 @@ server {
     proxy_set_header Connection "";
     proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    # [공통] 클라이언트가 보낸 X-Forwarded-For를 이어 붙이지 않고 접속 주소로 덮어쓴다 (위조 IP 차단, application-cluster.yaml 참고)
+    proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-Port $forwarded_port;
     # Spring에는 항상 gzip 응답을 요청한다 → 캐시에 압축본 하나만 저장, 내보낼 때 다시 압축하지 않음
