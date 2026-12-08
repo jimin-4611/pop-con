@@ -20,8 +20,7 @@ import {
   ExternalLink,
   Menu,
   UserCog,
-  HandCoins,
-  BedDouble
+  HandCoins
 } from 'lucide-react';
 import { PopcornLogo } from './PopcornLogo';
 import { HEADER_ICON_BUTTON, NotificationBell } from './NotificationBell';
@@ -360,18 +359,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <HandCoins className="w-3.5 h-3.5 text-amber-600" />
                         <span>내 펀딩 후원</span>
                       </button>
-                      {/* [B-04][E-04] 내 숙소 예약 · 찜한 상품 */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleNavigate('my-stays');
-                          setUserMenuOpen(false);
-                        }}
-                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-stone-100 flex items-center gap-2 font-bold text-stone-700 cursor-pointer"
-                      >
-                        <BedDouble className="w-3.5 h-3.5 text-sky-600" />
-                        <span>내 숙소 예약 · 찜한 상품</span>
-                      </button>
                     </div>
                     <div className="pt-1 border-t border-stone-100">
                       <button
@@ -657,29 +644,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </span>
                     <span className={`text-[11px] ${activeTab === 'my' ? 'text-stone-300' : 'text-stone-500'}`}>
                       정보 수정 · 비밀번호 · 소셜 연결 · 탈퇴
-                    </span>
-                  </button>
-                </li>
-                )}
-                {/* [B-04][E-04] 내 숙소 예약 · 찜한 상품 */}
-                {currentUser && (
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('my-stays')}
-                    aria-current={activeTab === 'my-stays' ? 'page' : undefined}
-                    className={`w-full text-left px-3 py-2 rounded-xl transition-all flex flex-col cursor-pointer ${
-                      activeTab === 'my-stays'
-                        ? 'bg-stone-900 text-white font-bold'
-                        : 'hover:bg-stone-100 text-stone-800'
-                    }`}
-                  >
-                    <span className="font-bold flex items-center justify-between">
-                      내 숙소 예약 · 찜한 상품
-                      <ChevronRight className="w-3.5 h-3.5 opacity-60" />
-                    </span>
-                    <span className={`text-[11px] ${activeTab === 'my-stays' ? 'text-stone-300' : 'text-stone-500'}`}>
-                      숙소 예약 내역 · 관련 상품 찜
                     </span>
                   </button>
                 </li>
