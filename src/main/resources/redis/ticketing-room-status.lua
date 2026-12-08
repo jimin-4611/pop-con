@@ -24,8 +24,9 @@ local fields = redis.call('HMGET', KEYS[4], 'initialAdmitted', 'nextAt', 'recove
 local recoveryUntil = tonumber(fields[3]) or 0
 local lastSeen = tonumber(redis.call('ZSCORE', KEYS[2], member))
 local stale = lastSeen and lastSeen <= now - heartbeatTimeout
-if (joining and not fields[4]) or stale then
-    -- A poll can arrive before the first scheduler tick after Redis restarts.
+if joining or stale then
+    -- Detect a Redis restart before this member joins the queue: otherwise the joiner alone
+    -- looks like a restored queue and admission pauses for the whole grace period.
     recoveryUntil = waitingRoomRecoveryUntil(KEYS[1], KEYS[4], now, graceMillis)
 end
 if stale and now >= recoveryUntil then

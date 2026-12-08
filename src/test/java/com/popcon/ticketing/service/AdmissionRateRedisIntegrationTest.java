@@ -183,6 +183,20 @@ class AdmissionRateRedisIntegrationTest {
     }
 
     @Test
+    void theFirstMemberAfterARedisRestartIsNotHeldAsARestoredQueue() {
+        long now = System.currentTimeMillis();
+        long closesAt = now + Duration.ofHours(1).toMillis();
+        String stateKey = "popcon:ticketing:{" + TICKETING + "}:waiting-room:state";
+        redis.opsForHash().put(stateKey, "redisRunId", "previous-redis-process");
+        redis.opsForHash().put(stateKey, "closesAt", Long.toString(closesAt));
+
+        assertThat(rooms.status(TICKETING, 1, now, true, closesAt, TTL, HEARTBEAT).recoveryUntil()).isZero();
+        rooms.admit(TICKETING, now, Policy.WAITING_ROOM_INITIAL_ADMISSION, 4, 1_000, TTL, HEARTBEAT, closesAt);
+
+        assertThat(rooms.isAdmitted(TICKETING, 1, now)).isTrue();
+    }
+
+    @Test
     void aSecondServerDoesNotAdjustBeforeTheControlIntervalEvenAfterTheLockExpires() {
         long now = System.currentTimeMillis();
         queue(10, now);
