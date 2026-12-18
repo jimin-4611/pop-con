@@ -112,7 +112,7 @@ Spring Boot와 React, MySQL, Redis, Elasticsearch가 함께 실행됩니다. 처
 
 개인 로컬 DB 복사본을 구성한 환경에서는 Git에서 제외된 `compose.override.yaml`이 자동 적용됩니다. 이 경우 `.env`는 `127.0.0.1:3307/popcon_local`을 가리키며, Compose의 Spring은 `mysql-local:3306/popcon_local`로 접속합니다. 기존 팀 접속 설정과 복사 SQL은 Git에서 제외된 `.local-db/`에 보관합니다. 로컬 데이터는 `mysql-local-data` 볼륨에 유지됩니다.
 
-Docker Desktop을 실행합니다. 팀 DB를 사용하는 새 환경에서는 저장소 루트의 `.env.example`을 `.env`로 복사하고 팀에서 받은 `MYSQL_PASSWORD`를 입력합니다. 개인 로컬 복사본을 구성한 환경은 기존 `.env`와 `compose.override.yaml`로 실행합니다.
+Docker Desktop을 실행합니다. 팀 DB를 사용하는 새 환경에서는 저장소 루트의 `.env.example`을 `.env`로 복사하고 팀에서 받은 `MYSQL_HOST`·`MYSQL_PORT`·`MYSQL_USER`·`MYSQL_PASSWORD`를 입력합니다. 개인 로컬 복사본을 구성한 환경은 기존 `.env`와 `compose.override.yaml`로 실행합니다.
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
