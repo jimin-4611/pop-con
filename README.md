@@ -1,45 +1,24 @@
-# 🍿 팝콘 (POP-CON, Pop-Connect)
+# 🍿 팝콘 POP-CON
 
-> 흩어진 문화 컨텐츠를 한곳에 모으고, 내 일정에 맞는 것을 찾아 → 바로 예매하고 → 놓쳤으면 공정하게 다시 기회를 주는 통합 플랫폼
+> 공연·영화·전시·팝업스토어·축제를 한곳에서 찾고, 예매하고, 놓친 표는 공정하게 다시 기회를 주는 문화 콘텐츠 통합 플랫폼
 
-공연·영화·전시·팝업스토어·콜라보카페·축제를 한 서비스에서 찾고, 예매하고, 기록하는 문화 컨텐츠 플랫폼입니다. 4인 팀 프로젝트입니다.
+| 기간 | 인원 | 내 역할 |
+|---|---|---|
+| 2026.11.16 ~ 2026.12.08 (약 3주) | 4명 | **티켓팅 결제·예매 백엔드, 다중 서버 부하 테스트 환경**, 회원 인증, 예매 화면 |
 
-> 🤖 AI로 개발할 때는 [AGENTS.md](AGENTS.md)를 먼저 읽게 하세요.
+> 원본 팀 저장소의 커밋 기록을 작성자 그대로 옮겨 온 포트폴리오용 저장소입니다. 아래 **내가 한 일**에는 제가 직접 커밋한 작업만 적었습니다.
 
----
+📑 **팀 발표자료**: [pop-con-presentation.pptx](docs/pop-con-presentation.pptx) (PowerPoint 파일, 내려받아서 보기)
 
-## 왜 팝콘인가
-
-| 차별화 | 내용 |
-|---|---|
-| **통합** | 공공 API와 크롤링으로 외부 행사를 모으고, 자체 등록 행사와 함께 탐색 |
-| **맞춤** | 내가 시간 되는 때에 실제 회차가 있는 행사만 추천하고, 추천 이유를 표시 |
-| **재기회** | 취소표가 생기면 대기 순번대로 즉시 배정 |
-| **공정** | 1인 매수 제한, 요청 빈도 제한, 취소표는 대기자에게 먼저 |
-| **개방** | 주최자가 직접 등록하고 승인받는 구조, 소규모 행사도 노출 |
-| **연결** | 관람 전후까지: 함께 가는 버스, 응원 광고 펀딩, 관련 상품, 근처 숙소 |
+<!-- TODO: 시연 GIF 또는 스크린샷 (좌석 선택 → 결제 → 예매 확정) -->
 
 ---
 
-## 주요 기능
+## 핵심 성과
 
-### 도전 과제 9가지
-
-| # | 기능 | 사용자 경험 | 기술 포인트 |
-|---|---|---|---|
-| 1 | 예매 오픈 대기실 | "내 앞 1,203명, 약 2분" | Redis 대기열, 입장 토큰, 부하 테스트 |
-| 2 | 실시간 좌석 배치도 | 남이 잡는 좌석이 바로 보임 | WebSocket, Redis 원자적 선점 |
-| 3 | 친구와 같이 고르기 | 한 배치도에서 함께 고르고 각자 결제 | 여러 결제의 일괄 확정·보상 처리 |
-| 4 | 추첨제 예매 | 클릭 속도 대신 운 | 검증 가능한 추첨 (해시 사전 공개) |
-| 5 | 회전 QR 티켓 · 정가 양도 | 캡처로는 입장 불가, 안전한 양도 | 시간 기반 일회용 코드, 소유권 이전 |
-| 6 | 똑똑한 검색 | ㅁㅈㅋ → 뮤지컬, 문장으로 검색 | Elasticsearch, 초성·오타·자동완성 |
-| 7 | 취향 월드컵 | 포스터 토너먼트로 취향 찾기 | 가중치 학습, 임베딩 유사도 추천 |
-| 8 | 언제 볼래 | 친구들과 되는 날 찾기 | 여러 사람 일정 교집합, 비회원 참여 |
-| 9 | 티켓북 · 연말 결산 | "올해 본 공연 12편" 카드 | 집계 배치, 공유 이미지 |
-
-### 카테고리
-
-공연 · 영화 · 전시 · 팝업스토어 · 콜라보카페 · 축제 (모든 카테고리를 대등하게 노출)
+- **결제 서버를 별도 서비스로 분리**하고, 트랜잭셔널 아웃박스 + RabbitMQ로 결제 결과를 전달했습니다. PG 응답이 사라지거나 RabbitMQ·Spring이 꺼져도 **결제된 예매는 반드시 확정**되도록 만들었습니다.
+- **좌석 500석에 850명이 동시에 몰리는 예매 오픈**을 k6로 재현했습니다. 500석이 정확히 500건 팔렸고, 중복 판매와 HTTP 실패는 0건이었습니다.
+- Spring을 1대에서 3대로 늘렸을 때 **결제 → 예매 확정 p95가 7.99초에서 3.16초로 60% 줄었습니다.**
 
 ---
 
@@ -47,152 +26,145 @@
 
 | 영역 | 기술 |
 |---|---|
-| 백엔드 | Java, Spring Boot, Spring Security |
-| DB | MySQL 8.0, MyBatis + JPA |
-| 캐시·실시간 | Redis, WebSocket (STOMP), SSE |
-| 검색 | Elasticsearch + nori |
-| 메일 | Gmail SMTP |
-| 테스트·환경 | k6 (부하 테스트), Docker Compose |
-
-DB 접근은 MyBatis와 JPA를 함께 씁니다. 좌석·재고의 동시성 제어와 복잡한 조회는 정확한 SQL로 다루기 위해 MyBatis로, 엔티티 단위의 단순 등록·수정은 JPA로 처리합니다. 테이블은 JPA가 자동으로 만들지 않고(`ddl-auto: none`) DDL 파일을 기준으로 합니다. 나눠 쓰는 규칙은 [AGENTS.md](AGENTS.md) 3장에 있습니다.
-
-MyBatis를 처음 고른 이유는 `팝콘_DB기술선택_MyBatis.docx`에 정리되어 있습니다.
+| 백엔드 | Java 21, Spring Boot 3.5, Spring Security (폼 로그인 + OAuth2), Spring Session |
+| DB | MySQL 8.0, MyBatis(동시성·조회) + JPA(단순 등록·수정) |
+| 메시징·캐시 | RabbitMQ, Redis |
+| 프론트 | React 19, TypeScript, Vite, Tailwind CSS |
+| 인프라·테스트 | Docker Compose, NGINX, k6, Prometheus, Grafana |
+| 기타 | Elasticsearch(nori), WebSocket(STOMP), SSE, Gmail SMTP |
 
 ---
 
-## 팀 구성
+## 아키텍처 (티켓팅·결제)
 
-| 파트 | 담당 범위 |
+```mermaid
+flowchart LR
+    U[브라우저] --> N[NGINX<br/>IP별 요청 제한]
+    N --> A[Spring A]
+    N --> B[Spring B]
+    N --> C[Spring C]
+    A & B & C <--> R[(Redis<br/>세션 · 대기실 · 요청 빈도)]
+    A & B & C <--> M[(MySQL<br/>좌석 · 예매)]
+    A & B & C -- 결제 요청 --> P[결제 서버]
+    P <--> PG[PG<br/>모의 PG / 토스 테스트]
+    P --> PO[(MySQL<br/>결제 기록 · 아웃박스)]
+    PO -. 아웃박스 발행 .-> Q[[RabbitMQ<br/>지속성 큐]]
+    Q -. 결제 결과 .-> A & B & C
+```
+
+- 메인 앱(Spring)은 3대가 같은 이미지로 뜨고, 로그인 세션은 Redis(Spring Session)로 공유합니다.
+- 결제 서버는 PG 호출과 결제 기록만 맡습니다. 결과는 아웃박스에 남긴 뒤 RabbitMQ로 보내고, 메인 앱 중 한 대가 받아 예매를 확정합니다.
+
+---
+
+## 내가 한 일
+
+### 1. 결제 서버 분리와 결제 정합성 (T-07, T-08)
+
+**문제**: 결제는 외부 PG를 거칩니다. PG 응답이 늦거나 사라지고, 중간에 서버가 꺼지면 "돈은 나갔는데 예매가 안 된" 상태가 생길 수 있습니다.
+
+**해결**
+- **결제를 3단계로 나눴습니다.** ① `REQUESTED` 기록을 먼저 커밋 → ② 트랜잭션 밖에서 PG 승인 요청 → ③ 결과와 아웃박스를 함께 커밋. PG 호출 동안 DB 트랜잭션을 잡고 있지 않습니다.
+- **응답을 못 받은 결제는 다시 묻습니다.** 결과가 불명확한 결제는 `UNKNOWN`으로 두고, 5초마다 스케줄러가 PG에 결과를 조회해 확정합니다. 그동안 좌석은 다시 팔지 않습니다.
+- **트랜잭셔널 아웃박스.** 결제 결과를 아웃박스 테이블에 같은 트랜잭션으로 저장하고, RabbitMQ의 발행 확인(publisher confirm)을 받은 뒤에만 `PUBLISHED`로 바꿉니다. 결제 서버를 여러 대 띄워도 같은 행을 두 번 보내지 않게 `FOR UPDATE SKIP LOCKED`로 가져옵니다.
+- **중복 메시지에 안전한 확정.** 메시지가 두 번 와도 메인 앱이 예매 상태를 보고 한 번만 확정합니다.
+- **모의 PG**를 만들어 지연·거절·응답 유실을 일부러 일으킬 수 있게 했습니다. 토스페이먼츠 테스트 결제도 같은 흐름으로 붙였습니다.
+
+**결과**: 아래 장애 시나리오를 검증 스크립트로 자동 확인합니다.
+
+| 시나리오 | 결과 |
 |---|---|
-| 파트 1 | 회원·권한·관리자, 언제 볼래(모임), 티켓북·연말 결산, 펀딩 |
-| 파트 2 | 행사 등록, 탐색·지도·캘린더, 외부 행사 수집, 검색, 판매처 중개 |
-| 파트 3 | 티켓팅: 좌석 배치도, 예매·결제, 대기실, 실시간 좌석, 그룹 예매, QR 티켓, 양도 |
-| 파트 4 | 취소표 대기열, 추천, 알림, 추첨 예매, 취향 월드컵, 주변 숙소 |
+| 결제 버튼 5번 동시 클릭 | 결제 기록·메시지 1건, 예매 확정 |
+| PG가 거절 | 예매 취소, 좌석 반환 |
+| PG가 승인했는데 응답 유실 | 결제 서버가 PG에 다시 물어 확정 |
+| RabbitMQ가 꺼진 동안 결제 | 아웃박스에 남았다가 복구 후 확정 |
+| Spring 3대가 모두 꺼진 동안 결제 | 큐에 남았다가 복구 후 확정 |
+
+### 2. 좌석 선점 동시성 (T-06)
+
+- 고른 좌석을 **좌석 ID 오름차순으로 `SELECT … FOR UPDATE`** 해서 잠급니다. 순서를 고정해 교착 상태를 막았습니다.
+- 같은 좌석에 100명이 동시에 선점하면 **정확히 1명만 성공**하고, 좌석 10개를 99명이 2매씩 다퉈도 겹치는 좌석이 없는 것을 테스트로 확인했습니다.
+- 회원별 선점 요청 제한(10초에 5회)을 **Redis 카운터**로 구현해, 서버가 여러 대여도 같은 기준으로 셉니다.
+- 결제를 시작할 때 선점 시간을 **딱 한 번만** 늘리도록 Redis `SETNX`로 막았습니다.
+
+### 3. 다중 서버 부하 테스트 환경
+
+- Docker Compose 하나로 **NGINX + Spring 3대 + Redis + MySQL + 결제 서버 + RabbitMQ + 모의 PG**를 띄우는 환경을 만들었습니다.
+- NGINX에서 IP별 요청 빈도를 제한하고, 어느 Spring이 응답했는지 헤더로 확인할 수 있게 했습니다.
+- **검증 스크립트**(10개 항목)와 **k6 예매 오픈 시나리오**(로그인 → 대기실 → 좌석 선점 → 결제 → 확정)를 작성했습니다.
+- Prometheus·Grafana로 서버별 CPU, 응답 시간, DB 커넥션 풀을 봅니다.
+
+### 4. 예매 이후 기능 (T-09, T-10, T-16, T-21)
+
+- 예매 내역, 예매 취소(취소 수수료 정책, 부분 환불), 좌석 반환
+- 관계자용 **QR 검표**, **정가 양도**
+
+### 5. 회원·인증 (M-09, M-10)
+
+- 폼 로그인 + 세션, 회원가입, 이메일 인증
+- 메일을 **아웃박스 테이블**에 먼저 저장하고 커밋 후 보내서, 롤백된 가입에 메일이 나가지 않게 했습니다.
+- **카카오·네이버·구글 소셜 로그인** (Spring Security OAuth2)
+
+### 6. 화면 (React)
+
+- 좌석 선택 → 선점 → 결제 → 예매 확정 화면 연결
+- 일반 예매(대기실 없음)·입장권 예매, 6단계 행사 등록 화면의 서버 저장
+- 일정 캘린더, 목록 페이징, 좌석 배치도 편집기 개선
 
 ---
 
-## 설계 문서
+## 부하 테스트 결과
 
-| 문서 | 내용 |
-|---|---|
-| 상세 기능설계서 v1.6 | 기능 목록, 상세 동작, 공통 규칙, 정책값 |
-| DB 설계서 v1.1 / `popcorn_schema.sql` | ERD, 테이블 정의 (86개 테이블) |
-| DB 기술 선택: MyBatis | MyBatis 선택 근거 (이후 JPA 병행으로 변경, 규칙은 AGENTS.md 3장) |
-| 화면 설계서 v1.0 / 화면 목업 v1.6 | 화면 구성, 목업 |
+**조건**: 한 PC에서 Docker로 측정. 좌석 500석, 사용자 850명(1인 1매), 인기 구역 50석에 선택이 몰리는 시나리오. 측정 전 JVM 예열.
 
-> 설계 문서는 `docs/`, 스키마는 `sql/`로 옮길 예정입니다.
+| 지표 (p95) | Spring 1대 | Spring 3대 | 변화 |
+|---|---:|---:|---:|
+| 좌석 선점 | 1,472 ms | 709 ms | **−52%** |
+| 좌석 조회 | 728 ms | 378 ms | −48% |
+| 결제 요청 | 2,507 ms | 1,379 ms | −45% |
+| 결제 → 예매 확정 | 7.99 s | 3.16 s | **−60%** |
+| 전체 HTTP 요청 | 986 ms | 624 ms | −37% |
+
+| 정합성 | 1대 | 3대 |
+|---|---|---|
+| 판매 좌석 / 전체 좌석 | 500 / 500 | 500 / 500 |
+| 결제한 사람 중 확정 비율 | 100% | 100% |
+| HTTP 실패율 | 0% | 0% |
+
+> 한 PC 안에서 컨테이너를 나눈 측정이라 CPU를 서로 나눠 씁니다. 여러 호스트에서의 실제 처리 용량은 따로 측정해야 합니다.
 
 ---
 
-## 시작하기
+## 실행 방법
 
-### 팀원용 로컬 실행
-
-이 브랜치로 전환한 뒤 Docker Desktop을 실행하고, 저장소 루트에서 다음 명령을 실행합니다.
+Docker Desktop이 필요합니다.
 
 ```powershell
+# 전체 서비스 (Spring, React, MySQL, Redis, Elasticsearch)
 docker compose -f compose.team-dev.yaml up -d --build --wait
+
+# 티켓팅·결제 부하 테스트 환경 (NGINX, Spring 3대, 결제 서버, RabbitMQ, 모의 PG)
+docker compose -f compose.loadtest.yaml up -d --build --wait
 ```
 
-Spring Boot와 React, MySQL, Redis, Elasticsearch가 함께 실행됩니다. 처음 실행하면 개발용 DB `popcon_dev`에 테이블과 지정석 티켓팅 데모가 자동으로 생성됩니다. 별도의 `.env`나 팀 DB 접속 정보 없이 [티켓팅 화면](http://localhost:8080/popspot/index.html?tab=ticketing)을 열 수 있습니다.
-
-| 개발용 계정 | 아이디 |
-|---|---|
-| 관람객 | `demo_buyer` |
-| 행사 주최사 | `demo_organizer` |
-| 관리자 | `demo_admin` |
-
-세 계정의 비밀번호는 `PopconDev!2026`입니다. 관람객으로 로그인하면 데모에서 대기실과 좌석 선택을 확인할 수 있습니다. MySQL GUI는 `127.0.0.1:3308`, DB와 사용자 `popcon_dev`, 비밀번호 `popcon-dev-db`로 접속합니다. 모두 이 로컬 개발 스택에서만 쓰는 공개 테스트 값입니다.
-
-개인용 Compose가 이미 8080 포트를 쓰고 있다면, 실행 전에 `$env:POPCON_DEV_PORT = '8081'`로 바꿉니다. MySQL 호스트 포트도 필요하면 `POPCON_DEV_MYSQL_PORT`로 바꿀 수 있습니다.
-
-종료는 `docker compose -f compose.team-dev.yaml down`을 사용합니다. 로컬 볼륨에 데이터가 남으며, 초기 SQL은 **빈 DB 볼륨을 처음 만들 때**만 실행됩니다. 개발용 초기 스키마와 샘플은 [team-dev/mysql](docker/team-dev/mysql)에 있습니다.
-
-### 기존 팀 DB 또는 개인 복제본으로 실행
-
-개인 로컬 DB 복사본을 구성한 환경에서는 Git에서 제외된 `compose.override.yaml`이 자동 적용됩니다. 이 경우 `.env`는 `127.0.0.1:3307/popcon_local`을 가리키며, Compose의 Spring은 `mysql-local:3306/popcon_local`로 접속합니다. 기존 팀 접속 설정과 복사 SQL은 Git에서 제외된 `.local-db/`에 보관합니다. 로컬 데이터는 `mysql-local-data` 볼륨에 유지됩니다.
-
-Docker Desktop을 실행합니다. 팀 DB를 사용하는 새 환경에서는 저장소 루트의 `.env.example`을 `.env`로 복사하고 팀에서 받은 `MYSQL_PASSWORD`를 입력합니다. 개인 로컬 복사본을 구성한 환경은 기존 `.env`와 `compose.override.yaml`로 실행합니다.
-
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-notepad .env
-docker compose up --build --wait
-docker compose ps
-```
-
-위 명령으로 Spring Boot, Redis, Elasticsearch가 실행됩니다. 개인 로컬 복사본 환경에서는 MySQL도 함께 실행되고 Spring은 `popcon_local`에 접속합니다. 팀 DB 환경에서는 `.env`의 접속 설정을 사용합니다. 브라우저에서 [로그인 화면](http://localhost:8080/login)을 열 수 있습니다. 앱 소스를 수정한 뒤에는 `docker compose up --build --wait`로 앱 이미지를 다시 빌드합니다.
-
-Windows 사용자별 설치에서 `docker` 명령을 찾을 수 없다면 Docker CLI 디렉터리를 현재 PowerShell의 `PATH`에 추가한 뒤 위 명령을 다시 실행합니다.
-
-```powershell
-$env:Path = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin;$env:Path"
-```
-
-팀 MySQL 접속 주소는 `your-db-host:3306`입니다. 앱은 TLS로 연결하며 공유 DB의 스키마는 담당자가 관리합니다. Redis는 `127.0.0.1:6379`, Elasticsearch는 `http://127.0.0.1:9200`에서 접속할 수 있습니다. Elasticsearch는 로컬 개발용 단일 노드로 실행되며 `analysis-nori` 플러그인이 포함됩니다.
-
-Redis 서버 옵션은 [`docker/redis/redis.conf`](docker/redis/redis.conf)에서 수정합니다. 저장한 뒤 `docker compose restart redis`를 실행하면 새 설정을 읽습니다.
-
-IDE에서 디버깅하거나 호스트에서 직접 앱을 실행하려면 JDK 21을 사용합니다. Compose의 `spring` 서비스를 중지하고 Redis와 Elasticsearch를 실행한 뒤 Gradle로 앱을 시작합니다. `local` 프로필은 저장소 루트의 `.env`에서 팀 MySQL 접속 설정을 읽습니다.
-
-```powershell
-docker compose stop spring
-docker compose up --wait redis elasticsearch
-.\gradlew.bat bootRun --args="--spring.profiles.active=local"
-```
-
-개발 서비스를 종료하려면 `docker compose down`을 실행합니다. Elasticsearch 데이터는 Docker 볼륨에 유지됩니다.
+- 데모 계정: `demo_buyer`(관람객), `demo_organizer`(주최사), `demo_admin`(관리자). 비밀번호는 `PopconDev!2026`이며 로컬 개발 스택 전용 값입니다.
+- 부하 테스트 실행 방법은 [docker/loadtest/README.md](docker/loadtest/README.md)에 있습니다.
 
 ---
 
-## 협업 방식
+## 팀 프로젝트 전체 기능
 
-- `main`에 직접 푸시하지 않고 `feature/<기능ID>-<설명>` 브랜치에서 작업 후 PR로 합칩니다.
-- 커밋 메시지: `[기능ID] 무엇을 했는지` (예: `[T-06] 좌석 선점 구현`)
-- 코딩 규칙과 AI 사용 규칙은 [AGENTS.md](AGENTS.md)를 따릅니다.
+| 파트 | 범위 |
+|---|---|
+| 회원·관리자 | 회원·권한, 관리자 콘솔, 모임 일정 맞추기, 티켓북·연말 결산, 펀딩 |
+| 행사·탐색 | 행사 등록, 지도·캘린더 탐색, 외부 행사 수집, Elasticsearch 검색 |
+| 티켓팅 | 좌석 배치도, 예매·결제, 대기실, 그룹 예매, QR 티켓, 양도 |
+| 대기열·추천 | 취소표 대기열, 추천, 알림, 추첨 예매, 취향 월드컵, 숙소 |
+
+팀원 4명이 각자 AI 도우미를 쓰면서도 같은 규칙으로 코드를 만들도록 [AGENTS.md](AGENTS.md)에 공통 작업 규칙(동시성 SQL 패턴, MyBatis·JPA 역할 분리, 용어)을 정해 두고 협업했습니다. 팀 개발 환경 설명은 [docs/team-dev-guide.md](docs/team-dev-guide.md)에 있습니다.
 
 ---
 
-## 범위 밖
+## 회고
 
-실제 결제(PG 테스트 모드까지), 정산·세금 처리, 휴대폰 본인인증은 이번 프로젝트 범위에 포함하지 않습니다.
-
-## React 화면과 Spring API
-
-| 위치 | 역할 |
-|---|---|
-| `frontend/src/components/` | React 화면과 공통 컴포넌트 |
-| `frontend/src/api/` | React에서 호출하는 Spring API |
-| `frontend/public/` | 포스터·지도 등 정적 리소스 |
-| `src/main/java/com/popcon/lab/waitingroom/` | Spring 대기실의 `controller`, `dto`, `service`, `repository` |
-| `src/main/resources/frontend/waiting-room-practice/` | 기존 실습 행사 등록 화면 |
-
-### Docker로 실행
-
-```powershell
-$env:SPRING_PROFILES_ACTIVE = 'local,waiting-room-practice'
-docker compose up --build --wait
-```
-
-[POP-CON 홈](http://localhost:8080/)은 비회원도 열 수 있습니다. **예매 대기실 → 실습 로그인 및 행사 등록**에서 Spring에 로그인하고 회차를 만듭니다. 홈으로 돌아와 회차 목록을 새로고침하고 참여하면 실제 Redis 순번과 입장 허용 여부를 확인할 수 있습니다. Spring 로그인 계정은 프로젝트의 로컬 Spring Security 설정을 따릅니다.
-
-Docker는 Vite로 브라우저용 번들을 만든 뒤 Spring JAR에 담습니다. 프론트와 API는 8080에서 함께 제공됩니다. Compose의 기본 프로필은 `local`이며, 위 환경변수로 대기실 실습을 켭니다.
-
-### 프론트와 백엔드를 따로 개발
-
-JDK 21과 Node.js 24를 사용합니다. 프로젝트 루트에서 Spring을 실행합니다.
-
-```powershell
-docker compose up --wait redis elasticsearch
-.\gradlew.bat bootRun --args="--spring.profiles.active=local,waiting-room-practice --server.port=8083"
-```
-
-별도 터미널에서 Vite를 실행합니다.
-
-```powershell
-$env:POPCON_SPRING_URL = 'http://127.0.0.1:8083'
-npm --prefix frontend ci
-npm --prefix frontend run dev
-```
-
-[React 개발 화면](http://127.0.0.1:5173/popspot/)에서 작업하면 Vite가 대기실과 Spring 로그인 요청을 백엔드로 전달합니다. 행사 탐색, 회원가입, 좌석 선택, 결제, 관리자 화면은 원본의 샘플 데이터와 데모 동작을 사용합니다. 실제 Spring 세션과 Redis를 사용하는 흐름은 **예매 대기실 실습**입니다.
+<!-- TODO: 직접 작성. 예) 잘한 점 / 아쉬운 점 / 다시 한다면 -->
